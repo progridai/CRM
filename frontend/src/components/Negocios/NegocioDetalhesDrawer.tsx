@@ -202,6 +202,11 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   const etapasPorCodigo = new Map(etapas.map(etapa => [etapa.codigo, etapa]));
   const etapaAtual = etapasPorCodigo.get(negocio.etapaCodigo);
   const nomeOperador = negocio.nomeOperador?.trim() || 'Sem responsável';
+  const email = negocio.emailPrincipal?.trim();
+  const separadorEmail = email?.lastIndexOf('@') ?? -1;
+  const linkEmail = email && separadorEmail > 0 && separadorEmail < email.length - 1
+    ? `mailto:${encodeURIComponent(email.slice(0, separadorEmail))}@${encodeURIComponent(email.slice(separadorEmail + 1))}`
+    : null;
   const meses = [...negocio.mesesCobranca].sort().reverse();
   const contextoMes = `${negocio.publicId}|${mesCobrancaDaTela}`;
   const mesPadrao = meses.includes(mesCobrancaDaTela) ? mesCobrancaDaTela : meses[0];
@@ -392,6 +397,20 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                       {negocio.documento || '—'}
                     </span>
                   </div>
+                </div>
+
+                <div className="col-span-2 flex flex-col">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">E-mail</span>
+                  {linkEmail ? (
+                    <a
+                      href={linkEmail}
+                      className="mt-0.5 self-start max-w-full wrap-anywhere text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors"
+                    >
+                      {email}
+                    </a>
+                  ) : (
+                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">—</span>
+                  )}
                 </div>
 
                 {/* Matrícula */}

@@ -87,6 +87,16 @@ public sealed class NegociosConsulta
                 LIMIT 1
             ) AS TelefonePrincipal,
             (
+                SELECT BTRIM(pc.valor)
+                FROM core.pessoa_contato pc
+                WHERE pc.pessoa_id = cl.pessoa_id
+                  AND UPPER(pc.tipo_contato) = 'EMAIL'
+                  AND pc.ativo = true
+                  AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
+                ORDER BY pc.principal DESC NULLS LAST, pc.id
+                LIMIT 1
+            ) AS EmailPrincipal,
+            (
                 SELECT COUNT(*)
                 FROM crm.atividade a
                 WHERE a.negocio_id = n.id
@@ -237,6 +247,7 @@ public sealed class NegocioListaDto
     public string NomeCliente { get; set; } = string.Empty;
     public string? Documento { get; set; }
     public string? TelefonePrincipal { get; set; }
+    public string? EmailPrincipal { get; set; }
     public long? OperadorId { get; set; }
     public string? NomeOperador { get; set; }
     public int AtividadesCount { get; set; }

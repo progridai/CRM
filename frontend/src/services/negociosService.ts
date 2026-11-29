@@ -51,6 +51,7 @@ export interface NegocioDto {
   nomeCliente: string;
   documento?: string;
   telefonePrincipal?: string;
+  emailPrincipal?: string | null;
   operadorId?: number;
   nomeOperador?: string;
   atividadesCount: number;
