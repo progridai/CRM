@@ -60,6 +60,11 @@ export async function atualizarTelefones(
   await api.put(`/api/contatos/${pessoaId}/telefones`, { telefones });
 }
 
+export async function obterContatoPorCliente(clientePublicId: string, signal?: AbortSignal): Promise<ContatoDto> {
+  const { data } = await api.get<ContatoDto>(`/api/contatos/por-cliente/${encodeURIComponent(clientePublicId)}`, { signal });
+  return data;
+}
+
 export async function buscarContatos(
   termo: string,
   limite = 8,

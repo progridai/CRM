@@ -19,8 +19,7 @@ public sealed class ContatosConsulta
 
     // ─── Query principal ────────────────────────────────────────────────────────
 
-    private const string QueryContatos = """
-        WITH contatos_paginados AS MATERIALIZED (
+    private const string QuerySelecionarCliente = """
             SELECT
                 cl.id                  AS ClienteId,
                 cl.public_id           AS ClientePublicId,
@@ -32,6 +31,11 @@ public sealed class ContatosConsulta
             INNER JOIN core.pessoa p
                 ON  p.id = cl.pessoa_id
                 AND p.deleted_at IS NULL
+        """;
+
+    private const string QueryContatos = """
+        WITH contatos_selecionados AS MATERIALIZED (
+        """ + "\n" + QuerySelecionarCliente + "\n" + """
             WHERE (
                    @busca = ''
                 OR p.nome_normalizado          ILIKE '%' || @busca || '%'
@@ -49,6 +53,16 @@ public sealed class ContatosConsulta
             LIMIT  @tamanhoPagina
             OFFSET @offset
         )
+        """ + "\n" + QueryProjetarContatos + "\nORDER BY contato.Nome, contato.PessoaId;";
+
+    private const string QueryContatoPorCliente = """
+        WITH contatos_selecionados AS (
+        """ + "\n" + QuerySelecionarCliente + "\n" + """
+            WHERE cl.public_id = @clientePublicId
+        )
+        """ + "\n" + QueryProjetarContatos + ";";
+
+    private const string QueryProjetarContatos = """
         SELECT
             contato.ClientePublicId,
             contato.PessoaId,
@@ -61,7 +75,7 @@ public sealed class ContatosConsulta
             COALESCE(ultimo_negocio.etapa_nome, 'Sem negócio') AS StatusGeral,
             COALESCE(ultimo_negocio.etapa_codigo, '') AS StatusCodigo,
             ultimo_negocio.etapa_cor_hex AS StatusCorHex
-        FROM contatos_paginados contato
+        FROM contatos_selecionados contato
         LEFT JOIN LATERAL (
             SELECT JSONB_AGG(
                 JSONB_BUILD_OBJECT(
@@ -105,7 +119,6 @@ public sealed class ContatosConsulta
             ORDER BY n.created_at DESC, n.id DESC
             LIMIT 1
         ) ultimo_negocio ON true
-        ORDER BY contato.Nome, contato.PessoaId;
         """;
 
     private const string QueryTotalSemBusca = """
@@ -293,6 +306,15 @@ public sealed class ContatosConsulta
             Pagina:        pagina,
             TamanhoPagina: tamanhoPagina,
             Itens:         itens);
+    }
+
+    public async Task<ContatoDto?> ObterPorClienteAsync(Guid clientePublicId, CancellationToken ct = default)
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        var row = await connection.QuerySingleOrDefaultAsync<ContatoRow>(new CommandDefinition(
+            QueryContatoPorCliente, new { clientePublicId }, cancellationToken: ct));
+
+        return row is null ? null : MapContato(row);
     }
 
     /// <summary>

@@ -203,6 +203,7 @@ export const NegociosPage: React.FC = () => {
           etapas={etapas}
           onClose={() => setSelectedNegocio(null)}
           onAtividadeRegistrada={carregarDados}
+          onTelefonesAtualizados={carregarDados}
         />
       )}
 

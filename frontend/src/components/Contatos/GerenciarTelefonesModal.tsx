@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Loader2,
@@ -147,8 +148,8 @@ export const GerenciarTelefonesModal: React.FC<GerenciarTelefonesModalProps> = (
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
       <button
         type="button"
         aria-label="Fechar editor de telefones"
@@ -176,6 +177,7 @@ export const GerenciarTelefonesModal: React.FC<GerenciarTelefonesModalProps> = (
           </div>
           <button
             type="button"
+            autoFocus
             onClick={onClose}
             disabled={salvando}
             className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50 dark:hover:bg-slate-800 dark:hover:text-slate-200"
@@ -337,6 +339,7 @@ export const GerenciarTelefonesModal: React.FC<GerenciarTelefonesModalProps> = (
           </button>
         </footer>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 };
