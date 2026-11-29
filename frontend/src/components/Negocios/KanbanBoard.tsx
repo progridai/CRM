@@ -55,6 +55,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
   const [newActivityDescription, setNewActivityDescription] = useState('');
   const [activityError, setActivityError] = useState<string | null>(null);
   const activityPanelRef = useRef<HTMLDivElement>(null);
+  const enviandoAtividade = useRef(false);
 
   let primeiroMesRecente = 0;
   if (sortMode === 'competencias-antigas-desc') {
@@ -146,12 +147,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
 
     const closeOnOutsideClick = (event: PointerEvent) => {
       const target = event.target as HTMLElement;
-      if (activityPanelRef.current?.contains(target) || target.closest('[data-activity-trigger]')) return;
+      if (enviandoAtividade.current || activityPanelRef.current?.contains(target) || target.closest('[data-activity-trigger]')) return;
       setOpenGroup(null);
     };
 
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenGroup(null);
+      if (event.key === 'Escape' && !enviandoAtividade.current) setOpenGroup(null);
     };
 
     document.addEventListener('pointerdown', closeOnOutsideClick);
@@ -170,6 +171,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
     mode: 'history' | 'menu'
   ) => {
     e.stopPropagation();
+    if (enviandoAtividade.current) return;
     if (openGroup === chave && panelMode === mode) {
       setOpenGroup(null);
       return;
@@ -204,37 +206,41 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
   };
 
   const handleCreateActivity = async (
+    grupo: NegocioDto[],
     tipo: string,
     titulo: string,
     descricao: string,
-    targetNegocioIds?: string[],
+    shortcutId: string | null = null,
   ) => {
-    const negocioIds = targetNegocioIds
-      ?? (selectedNegocioId && selectedNegocioId !== ALL_GROUP_DEALS ? [selectedNegocioId] : []);
+    if (enviandoAtividade.current || activityError) return;
 
-    if (negocioIds.length === 0) {
-      setActivityError('Selecione o negócio em que a atividade será registrada.');
-      return;
-    }
+    const destinos = grupo
+      .filter(negocio => selectedNegocioId === ALL_GROUP_DEALS || negocio.publicId === selectedNegocioId)
+      .map(negocio => negocio.publicId);
+    if (destinos.length === 0) return;
+
+    enviandoAtividade.current = true;
+    setSubmittingAtividade(true);
+    setSubmittingShortcutId(shortcutId);
     try {
-      setSubmittingAtividade(true);
-      setActivityError(null);
-      await Promise.all(
-        negocioIds.map((negocioId) =>
-          registrarAtividade(negocioId, { tipo, titulo, descricao }),
-        ),
+      const resultados = await Promise.allSettled(
+        destinos.map(publicId => registrarAtividade(publicId, { tipo, titulo, descricao })),
       );
+      const confirmados = resultados.filter(resultado => resultado.status === 'fulfilled').length;
 
-      setNewActivityTitle('');
-      setNewActivityDescription('');
-      setOpenGroup(null);
+      if (confirmados === destinos.length) {
+        setNewActivityTitle('');
+        setNewActivityDescription('');
+        setOpenGroup(null);
+      } else {
+        setActivityError(`Registros confirmados: ${confirmados} de ${destinos.length}. Confira o histórico antes de registrar novamente.`);
+      }
 
       onAtividadeRegistrada?.();
-    } catch (err) {
-      console.error('Erro ao registrar atividade', err);
-      setActivityError('Não foi possível registrar a atividade. Tente novamente.');
     } finally {
+      enviandoAtividade.current = false;
       setSubmittingAtividade(false);
+      setSubmittingShortcutId(null);
     }
   };
 
@@ -320,6 +326,25 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                       const totalAtividades = grupo.reduce((acc, n) => acc + (n.atividadesCount || 0), 0);
                       const primeiro = grupo[0];
                       const idsGrupo = grupo.map(n => n.publicId).join(',');
+                      const destinoInicial = grupo.length > 1 ? ALL_GROUP_DEALS : primeiro.publicId;
+                      const seletorDestino = openGroup === chave && grupo.length > 1 && (
+                        <label className="flex flex-col gap-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                          Negócio de destino
+                          <select
+                            value={selectedNegocioId ?? ''}
+                            onChange={event => setSelectedNegocioId(event.target.value)}
+                            disabled={submittingAtividade || !!activityError}
+                            className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:focus:ring-indigo-900/40"
+                          >
+                            <option value={ALL_GROUP_DEALS}>Todos ({grupo.length} negócios)</option>
+                            {grupo.map(n => (
+                              <option key={n.publicId} value={n.publicId}>
+                                {n.competenciaAno ? `${n.competenciaMes}/${n.competenciaAno}` : 'Sem competência'} · {formatCurrency(n.valor)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      );
 
                       return (
                         <div
@@ -429,6 +454,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                   <div className="flex items-center">
                                     <button
                                       onClick={(e) => { e.stopPropagation(); setOpenGroup(null); }}
+                                      disabled={submittingAtividade}
                                       className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                                       title="Fechar"
                                       aria-label="Fechar painel de atividades"
@@ -440,6 +466,18 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                               )}
 
                               <div className={panelMode === 'menu' ? 'overflow-y-auto' : 'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3'}>
+                                {activityError && (panelMode === 'create' || panelMode === 'quick') && (
+                                  <div className="flex flex-col gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                    <p role="alert">{activityError}</p>
+                                    <button
+                                      type="button"
+                                      onClick={event => handleOpenActivitiesPanel(event, chave, idsGrupo, 'history')}
+                                      className="w-fit font-semibold underline"
+                                    >
+                                      Ver histórico
+                                    </button>
+                                  </div>
+                                )}
                                 {panelMode === 'history' ? (
                                   loadingAtividades ? (
                                     <div className="flex items-center justify-center py-4">
@@ -512,7 +550,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         setNewActivityTitle('');
                                         setNewActivityDescription('');
                                         setActivityError(null);
-                                        setSelectedNegocioId(grupo.length === 1 ? grupo[0].publicId : null);
+                                        setSelectedNegocioId(destinoInicial);
                                         setPanelMode('create');
                                       }}
                                       className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
@@ -531,7 +569,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       onClick={() => {
                                         keepPanelPosition();
                                         setActivityError(null);
-                                        setSelectedNegocioId(grupo.length > 1 ? ALL_GROUP_DEALS : grupo[0]?.publicId ?? null);
+                                        setSelectedNegocioId(destinoInicial);
                                         setPanelMode('quick');
                                       }}
                                       className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
@@ -549,6 +587,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                   <div className="flex flex-col gap-3">
                                     <button
                                       type="button"
+                                      disabled={submittingAtividade}
                                       onClick={() => {
                                         setActivityError(null);
                                         setPanelMode('menu');
@@ -559,26 +598,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       Voltar às ações
                                     </button>
 
-                                    {grupo.length > 1 && (
-                                      <label className="flex flex-col gap-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                                        Negócio de destino
-                                        <select
-                                          value={selectedNegocioId || ''}
-                                          onChange={(event) => {
-                                            setSelectedNegocioId(event.target.value);
-                                            setActivityError(null);
-                                          }}
-                                          className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:focus:ring-indigo-900/40"
-                                        >
-                                          <option value={ALL_GROUP_DEALS}>Todos ({grupo.length} negócios)</option>
-                                          {grupo.map(n => (
-                                            <option key={n.publicId} value={n.publicId}>
-                                              {n.competenciaAno ? `${n.competenciaMes}/${n.competenciaAno}` : 'Sem competência'} · {formatCurrency(n.valor)}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </label>
-                                    )}
+                                    {seletorDestino}
 
                                     <div className="flex items-center justify-between gap-2">
                                       <div>
@@ -587,6 +607,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       </div>
                                       <button
                                         type="button"
+                                        disabled={submittingAtividade}
                                         onClick={() => {
                                           setOpenGroup(null);
                                           onOpenQuickActivitiesManager();
@@ -621,22 +642,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                           <button
                                             key={shortcut.publicId}
                                             type="button"
-                                            disabled={submittingAtividade || !selectedNegocioId}
-                                            onClick={() => {
-                                              const targetIds = selectedNegocioId === ALL_GROUP_DEALS
-                                                ? grupo.map((negocio) => negocio.publicId)
-                                                : selectedNegocioId
-                                                  ? [selectedNegocioId]
-                                                  : [];
-                                              setSubmittingShortcutId(shortcut.publicId);
-                                              void handleCreateActivity(
-                                                shortcut.tipo,
-                                                shortcut.tituloPadrao,
-                                                shortcut.descricaoPadrao || '',
-                                                targetIds,
-                                              )
-                                                .finally(() => setSubmittingShortcutId(null));
-                                            }}
+                                            disabled={submittingAtividade || !!activityError || !selectedNegocioId}
+                                            onClick={() => void handleCreateActivity(
+                                              grupo,
+                                              shortcut.tipo,
+                                              shortcut.tituloPadrao,
+                                              shortcut.descricaoPadrao || '',
+                                              shortcut.publicId,
+                                            )}
                                             className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800/60"
                                           >
                                             <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white ${
@@ -660,10 +673,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       </div>
                                     )}
 
-                                    {!selectedNegocioId && grupo.length > 1 && (
-                                      <p className="text-[10px] font-medium text-amber-600 dark:text-amber-400">Selecione um negócio antes de registrar.</p>
-                                    )}
-
                                   </div>
                                 ) : (
                                   <form
@@ -672,11 +681,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       event.preventDefault();
                                       const title = newActivityTitle.trim();
                                       if (!title) return;
-                                      void handleCreateActivity(newActivityType, title, newActivityDescription.trim());
+                                      void handleCreateActivity(grupo, newActivityType, title, newActivityDescription.trim());
                                     }}
                                   >
                                     <button
                                       type="button"
+                                      disabled={submittingAtividade}
                                       onClick={() => {
                                         setActivityError(null);
                                         setPanelMode('menu');
@@ -687,27 +697,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       Voltar às ações
                                     </button>
 
-                                    {grupo.length > 1 && (
-                                      <label className="flex flex-col gap-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                                        Negócio de destino
-                                        <select
-                                          value={selectedNegocioId || ''}
-                                          onChange={(event) => {
-                                            setSelectedNegocioId(event.target.value);
-                                            setActivityError(null);
-                                          }}
-                                          className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:focus:ring-indigo-900/40"
-                                          required
-                                        >
-                                          <option value="" disabled>Selecione um negócio</option>
-                                          {grupo.map(n => (
-                                            <option key={n.publicId} value={n.publicId}>
-                                              {n.competenciaAno ? `${n.competenciaMes}/${n.competenciaAno}` : 'Sem competência'} · {formatCurrency(n.valor)}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      </label>
-                                    )}
+                                    {seletorDestino}
 
                                     <div className="grid grid-cols-4 gap-1.5" aria-label="Tipo de atividade">
                                       {([
@@ -719,6 +709,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         <button
                                           key={type}
                                           type="button"
+                                          disabled={submittingAtividade || !!activityError}
                                           onClick={() => setNewActivityType(type)}
                                           aria-pressed={newActivityType === type}
                                           className={`flex h-8 min-w-0 items-center justify-center gap-1 rounded-md border px-1 text-[9px] font-semibold transition-colors ${newActivityType === type ? active : idle}`}
@@ -735,10 +726,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         autoFocus
                                         type="text"
                                         value={newActivityTitle}
-                                        onChange={(event) => {
-                                          setNewActivityTitle(event.target.value);
-                                          setActivityError(null);
-                                        }}
+                                        disabled={submittingAtividade || !!activityError}
+                                        onChange={event => setNewActivityTitle(event.target.value)}
                                         placeholder="Ex.: Cliente solicitou retorno"
                                         className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-normal text-slate-800 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:ring-indigo-900/40"
                                         required
@@ -749,6 +738,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       Observação <span className="sr-only">opcional</span>
                                       <textarea
                                         value={newActivityDescription}
+                                        disabled={submittingAtividade || !!activityError}
                                         onChange={(event) => setNewActivityDescription(event.target.value)}
                                         placeholder="Detalhes opcionais…"
                                         rows={2}
@@ -756,11 +746,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       />
                                     </label>
 
-                                    {activityError && <p className="text-[10px] font-medium text-rose-500">{activityError}</p>}
-
                                     <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-2 dark:border-slate-800">
                                       <button
                                         type="button"
+                                        disabled={submittingAtividade}
                                         onClick={() => setOpenGroup(null)}
                                         className="h-8 rounded-md px-3 text-[11px] font-semibold text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
                                       >
@@ -768,7 +757,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       </button>
                                       <button
                                         type="submit"
-                                        disabled={submittingAtividade || !newActivityTitle.trim() || !selectedNegocioId}
+                                        disabled={submittingAtividade || !!activityError || !newActivityTitle.trim() || !selectedNegocioId}
                                         className="inline-flex h-8 items-center gap-1.5 rounded-md bg-indigo-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
                                       >
                                         {submittingAtividade && <Loader2 className="h-3 w-3 animate-spin" />}
