@@ -7,9 +7,19 @@ import {
   analisarPlanilhaNegocios, importarNegocios, type ImportacaoNegociosResultadoDto,
   type ImportacaoPlanilhaAnaliseDto, type ImportacaoNegociosLogDto, type ModoImportacao,
 } from '../services/importacoesService';
-import { formatCurrency } from '../utils';
+import { formatCurrency, formatarData } from '../utils';
 
-const etapas = ['Configuração', 'Enviar Excel', 'Analisar', 'Distribuição', 'Confirmar'];
+const etapas = [
+  { id: 'configuracao', nome: 'Configuração' },
+  { id: 'enviar', nome: 'Enviar Excel' },
+  { id: 'analisar', nome: 'Analisar' },
+  { id: 'distribuicao', nome: 'Distribuição' },
+  { id: 'fimCobranca', nome: 'Fim da cobrança' },
+  { id: 'confirmar', nome: 'Confirmar' },
+] as const;
+type Etapa = (typeof etapas)[number]['id'];
+
+const dataFimValida = (data?: string) => Boolean(data && /^(20\d{2}|2100)-\d{2}-\d{2}$/.test(data));
 const modos = {
   adicionar: { nome: 'Adicionar', descricao: 'Acrescenta a carga aos negócios vinculados ao mês.' },
   substituir: { nome: 'Substituir', descricao: 'Atualiza a composição do mês e encerra os vínculos de parcelas ausentes no arquivo.' },
@@ -72,12 +82,13 @@ function ResumoDistribuicao({ distribuicao }: { distribuicao: ImportacaoPlanilha
 export function ImportarDadosPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [aba, setAba] = useState<'importar' | 'historico' | 'gerenciar'>('importar');
-  const [etapa, setEtapa] = useState(0);
+  const [etapa, setEtapa] = useState<Etapa>('configuracao');
   const [periodo, setPeriodo] = useState('');
   const [modo, setModo] = useState<ModoImportacao>('adicionar');
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [analise, setAnalise] = useState<ImportacaoPlanilhaAnaliseDto | null>(null);
+  const [datasFimCobranca, setDatasFimCobranca] = useState<Record<string, string>>({});
   const [participantes, setParticipantes] = useState<number[]>([]);
   const [participantesAnalisados, setParticipantesAnalisados] = useState<number[]>([]);
   const [resultado, setResultado] = useState<ImportacaoNegociosResultadoDto | null>(null);
@@ -91,11 +102,15 @@ export function ImportarDadosPage() {
   const periodoExibido = periodo.split('-').reverse().join('/');
   const distribuicaoAtual = participantes.length === participantesAnalisados.length &&
     participantes.every(id => participantesAnalisados.includes(id));
+  const datasPreenchidas = Boolean(analise?.apolices.length &&
+    analise.apolices.every(({ chave }) => dataFimValida(datasFimCobranca[chave])));
+  const etapaAnterior = etapas[etapas.findIndex(item => item.id === etapa) - 1]?.id;
 
   function selecionarArquivo(file?: File) {
     if (!file) return;
     setArquivo(null);
     setAnalise(null);
+    setDatasFimCobranca({});
     setErro('');
     if (!/\.(xls|xlsx)$/i.test(file.name) || !file.size || file.size > 10 * 1024 * 1024) {
       setErro('Selecione um arquivo .xls ou .xlsx de até 10 MB.');
@@ -108,21 +123,25 @@ export function ImportarDadosPage() {
     setParticipantes(atuais => atuais.includes(id) ? atuais.filter(item => item !== id) : [...atuais, id]);
   }
 
-  async function executar(destino: number) {
+  async function executar(destino: 'analisar' | 'distribuicao' | 'fimCobranca' | 'importar') {
     if (!arquivo || !periodoValido || processando) return;
+    if (destino === 'importar' && (!analise || !datasPreenchidas)) return;
     setProcessando(true);
     setProgresso(0);
     setErro('');
     const dados = { arquivo, mesCobranca, anoCobranca, modo, participantes, onProgress: setProgresso };
     try {
-      if (destino === 5 && analise) {
-        setResultado(await importarNegocios({ ...dados, revisao: analise.revisao }));
+      if (destino === 'importar') {
+        setResultado(await importarNegocios({ ...dados, revisao: analise?.revisao, datasFimCobranca }));
         setHistoricoRefreshKey(chave => chave + 1);
       } else {
         const nova = await analisarPlanilhaNegocios(dados);
         setAnalise(nova);
+        setDatasFimCobranca(atuais => Object.fromEntries(
+          nova.apolices.map(({ chave }) => [chave, atuais[chave] ?? '']),
+        ));
         setParticipantesAnalisados(participantes);
-        if (destino === 4 && (nova.semDistribuicao || nova.novos + nova.existentes === 0 ||
+        if (destino === 'fimCobranca' && (nova.semDistribuicao || nova.novos + nova.existentes === 0 ||
             (modo !== 'adicionar' && nova.rejeitados))) {
           setErro('Revise os registros rejeitados e selecione cobradoras para os negócios sem responsável.');
           return;
@@ -138,18 +157,19 @@ export function ImportarDadosPage() {
         const referencia = resposta?.data?.referencia;
         setErro(referencia ? `${mensagem} Referência ${referencia}.` : mensagem);
       }
-      if (destino === 5 && resposta?.status === 409) setEtapa(3);
+      if (destino === 'importar' && resposta?.status === 409) setEtapa('distribuicao');
     } finally {
       setProcessando(false);
     }
   }
 
   function iniciarNova() {
-    setEtapa(0);
+    setEtapa('configuracao');
     setPeriodo('');
     setModo('adicionar');
     setArquivo(null);
     setAnalise(null);
+    setDatasFimCobranca({});
     setParticipantes([]);
     setParticipantesAnalisados([]);
     setResultado(null);
@@ -177,11 +197,11 @@ export function ImportarDadosPage() {
         <LogImportacao logs={resultado.logs} />
       </section> : <section className={painel + ' space-y-5'}>
         <ol aria-label="Etapas da importação" className="flex flex-wrap gap-x-5 gap-y-2 border-b border-slate-100 pb-4 dark:border-slate-800">
-          {etapas.map((nome, indice) => <li key={nome} aria-current={indice === etapa ? 'step' : undefined}
-            className={indice === etapa ? 'text-sm font-bold text-indigo-700 dark:text-indigo-300' : 'text-sm text-slate-500'}>{nome}</li>)}
+          {etapas.map(({ id, nome }) => <li key={id} aria-current={id === etapa ? 'step' : undefined}
+            className={id === etapa ? 'text-sm font-bold text-indigo-700 dark:text-indigo-300' : 'text-sm text-slate-500'}>{nome}</li>)}
         </ol>
 
-        {etapa === 0 && <div className="space-y-4">
+        {etapa === 'configuracao' && <div className="space-y-4">
           <label className="flex w-fit flex-col gap-1 text-sm font-semibold">Mês de cobrança
             <input className={campo} type="month" min="2000-01" max="2100-12" value={periodo} onChange={e => setPeriodo(e.target.value)} />
           </label>
@@ -194,7 +214,7 @@ export function ImportarDadosPage() {
           </fieldset>
         </div>}
 
-        {etapa === 1 && <div className="space-y-4">
+        {etapa === 'enviar' && <div className="space-y-4">
           <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
             <li>Acesse o Sistema Vida.</li><li>Abra o Relatório de Clientes que não Descontaram.</li>
             <li>Selecione os filtros e estipulantes desejados.</li><li>Gere o arquivo Excel.</li><li>Arraste o arquivo para o CRM.</li>
@@ -214,7 +234,7 @@ export function ImportarDadosPage() {
           </button>
         </div>}
 
-        {etapa === 2 && analise && <div className="space-y-4">
+        {etapa === 'analisar' && analise && <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
             {[['Registros encontrados', analise.totalLinhas], ['Prêmios encontrados', formatCurrency(analise.valorEncontrado)],
               ['Valor das cobranças aptas', formatCurrency(analise.valorTotal)], ['Novos', analise.novos],
@@ -226,7 +246,7 @@ export function ImportarDadosPage() {
           <LogImportacao logs={analise.logs} />
         </div>}
 
-        {etapa === 3 && analise && <div className="space-y-4">
+        {etapa === 'distribuicao' && analise && <div className="space-y-4">
           <fieldset className="space-y-2"><legend className="mb-2 text-sm font-bold">Cobradoras participantes</legend>
             <p className="text-xs text-slate-500">A responsável existente tem prioridade, seguida da responsável informada na planilha. Os demais segurados são distribuídos em grupo pelo valor das parcelas.</p>
             <div className="grid max-h-52 gap-2 overflow-auto sm:grid-cols-2 lg:grid-cols-3">
@@ -235,31 +255,78 @@ export function ImportarDadosPage() {
               </label>)}
             </div>
           </fieldset>
-          <button type="button" className={botao} disabled={processando} onClick={() => void executar(3)}>Calcular prévia</button>
+          <button type="button" className={botao} disabled={processando} onClick={() => void executar('distribuicao')}>Calcular prévia</button>
           {distribuicaoAtual ? <>
             <ResumoDistribuicao distribuicao={analise.distribuicao} />
             {analise.semDistribuicao > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">{analise.semDistribuicao} negócio(s) novo(s) aguardando distribuição.</p>}
           </> : <p className="text-sm text-slate-500">Calcule a prévia com a seleção atual ou continue para conferir a distribuição no resumo.</p>}
         </div>}
 
-        {etapa === 4 && analise && <div className="space-y-4"><dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
+        {etapa === 'fimCobranca' && analise && <div className="space-y-3">
+          <p className="text-sm text-slate-600 dark:text-slate-300">Informe uma data fim da cobrança para cada apólice da carga.</p>
+          {analise.apolices.map((apolice, indice) => {
+            const id = `data-fim-cobranca-${indice}`;
+            const descricao = `${id}-descricao`;
+            return <div key={apolice.chave} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+              <div id={descricao} className="min-w-0 space-y-1 text-sm">
+                <p className="font-semibold">{apolice.rotulo} · {apolice.quantidadeNegocios} negócio(s)</p>
+                <ul className="break-words text-xs text-slate-500 dark:text-slate-400">
+                  {apolice.origens.map(origem => <li key={origem}>{origem}</li>)}
+                </ul>
+                {apolice.datasFimAtuais.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-300">
+                  {apolice.datasFimAtuais.length > 1 ? 'Datas atuais' : 'Data atual'} · {apolice.datasFimAtuais.map(formatarData).join(', ')}.
+                  {apolice.datasFimAtuais.length > 1
+                    ? ' Essas datas serão substituídas pela data informada nos negócios desta apólice no arquivo.'
+                    : ' A data informada será aplicada aos negócios desta apólice no arquivo.'}
+                </p>}
+              </div>
+              <label htmlFor={id} className="flex flex-col gap-1 text-xs font-semibold">
+                Data fim da cobrança
+                <input id={id} aria-describedby={descricao} className={campo} type="date" required min="2000-01-01" max="2100-12-31"
+                  value={datasFimCobranca[apolice.chave] ?? ''}
+                  onChange={event => {
+                    const data = event.target.value;
+                    setDatasFimCobranca(atuais => ({ ...atuais, [apolice.chave]: data }));
+                  }} />
+              </label>
+            </div>;
+          })}
+        </div>}
+
+        {etapa === 'confirmar' && analise && <div className="space-y-4"><dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
           {[['Mês de cobrança', periodoExibido], ['Operação', modos[modo].nome], ['Arquivo', arquivo?.name],
             ['Valor da carga', formatCurrency(analise.valorTotal)], ['Novos', analise.novos], ['Existentes', analise.existentes],
             ['Rejeitados', analise.rejeitados], ['Vínculos anteriores a encerrar', analise.vinculosEncerrados]].map(([label, valor]) =>
             <div key={label}><dt className="text-slate-500">{label}</dt><dd className="font-semibold">{valor}</dd></div>)}
-        </dl><ResumoDistribuicao distribuicao={analise.distribuicao} /></div>}
+        </dl><ResumoDistribuicao distribuicao={analise.distribuicao} />
+          <div className="rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
+            <h2 className="mb-2 font-semibold">Fim da cobrança por apólice</h2>
+            <dl className="max-h-56 space-y-1 overflow-auto">
+              {analise.apolices.map(({ chave, rotulo }) => <div key={chave} className="flex flex-wrap justify-between gap-x-4">
+                <dt>{rotulo}</dt><dd className="font-medium">{formatarData(datasFimCobranca[chave])}</dd>
+              </div>)}
+            </dl>
+          </div>
+        </div>}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-          {etapa > 0 ? <button type="button" className={botao} disabled={processando} onClick={() => { setEtapa(etapa - 1); setErro(''); }}><ArrowLeft className="size-4" />Voltar</button> : <span />}
+          {etapaAnterior ? <button type="button" className={botao} disabled={processando} onClick={() => { setEtapa(etapaAnterior); setErro(''); }}><ArrowLeft className="size-4" />Voltar</button> : <span />}
           {processando && <span role="status" className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="size-4 animate-spin" />{progresso < 100 ? 'Enviando Excel…' : 'Processando…'}</span>}
-          <button type="button" className={principal} disabled={processando || (etapa === 0 && !periodoValido) ||
-            (etapa === 1 && !arquivo) || (etapa === 2 && (!podeSubstituir || !analise || analise.novos + analise.existentes === 0))}
+          <button type="button" className={principal} disabled={processando || (etapa === 'configuracao' && !periodoValido) ||
+            (etapa === 'enviar' && !arquivo) || (etapa === 'analisar' && (!podeSubstituir || !analise || analise.novos + analise.existentes === 0)) ||
+            ((etapa === 'fimCobranca' || etapa === 'confirmar') && !datasPreenchidas)}
             onClick={() => {
               setErro('');
-              if (etapa === 1 || etapa === 3 || etapa === 4) void executar(etapa + 1);
-              else setEtapa(etapa + 1);
+              switch (etapa) {
+                case 'configuracao': setEtapa('enviar'); break;
+                case 'enviar': void executar('analisar'); break;
+                case 'analisar': setEtapa('distribuicao'); break;
+                case 'distribuicao': void executar('fimCobranca'); break;
+                case 'fimCobranca': setEtapa('confirmar'); break;
+                case 'confirmar': void executar('importar'); break;
+              }
             }}>
-            {etapa === 1 ? 'Analisar planilha' : etapa === 4 ? 'Confirmar importação' : 'Continuar'}<ArrowRight className="size-4" />
+            {etapa === 'enviar' ? 'Analisar planilha' : etapa === 'confirmar' ? 'Confirmar importação' : 'Continuar'}<ArrowRight className="size-4" />
           </button>
         </div>
       </section>}

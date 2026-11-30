@@ -46,6 +46,7 @@ export interface NegocioDto {
   origem?: string;
   notas?: string;
   dataVencimento?: string;
+  dataFimCobranca: string | null;
   recuperadoEm?: string;
   etapaCodigo: string;
   nomeCliente: string;

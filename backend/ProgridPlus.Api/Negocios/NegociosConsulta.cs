@@ -54,7 +54,8 @@ public sealed class NegociosConsulta
             ) AS MesesCobranca,
             n.origem          AS Origem,
             n.notas           AS Notas,
-            n.data_vencimento AS DataVencimento,
+            n.data_vencimento::timestamp AS DataVencimento,
+            n.data_fim_cobranca AS DataFimCobranca,
             CASE
                 WHEN e.classificacao = 'fechada_positiva'
                     THEN COALESCE(ur.recuperado_em, n.updated_at)
@@ -242,6 +243,7 @@ public sealed class NegocioListaDto
     public string? Origem { get; set; }
     public string? Notas { get; set; }
     public DateTime? DataVencimento { get; set; }
+    public DateOnly? DataFimCobranca { get; set; }
     public DateTime? RecuperadoEm { get; set; }
     public string EtapaCodigo { get; set; } = string.Empty;
     public string NomeCliente { get; set; } = string.Empty;

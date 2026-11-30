@@ -15,6 +15,7 @@ public sealed class ImportacoesController(
     ILogger<ImportacoesController> logger) : ControllerBase
 {
     private const long TamanhoMaximoArquivo = 10 * 1024 * 1024;
+    private const int TamanhoMaximoMapaDatas = 20 * 1024 * 1024;
 
     [HttpPost("negocios/analisar")]
     [RequestSizeLimit(TamanhoMaximoArquivo + 65536)]
@@ -48,7 +49,8 @@ public sealed class ImportacoesController(
     }
 
     [HttpPost("negocios")]
-    [RequestSizeLimit(TamanhoMaximoArquivo + 65536)]
+    [RequestSizeLimit(TamanhoMaximoArquivo + TamanhoMaximoMapaDatas + 65536)]
+    [RequestFormLimits(ValueLengthLimit = TamanhoMaximoMapaDatas)]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> ImportarNegocios([FromForm] DadosImportacao dados, CancellationToken ct)
     {
@@ -59,7 +61,8 @@ public sealed class ImportacoesController(
         {
             await using var stream = AbrirPlanilha(dados.Arquivo);
             return Ok(await servico.ImportarAsync(stream, dados.Arquivo.FileName, dados.MesCobranca,
-                dados.AnoCobranca, dados.Modo, dados.Participantes, dados.Revisao ?? string.Empty, usuarioId,
+                dados.AnoCobranca, dados.Modo, dados.Participantes, dados.Revisao ?? string.Empty,
+                dados.DatasFimCobranca, usuarioId,
                 acesso is null ? null : string.IsNullOrWhiteSpace(acesso.Nome) ? acesso.Username : acesso.Nome, ct));
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
@@ -127,5 +130,6 @@ public sealed class ImportacoesController(
         public string Modo { get; set; } = "adicionar";
         public long[] Participantes { get; set; } = [];
         public string? Revisao { get; set; }
+        public string? DatasFimCobranca { get; set; }
     }
 }

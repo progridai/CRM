@@ -7,7 +7,7 @@ import { GerenciarTelefonesModal } from '../Contatos/GerenciarTelefonesModal';
 import { DealHistoryTimeline } from './DealHistoryTimeline';
 import { NegociosDoCliente } from './NegociosDoCliente';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
-import { formatCurrency, getNameInitial } from '../../utils';
+import { formatCurrency, formatarData, getNameInitial } from '../../utils';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { useAuth } from '../../auth/AuthProvider';
 import { AssertivaFicha } from '../Assertiva/AssertivaFicha';
@@ -514,12 +514,17 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </span>
                 </div>
 
-                {/* Data de Vencimento */}
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
-                      {negocio.dataVencimento ? new Date(negocio.dataVencimento).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '—'}
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
+                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                      {negocio.dataVencimento ? formatarData(negocio.dataVencimento) : '—'}
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data fim da cobrança</span>
+                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                      {negocio.dataFimCobranca ? formatarData(negocio.dataFimCobranca) : '—'}
                     </span>
                   </div>
                 </div>

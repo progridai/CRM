@@ -3,6 +3,7 @@ import type { NegocioDto } from '../../services/negociosService';
 export interface NegociosFilters {
   search: string;
   mesCobranca: string;
+  fimCobranca: string;
   competence: string;
   origins: string[];
   owner: string;
@@ -11,6 +12,7 @@ export interface NegociosFilters {
 export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   search: '',
   mesCobranca: 'Todos',
+  fimCobranca: 'Todas',
   competence: 'Todas',
   origins: [],
   owner: 'Todos',
@@ -52,6 +54,10 @@ export function filterNegocios(
     const matchesMesCobranca = filters.mesCobranca === 'Todos' ||
       negocio.mesesCobranca.includes(filters.mesCobranca);
 
+    const matchesFimCobranca = filters.fimCobranca === 'Todas' ||
+      (filters.fimCobranca === 'Sem data' && negocio.dataFimCobranca == null) ||
+      negocio.dataFimCobranca === filters.fimCobranca;
+
     const matchesOrigin =
       origins.size === 0 ||
       (negocio.origem != null && origins.has(negocio.origem));
@@ -59,7 +65,7 @@ export function filterNegocios(
     const matchesOwner =
       filters.owner === 'Todos' || negocio.nomeOperador === filters.owner;
 
-    return matchesSearch && matchesMesCobranca && matchesCompetence && matchesOrigin && matchesOwner;
+    return matchesSearch && matchesMesCobranca && matchesFimCobranca && matchesCompetence && matchesOrigin && matchesOwner;
   });
 }
 

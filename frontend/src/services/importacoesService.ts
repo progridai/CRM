@@ -27,6 +27,14 @@ export interface ImportacaoNegociosResultadoDto {
   logs: ImportacaoNegociosLogDto[];
 }
 
+export interface ImportacaoApoliceDto {
+  chave: string;
+  rotulo: string;
+  origens: string[];
+  quantidadeNegocios: number;
+  datasFimAtuais: string[];
+}
+
 export interface ImportacaoPlanilhaAnaliseDto {
   arquivo: string;
   competencias: { mes: number; ano: number }[];
@@ -42,6 +50,7 @@ export interface ImportacaoPlanilhaAnaliseDto {
   logs: ImportacaoNegociosLogDto[];
   cobradoras: { id: number; nome: string }[];
   distribuicao: { cobradoraId: number | null; nome: string; clientes: number; negocios: number; valorTotal: number }[];
+  apolices: ImportacaoApoliceDto[];
   revisao: string;
 }
 
@@ -54,6 +63,7 @@ export interface ImportarNegociosParametros {
   modo: ModoImportacao;
   participantes: number[];
   revisao?: string;
+  datasFimCobranca?: Record<string, string>;
   onProgress?: (percentual: number) => void;
 }
 
@@ -97,6 +107,7 @@ function criarFormulario(parametros: ImportarNegociosParametros) {
   formData.append('modo', parametros.modo);
   parametros.participantes.forEach((id) => formData.append('participantes', String(id)));
   if (parametros.revisao) formData.append('revisao', parametros.revisao);
+  if (parametros.datasFimCobranca) formData.append('datasFimCobranca', JSON.stringify(parametros.datasFimCobranca));
   return formData;
 }
 

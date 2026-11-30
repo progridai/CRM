@@ -31,7 +31,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
     private const string QueryNegocios = """
         SELECT id AS Id, public_id AS PublicId, cliente_id AS ClienteId, operador_id AS OperadorId,
             competencia_mes::int AS Mes, competencia_ano::int AS Ano,
-            referencia AS Referencia, origem AS Origem, valor AS Valor
+            referencia AS Referencia, origem AS Origem, valor AS Valor, data_fim_cobranca AS DataFimCobranca
         FROM crm.negocio
         WHERE ativo = true AND deleted_at IS NULL AND cliente_id = ANY(@Clientes)
         ORDER BY id;
@@ -61,7 +61,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
     public async Task<ImportacaoNegociosResultadoDto> ImportarAsync(
         Stream arquivo, string nome, int mes, int ano, string modo, long[] participantes, string revisao,
-        long usuarioId, string? usuarioNome, CancellationToken ct)
+        string? datasFimCobrancaJson, long usuarioId, string? usuarioNome, CancellationToken ct)
     {
         ValidarMesCobranca(mes, ano);
         ValidarModo(modo);
@@ -82,6 +82,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         if (modo != "adicionar" && analise.Rejeitados > 0)
             throw new InvalidOperationException("Corrija as linhas rejeitadas antes de substituir ou limpar o mês.");
 
+        var datasFimCobranca = ValidarDatasFimCobranca(datasFimCobrancaJson, analise.Apolices);
         var etapa = analise.Novos == 0 ? null : await conn.QuerySingleOrDefaultAsync<long?>(new CommandDefinition("""
             SELECT id FROM crm.negocio_etapa WHERE codigo = 'nova_posicao' AND ativo = true;
             """, transaction: tx, cancellationToken: ct));
@@ -92,7 +93,14 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             new ImportacaoOperacaoRegistro(mes, ano, Limitar(nome, 255), usuarioId, Limitar(usuarioNome, 200),
                 analise.TotalLinhas, analise.Novos, analise.Existentes, plano.Encerrar.Length, analise.ValorTotal,
                 "SUCESSO", $"{analise.Novos} novo(s), {analise.Existentes} vinculado(s), {analise.Rejeitados} rejeitado(s).",
-                JsonSerializer.Serialize(new { modo, analise.AbasLidas, analise.Rejeitados, analise.Distribuicao })), ct);
+                JsonSerializer.Serialize(new
+                {
+                    modo, analise.AbasLidas, analise.Rejeitados, analise.Distribuicao,
+                    DatasFimCobranca = analise.Apolices.Select(apolice => new
+                    {
+                        apolice.Chave, apolice.Rotulo, Data = datasFimCobranca[apolice.Chave],
+                    }),
+                })), ct);
 
         if (plano.Encerrar.Length > 0)
         {
@@ -113,16 +121,23 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         foreach (var registro in plano.Registros)
         {
             var linha = registro.Linha;
+            var dataFimCobranca = datasFimCobranca[ChaveApolice(linha.Estipulante)];
             if (registro.Existente is { } existente)
             {
+                await conn.ExecuteAsync(new CommandDefinition("""
+                    UPDATE crm.negocio
+                    SET data_fim_cobranca = @Data, updated_at = now()
+                    WHERE id = @Id AND data_fim_cobranca IS DISTINCT FROM @Data;
+                    """, new { Data = dataFimCobranca, existente.Id }, tx, cancellationToken: ct));
                 ids.Add(existente.Id);
                 continue;
             }
 
             var negocio = await conn.QuerySingleAsync<long>(new CommandDefinition("""
                 INSERT INTO crm.negocio (cliente_id, etapa_id, operador_id, referencia, valor, competencia_ano,
-                    competencia_mes, competencia_int, origem, notas)
-                VALUES (@Cliente, @Etapa, @Operador, @Referencia, @Valor, @Ano, @Mes, @Periodo, @Origem, @Notas)
+                    competencia_mes, competencia_int, origem, notas, data_fim_cobranca)
+                VALUES (@Cliente, @Etapa, @Operador, @Referencia, @Valor, @Ano, @Mes, @Periodo, @Origem, @Notas,
+                    @DataFimCobranca)
                 RETURNING id;
                 """, new
                 {
@@ -136,6 +151,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                     Periodo = linha.CompetenciaAno * 100 + linha.CompetenciaMes,
                     Origem = linha.Estipulante,
                     Notas = string.IsNullOrWhiteSpace(linha.Situacao) ? null : linha.Situacao,
+                    DataFimCobranca = dataFimCobranca,
                 }, tx, cancellationToken: ct));
             ids.Add(negocio);
             await conn.ExecuteAsync(new CommandDefinition("""
@@ -271,13 +287,21 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             .Select(l => new PeriodoCompetenciaDto(l.CompetenciaMes, l.CompetenciaAno))
             .Distinct().OrderBy(p => p.Ano).ThenBy(p => p.Mes).ToArray();
         var ordenados = logs.OrderBy(l => l.Ordem).ToArray();
+        var apolices = aptos.GroupBy(r => ChaveApolice(r.Linha.Estipulante))
+            .OrderBy(grupo => grupo.Key, StringComparer.Ordinal)
+            .Select(grupo => new ImportacaoApoliceDto(
+                grupo.Key, grupo.Key,
+                grupo.Select(r => r.Linha.Estipulante).Distinct().Order(StringComparer.Ordinal).ToArray(),
+                grupo.Count(),
+                grupo.Select(r => r.Existente?.DataFimCobranca).OfType<DateOnly>().Distinct().Order().ToArray()))
+            .ToArray();
         var revisao = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             new { nome, mes, ano, modo, participantes, aptos, encerrar, ordenados, totais })));
         return new PlanoImportacao(new ImportacaoPlanilhaAnaliseDto(nome, competencias, planilha.AbasLidas,
             planilha.Linhas.Count, valorEncontrado, aptos.Sum(r => r.Valor), aptos.Count(r => r.Existente is null),
             idsMantidos.Count, ordenados.Count(l => l.Status == "nao_importado"),
             aptos.Count(r => r.Existente is null && r.OperadorId is null), encerrar.Length, ordenados,
-            operadores, totais, revisao), aptos, encerrar);
+            operadores, totais, apolices, revisao), aptos, encerrar);
     }
 
     private static IEnumerable<Registro> Distribuir(List<Registro> registros, ILookup<long, Negocio> existentes,
@@ -337,6 +361,53 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
     private static string ChaveTexto(string? valor) => (valor ?? string.Empty).Trim().ToUpperInvariant();
 
+    private static string ChaveApolice(string origem)
+    {
+        var numero = NumeroApoliceRegex().Match(origem);
+        return numero.Success ? numero.Value : ChaveTexto(origem);
+    }
+
+    [GeneratedRegex(@"\d{2}\.\d{3}\.\d{3}", RegexOptions.CultureInvariant)]
+    private static partial Regex NumeroApoliceRegex();
+
+    private static Dictionary<string, DateOnly> ValidarDatasFimCobranca(
+        string? json, IReadOnlyList<ImportacaoApoliceDto> apolices)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+            throw new ArgumentException("Informe a data fim da cobrança para todas as apólices da carga.");
+
+        var esperadas = apolices.ToDictionary(apolice => apolice.Chave, StringComparer.Ordinal);
+        var datas = new Dictionary<string, DateOnly>(StringComparer.Ordinal);
+        try
+        {
+            using var documento = JsonDocument.Parse(json);
+            if (documento.RootElement.ValueKind != JsonValueKind.Object)
+                throw new ArgumentException("Envie as datas fim da cobrança por apólice.");
+
+            foreach (var campo in documento.RootElement.EnumerateObject())
+            {
+                if (!esperadas.TryGetValue(campo.Name, out var apolice))
+                    throw new ArgumentException($"A apólice '{campo.Name}' não faz parte dos negócios aptos da carga.");
+                if (campo.Value.ValueKind != JsonValueKind.String ||
+                    !DateOnly.TryParseExact(campo.Value.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                        DateTimeStyles.None, out var data) || data.Year is < 2000 or > 2100)
+                    throw new ArgumentException($"Informe uma data fim da cobrança válida para a apólice '{apolice.Rotulo}', entre 2000 e 2100.");
+                if (!datas.TryAdd(campo.Name, data))
+                    throw new ArgumentException($"Envie uma única data fim da cobrança para a apólice '{apolice.Rotulo}'.");
+            }
+        }
+        catch (JsonException ex)
+        {
+            throw new ArgumentException("O formato das datas fim da cobrança é inválido.", ex);
+        }
+
+        var faltante = apolices.FirstOrDefault(apolice => !datas.ContainsKey(apolice.Chave));
+        if (faltante is not null)
+            throw new ArgumentException($"Informe a data fim da cobrança para a apólice '{faltante.Rotulo}'.");
+
+        return datas;
+    }
+
     private static ImportacaoNegociosLogDto Log(ImportacaoPlanilhaLinha linha, string status, string mensagem, decimal? valor)
     {
         var cpf = NormalizarCpf(linha.Cpf);
@@ -375,6 +446,6 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
     private sealed record Cliente(long Id, string Nome, string Documento);
     private sealed record Cobradora(long Id, string Nome, string? Username, bool Ativo);
     private sealed record Negocio(long Id, Guid PublicId, long ClienteId, long? OperadorId, int Mes, int Ano,
-        string? Referencia, string? Origem, decimal Valor);
+        string? Referencia, string? Origem, decimal Valor, DateOnly? DataFimCobranca);
     private sealed record Vinculo(long OperacaoId, long NegocioId);
 }

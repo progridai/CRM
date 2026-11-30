@@ -1,3 +1,6 @@
+export const formatarData = (data: string) =>
+  new Date(data.slice(0, 10)).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
+
 export const formatCurrency = (value: number) => {
   return new Intl.NumberFormat('pt-BR', {
     style: 'currency',
