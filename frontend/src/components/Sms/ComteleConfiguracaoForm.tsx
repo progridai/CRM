@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { KeyRound, Save } from 'lucide-react';
 import { erroSms, obterComtele, salvarComtele, type ComteleConfiguracao } from '../../services/comteleService';
-import { botaoSms, caixaSms, campoSms } from './SmsComum';
+import { botaoSms, caixaSms, campoSms } from './smsApresentacao';
 
 export function ComteleConfiguracaoForm() {
   const [config, setConfig] = useState<ComteleConfiguracao | null>(null);

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { RefreshCw, Send } from 'lucide-react';
 import { enviarSmsFicha, erroSms, listarSmsCliente, obterTelefonesSms, PAGINA_SMS, type SmsLog } from '../../services/comteleService';
-import { botaoSecundarioSms, botaoSms, caixaSms, campoSms, resumoSms, SmsHistoricoLista, SmsMensagem } from './SmsComum';
+import { botaoSecundarioSms, botaoSms, caixaSms, campoSms, resumoSms } from './smsApresentacao';
+import { SmsHistoricoLista, SmsMensagem } from './SmsComum';
 
 export function SmsFicha({ negocioId, clienteId }: { negocioId: string; clienteId: string }) {
   const [ficha, setFicha] = useState<Awaited<ReturnType<typeof obterTelefonesSms>> | null>(null);

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Send } from 'lucide-react';
 import { enviarSmsMassa, erroSms, prepararSmsMassa, type SmsDisparo, type SmsPrevia } from '../../services/comteleService';
-import { botaoSms, resumoSms, SmsMensagem } from './SmsComum';
+import { botaoSms, resumoSms } from './smsApresentacao';
+import { SmsMensagem } from './SmsComum';
 import { SmsDialog } from './SmsDialog';
 
 export function SmsDisparoModal({ negocioIds, fechar, concluir }: {

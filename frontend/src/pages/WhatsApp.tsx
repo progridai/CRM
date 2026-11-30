@@ -8,7 +8,8 @@ import {
   type WhatsAppDisparoResumoDto,
 } from '../services/whatsappService';
 import { WhatsAppDisparoModal } from '../components/WhatsApp/WhatsAppDisparoModal';
-import { SelecaoNegociosDisparo, useSelecaoNegociosDisparo } from '../components/Negocios/SelecaoNegociosDisparo';
+import { SelecaoNegociosDisparo } from '../components/Negocios/SelecaoNegociosDisparo';
+import { useSelecaoNegociosDisparo } from '../hooks/useSelecaoNegociosDisparo';
 
 const statusMeta: Record<string, { label: string; className: string }> = {
   pendente: { label: 'Pendente', className: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' },
