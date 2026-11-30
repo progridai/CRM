@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
+using ProgridPlus.Api.Contatos;
 
 namespace ProgridPlus.Api.WhatsApp;
 
@@ -600,7 +601,7 @@ public sealed partial class WhatsAppServico
         var porNumero = new Dictionary<string, List<NegocioWhatsAppRow>>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            var numero = NormalizarTelefone(row.Telefone);
+            var numero = TelefoneBrasileiro.Normalizar(row.Telefone);
             if (numero is null)
             {
                 excluidos.Add(new DestinatarioExcluido(
@@ -763,16 +764,6 @@ public sealed partial class WhatsAppServico
     private static string NormalizarEndpoint(string endpoint) => "/" + endpoint.Trim().TrimStart('/');
     private static string? TextoOpcional(string? texto) => string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
     private static string SomenteDigitos(string? valor) => DigitosRegex().Replace(valor ?? string.Empty, string.Empty);
-
-    private static string? NormalizarTelefone(string? telefone)
-    {
-        var digitos = SomenteDigitos(telefone);
-        if (digitos.StartsWith("55", StringComparison.Ordinal) && digitos.Length is 12 or 13)
-            return digitos;
-        if (digitos.Length is 10 or 11)
-            return "55" + digitos;
-        return null;
-    }
 
     private const string QueryResumo = """
         SELECT

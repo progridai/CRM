@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Users, Handshake, ShieldCheck, Briefcase, FileUp, MessageCircle, PlugZap } from 'lucide-react';
+import { Users, Handshake, ShieldCheck, Briefcase, FileUp, MessageCircle, MessageSquare, PlugZap } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 
 interface SidebarProps {
@@ -191,6 +191,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ negociosCount, contactsCount, 
             </div>
           )}
         </NavLink>
+
+        {user?.podeUsarComtele === true && (
+          <NavLink id="nav-sms" to="/sms" className={({ isActive }) =>
+            `flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs transition-all ${isActive
+              ? 'bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300'
+              : 'font-medium text-slate-600 hover:bg-slate-50 dark:text-slate-400 dark:hover:bg-slate-900/60'}`
+          }>
+            <MessageSquare className="h-4 w-4" />
+            <span>SMS</span>
+          </NavLink>
+        )}
 
         {user?.isAdmin && (
           <>

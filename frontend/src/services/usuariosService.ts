@@ -9,6 +9,7 @@ export interface UsuarioBasicoDto {
   acessoTotal?: boolean;
   podeUsarAssertiva?: boolean;
   podeUsarDiscadorVoip?: boolean;
+  podeUsarComtele?: boolean;
   permissoes?: string[];
 }
 

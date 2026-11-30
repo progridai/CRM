@@ -8,6 +8,7 @@ import { UsuariosPage } from './pages/Usuarios';
 import { NegociosPage } from './pages/Negocios';
 import { ImportarDadosPage } from './pages/ImportarDados';
 import { WhatsAppPage } from './pages/WhatsApp';
+import { SmsRoute } from './pages/Sms';
 import { IntegracoesPage } from './pages/Integracoes';
 import { AdminRoute } from './auth/AdminRoute';
 
@@ -28,6 +29,7 @@ function App() {
               <Route path="/negocios" element={<NegociosPage />} />
               <Route path="/importacoes" element={<ImportarDadosPage />} />
               <Route path="/whatsapp" element={<WhatsAppPage />} />
+              <Route path="/sms" element={<SmsRoute />} />
               <Route element={<AdminRoute />}>
                 <Route path="/integracoes" element={<IntegracoesPage />} />
               </Route>

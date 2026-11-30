@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using ProgridPlus.Api.Assertiva;
+using ProgridPlus.Api.Comtele;
 using ProgridPlus.Api.Auth;
 using ProgridPlus.Api.Contatos;
 using ProgridPlus.Api.Data;
@@ -69,6 +70,12 @@ builder.Services.AddScoped<ImportacaoOperacoesServico>();
 // Integração WhatsApp/Sisnetsul. A chave é lida somente da configuração do processo.
 builder.Services.AddHttpClient<SisnetsulWhatsAppClient>();
 builder.Services.AddScoped<WhatsAppServico>();
+
+builder.Services.AddSingleton<ComteleSegredo>();
+builder.Services.AddScoped<ComteleServico>();
+builder.Services.AddHttpClient<ComteleClient>(client => client.Timeout = TimeSpan.FromSeconds(12))
+    .RedactLoggedHeaders(header => header.Equals("auth-key", StringComparison.OrdinalIgnoreCase))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<VoipSegredo>();
 builder.Services.AddSingleton<VoipClient>();
 builder.Services.AddScoped<VoipServico>();
@@ -150,6 +157,10 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("DiscadorVoip", policy =>
         policy.RequireAuthenticatedUser()
               .AddRequirements(new CrmAcessoRequirement(exigirDiscadorVoip: true)));
+
+    options.AddPolicy("Comtele", policy =>
+        policy.RequireAuthenticatedUser()
+              .AddRequirements(new CrmAcessoRequirement(exigirComtele: true)));
 });
 
 var app = builder.Build();

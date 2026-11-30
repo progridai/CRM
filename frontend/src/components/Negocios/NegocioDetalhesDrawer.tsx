@@ -10,6 +10,7 @@ import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
 import { formatCurrency, formatarData, getNameInitial } from '../../utils';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { useAuth } from '../../auth/AuthProvider';
+import { SmsFicha } from '../Sms/SmsFicha';
 import { AssertivaFicha } from '../Assertiva/AssertivaFicha';
 import { DiscadorVoipChamada } from './DiscadorVoipChamada';
 
@@ -24,7 +25,7 @@ interface NegocioDetalhesDrawerProps {
   onTelefonesAtualizados: () => Promise<void> | void;
 }
 
-type AbaFicha = 'geral' | 'negocios' | 'atividades' | 'historico' | 'assertiva' | 'voip';
+type AbaFicha = 'geral' | 'negocios' | 'atividades' | 'historico' | 'assertiva' | 'voip' | 'sms';
 
 function AbaPill({
   active,
@@ -154,9 +155,11 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   const { user } = useAuth();
   const clienteId = negocio?.clientePublicId;
   const exibirAssertiva = !!clienteId && user?.podeUsarAssertiva === true;
+  const exibirSms = !!clienteId && user?.podeUsarComtele === true;
   const exibirDiscador = user?.podeUsarDiscadorVoip === true;
   const [aba, setActiveTab] = useState<AbaFicha>('geral');
-  const activeTab = (aba === 'assertiva' && !exibirAssertiva) || (aba === 'voip' && !exibirDiscador) ? 'geral' : aba;
+  const activeTab = (aba === 'assertiva' && !exibirAssertiva) || (aba === 'voip' && !exibirDiscador)
+    || (aba === 'sms' && !exibirSms) ? 'geral' : aba;
   const [showAddActivityForm, setShowAddActivityForm] = useState(false);
   const [mesEscolhido, setMesEscolhido] = useState<{ contexto: string; mes: string }>();
   const focarDiscador = useRef(false);
@@ -412,6 +415,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
             {exibirAssertiva && (
               <AbaPill active={activeTab === 'assertiva'} label="Assertiva" onClick={() => setActiveTab('assertiva')} />
             )}
+            {exibirSms && (
+              <AbaPill active={activeTab === 'sms'} label="SMS" onClick={() => setActiveTab('sms')} />
+            )}
             {exibirDiscador && (
               <AbaPill active={activeTab === 'voip'} label="Discador VoIP" onClick={() => setActiveTab('voip')} />
             )}
@@ -422,6 +428,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
         {/* Drawer Scrollable Body */}
         <div ref={corpoRef} className="flex-1 overflow-y-auto p-6 flex flex-col gap-6 custom-scrollbar">
           {activeTab === 'assertiva' && clienteId && <AssertivaFicha key={clienteId} clienteId={clienteId} />}
+          {activeTab === 'sms' && clienteId && (
+            <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} />
+          )}
 
           {activeTab === 'voip' && (
             <DiscadorVoipChamada key={negocio.publicId} negocio={negocio} usuarioId={user?.id} />
