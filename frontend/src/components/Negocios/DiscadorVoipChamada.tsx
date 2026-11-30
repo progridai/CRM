@@ -3,6 +3,7 @@ import { ChevronDown, Loader2, Phone } from 'lucide-react';
 import { buscarContatos } from '../../services/contatosService';
 import { extrairErroVoip, ligarVoip } from '../../services/voipService';
 import type { NegocioDto } from '../../services/negociosService';
+import { DiscadorVoipHistorico } from './DiscadorVoipHistorico';
 
 const chaveRamal = (usuarioId?: string) =>
   usuarioId ? `progridmais:voip:ramal:${usuarioId}` : 'progridmais:voip:ramal';
@@ -59,6 +60,7 @@ export function DiscadorVoipChamada({
   const [detalhesAbertos, setDetalhesAbertos] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [mensagem, setMensagem] = useState('');
+  const [tentativas, setTentativas] = useState(0);
   const fichaAtual = useRef(negocio.publicId);
   const copiadoTimer = useRef<number | undefined>(undefined);
 
@@ -128,7 +130,7 @@ export function DiscadorVoipChamada({
     gravarRamal(usuarioId, ramalInformado);
     setOcupado(true);
     try {
-      const resposta = await ligarVoip(ramalInformado, destino);
+      const resposta = await ligarVoip(ramalInformado, destino, negocio.publicId);
       setMensagem(resposta.mensagem);
     } catch (error) {
       const extraido = extrairErroVoip(error, 'Não foi possível iniciar a ligação.', {
@@ -140,6 +142,7 @@ export function DiscadorVoipChamada({
       setDetalhesAbertos(false);
     } finally {
       setOcupado(false);
+      setTentativas((total) => total + 1);
     }
   }
 
@@ -237,6 +240,8 @@ export function DiscadorVoipChamada({
         {ocupado ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Phone className="h-3.5 w-3.5" />}
         {ocupado ? 'Ligando…' : 'Ligar agora'}
       </button>
+
+      <DiscadorVoipHistorico key={negocio.clientePublicId} clienteId={negocio.clientePublicId} tentativas={tentativas} />
     </section>
   );
 }

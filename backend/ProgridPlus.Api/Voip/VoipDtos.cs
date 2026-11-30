@@ -9,9 +9,20 @@ public sealed record VoipConfiguracaoDto(
 
 public sealed record SalvarVoipRequest(string? UrlApi, string? Token, bool Ativo);
 
-public sealed record LigarVoipRequest(string? Ramal, string? Destino);
+public sealed record LigarVoipRequest(string? Ramal, string? Destino, Guid Negocio);
 
 public sealed record LigarVoipResposta(string Mensagem);
+
+public sealed record VoipHistoricoDto(
+    Guid Id,
+    DateTime DataHora,
+    string Cobrador,
+    string Ramal,
+    string Destino,
+    string Status,
+    int? HttpStatus,
+    string? CodigoErro,
+    string? MensagemErro);
 
 public sealed record VoipErroDetalhe(
     DateTime HorarioUtc,

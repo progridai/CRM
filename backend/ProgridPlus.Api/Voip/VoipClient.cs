@@ -9,7 +9,7 @@ public sealed class VoipClient(IHttpClientFactory factory, ILogger<VoipClient> l
     public const string NomeHttpClient = "VoipClick2Call";
     private const int FolgaLeitura = 2048;
 
-    public async Task DispararAsync(string url, string token, string ramal, string destino, CancellationToken ct)
+    public async Task<int> DispararAsync(string url, string token, string ramal, string destino, CancellationToken ct)
     {
         url = GarantirBarraFinal(url);
         using var client = factory.CreateClient(NomeHttpClient);
@@ -51,7 +51,7 @@ public sealed class VoipClient(IHttpClientFactory factory, ILogger<VoipClient> l
         using (response)
         {
             if (response.IsSuccessStatusCode)
-                return;
+                return (int)response.StatusCode;
 
             var corpo = await LerCorpoAsync(response, token, ct);
             cronometro.Stop();

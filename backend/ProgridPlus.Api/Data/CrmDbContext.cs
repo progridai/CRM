@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ProgridPlus.Api.Voip;
 
 namespace ProgridPlus.Api.Data;
 
@@ -15,5 +16,21 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbCon
         // Schema padrão para todas as entidades deste contexto.
         // Nenhuma entidade pode ser mapeada para outros schemas (ex: seguranca, public).
         modelBuilder.HasDefaultSchema("crm");
+
+        var chamada = modelBuilder.Entity<VoipChamada>();
+        // O SQL da migration gerencia a tabela e as suas chaves externas.
+        chamada.ToTable("voip_chamada", tabela => tabela.ExcludeFromMigrations());
+        chamada.HasKey(x => x.Id);
+        chamada.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+        chamada.Property(x => x.NegocioId).HasColumnName("negocio_id");
+        chamada.Property(x => x.ClienteId).HasColumnName("cliente_id");
+        chamada.Property(x => x.UsuarioId).HasColumnName("usuario_id");
+        chamada.Property(x => x.Ramal).HasColumnName("ramal").HasMaxLength(12);
+        chamada.Property(x => x.Destino).HasColumnName("destino").HasMaxLength(15);
+        chamada.Property(x => x.Status).HasColumnName("status").HasMaxLength(24);
+        chamada.Property(x => x.HttpStatus).HasColumnName("http_status");
+        chamada.Property(x => x.CodigoErro).HasColumnName("codigo_erro").HasMaxLength(64);
+        chamada.Property(x => x.MensagemErro).HasColumnName("mensagem_erro");
+        chamada.Property(x => x.CriadoEm).HasColumnName("criado_em").HasDefaultValueSql("now()");
     }
 }
