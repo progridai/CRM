@@ -1,12 +1,15 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Database, FileSpreadsheet, History, Loader2, UploadCloud } from 'lucide-react';
 import { GerenciarMesCobranca } from '../components/Importacoes/GerenciarMesCobranca';
 import { HistoricoImportacoes } from '../components/Importacoes/HistoricoImportacoes';
 import { LogImportacao } from '../components/Importacoes/LogImportacao';
+import { BaixarPendencia } from '../components/Importacoes/BaixarPendencia';
+import { useAuth } from '../auth/AuthProvider';
 import {
   analisarPlanilhaNegocios, importarNegocios, type ImportacaoNegociosResultadoDto,
-  type ImportacaoPlanilhaAnaliseDto, type ModoImportacao,
+  descartarPendenciaImportacao, listarPendenciasImportacao,
+  type ImportacaoPlanilhaAnaliseDto, type ImportacaoPendenciaLoteDto, type ModoImportacao,
 } from '../services/importacoesService';
 import { formatCurrency, formatarData } from '../utils';
 
@@ -24,7 +27,8 @@ const dataFimValida = (data?: string) => Boolean(data && /^(20\d{2}|2100)-\d{2}-
 const modos = {
   adicionar: { nome: 'Adicionar', descricao: 'Acrescenta a carga aos negócios vinculados ao mês.' },
   substituir: { nome: 'Substituir', descricao: 'Atualiza a composição do mês e encerra os vínculos de parcelas ausentes no arquivo.' },
-  limpar: { nome: 'Limpar e importar novamente', descricao: 'Encerra todos os vínculos anteriores do mês e registra os da nova carga.' },
+  limpar: { nome: 'Limpar e importar novamente', descricao: 'Encerra os vínculos e cancela as pendências abertas do mês. Importa as linhas válidas e gera pendência para as rejeitadas.' },
+  pendencias: { nome: 'Importação de pendências', descricao: 'Importa a planilha corrigida de um lote aberto, preservando os vínculos do mês.' },
 } satisfies Record<ModoImportacao, { nome: string; descricao: string }>;
 
 const mensagemSelecaoParcial = 'Substituir e Limpar encerram vínculos do mês que ficam fora da carga. ' +
@@ -34,6 +38,9 @@ const painel = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark
 const campo = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950';
 const botao = 'inline-flex min-h-9 items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800';
 const principal = 'inline-flex min-h-9 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50';
+const formatarDataHora = (data: string) => new Date(data).toLocaleString('pt-BR', {
+  dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Sao_Paulo',
+});
 
 function ResumoDistribuicao({ distribuicao }: { distribuicao: ImportacaoPlanilhaAnaliseDto['distribuicao'] }) {
   return <div className="overflow-x-auto"><table className="w-full text-left text-sm">
@@ -45,11 +52,18 @@ function ResumoDistribuicao({ distribuicao }: { distribuicao: ImportacaoPlanilha
 }
 
 export function ImportarDadosPage() {
+  const { user } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const [aba, setAba] = useState<'importar' | 'historico' | 'gerenciar'>('importar');
   const [etapa, setEtapa] = useState<Etapa>('configuracao');
   const [periodo, setPeriodo] = useState('');
   const [modo, setModo] = useState<ModoImportacao>('adicionar');
+  const [codigoPendencia, setCodigoPendencia] = useState('');
+  const [consultaPendencias, setConsultaPendencias] = useState<{
+    periodo: string; versao: number; lotes?: ImportacaoPendenciaLoteDto[];
+  } | null>(null);
+  const [versaoPendencias, setVersaoPendencias] = useState(0);
+  const [descartando, setDescartando] = useState(false);
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [arrastando, setArrastando] = useState(false);
   const [analiseCompleta, setAnaliseCompleta] = useState<ImportacaoPlanilhaAnaliseDto | null>(null);
@@ -65,6 +79,13 @@ export function ImportarDadosPage() {
   const [historicoRefreshKey, setHistoricoRefreshKey] = useState(0);
   const [anoCobranca, mesCobranca] = periodo.split('-').map(Number);
   const periodoValido = anoCobranca >= 2000 && anoCobranca <= 2100 && mesCobranca >= 1 && mesCobranca <= 12;
+  const consultaAtual = consultaPendencias?.periodo === periodo && consultaPendencias.versao === versaoPendencias
+    ? consultaPendencias : null;
+  const lotesAbertos = consultaAtual?.lotes ?? [];
+  const loteSelecionado = lotesAbertos.find(lote => lote.codigo === codigoPendencia);
+  const configuracaoPodeAvancar = periodoValido && !descartando &&
+    (modo !== 'substituir' || (consultaAtual?.lotes && lotesAbertos.length === 0)) &&
+    (modo !== 'limpar' || user?.isAdmin) && (modo !== 'pendencias' || loteSelecionado);
   const registrosAptos = useMemo(() => analiseCompleta?.logs.filter(log => log.status !== 'nao_importado') ?? [], [analiseCompleta]);
   const clientesAptos = useMemo(() => new Set(registrosAptos.flatMap(log => log.clienteChave ? [log.clienteChave] : [])), [registrosAptos]);
   const totaisSelecao = useMemo(() => {
@@ -79,8 +100,8 @@ export function ImportarDadosPage() {
     }
     return { novos, existentes, valor };
   }, [registrosAptos, clientesSelecionados]);
-  const bloqueiaSelecaoParcial = modo !== 'adicionar' && clientesSelecionados.size < clientesAptos.size;
-  const bloqueiaRejeitados = modo !== 'adicionar' && Boolean(analiseCompleta?.rejeitados);
+  const bloqueiaSelecaoParcial = (modo === 'substituir' || modo === 'limpar') && clientesSelecionados.size < clientesAptos.size;
+  const bloqueiaRejeitados = modo === 'substituir' && Boolean(analiseCompleta?.rejeitados);
   const selecaoPodeAvancar = clientesSelecionados.size > 0 && !bloqueiaSelecaoParcial && !bloqueiaRejeitados;
   const periodoExibido = periodo.split('-').reverse().join('/');
   const distribuicaoAtual = participantes.length === participantesAnalisados.length &&
@@ -88,6 +109,37 @@ export function ImportarDadosPage() {
   const datasPreenchidas = Boolean(analise?.apolices.length &&
     analise.apolices.every(({ chave }) => dataFimValida(datasFimCobranca[chave])));
   const etapaAnterior = etapas[etapas.findIndex(item => item.id === etapa) - 1]?.id;
+
+  useEffect(() => {
+    if (aba !== 'importar' || etapa !== 'configuracao' || !periodoValido) return;
+
+    const controle = new AbortController();
+    listarPendenciasImportacao(anoCobranca, mesCobranca, controle.signal)
+      .then(lotes => {
+        if (!controle.signal.aborted) setConsultaPendencias({ periodo, versao: versaoPendencias, lotes });
+      })
+      .catch(() => {
+        if (!controle.signal.aborted) setConsultaPendencias({ periodo, versao: versaoPendencias });
+      });
+    return () => controle.abort();
+  }, [aba, etapa, periodo, anoCobranca, mesCobranca, periodoValido, versaoPendencias]);
+
+  async function descartarLote(codigo: string) {
+    if (!user?.isAdmin || descartando || !window.confirm(`Descartar a pendência ${codigo}? O lote deixará de aceitar reimportação.`)) return;
+    setDescartando(true);
+    setErro('');
+    try {
+      await descartarPendenciaImportacao(codigo);
+      if (codigoPendencia === codigo) setCodigoPendencia('');
+      if (modo === 'pendencias' && lotesAbertos.length === 1) setModo('adicionar');
+    } catch (error) {
+      setErro(isAxiosError<{ message?: string }>(error) ? error.response?.data?.message ?? 'Não foi possível descartar a pendência.'
+        : 'Não foi possível descartar a pendência.');
+    } finally {
+      setVersaoPendencias(atual => atual + 1);
+      setDescartando(false);
+    }
+  }
 
   function selecionarArquivo(file?: File) {
     if (!file) return;
@@ -97,6 +149,10 @@ export function ImportarDadosPage() {
     setClientesSelecionados(new Set());
     setDatasFimCobranca({});
     setErro('');
+    if (modo === 'pendencias' && file.name !== loteSelecionado?.nomeArquivo) {
+      setErro('Este não é o arquivo esperado para reimportação.');
+      return;
+    }
     if (!/\.(xls|xlsx)$/i.test(file.name) || !file.size || file.size > 10 * 1024 * 1024) {
       setErro('Selecione um arquivo .xls ou .xlsx de até 10 MB.');
       return;
@@ -125,11 +181,13 @@ export function ImportarDadosPage() {
     setProgresso(0);
     setErro('');
     const dados = { arquivo, mesCobranca, anoCobranca, modo, participantes, onProgress: setProgresso,
-      clientesSelecionados: destino === 'analisar' ? undefined : [...clientesSelecionados] };
+      clientesSelecionados: destino === 'analisar' ? undefined : [...clientesSelecionados],
+      codigoPendencia: modo === 'pendencias' ? codigoPendencia : undefined };
     try {
       if (destino === 'importar') {
         setResultado(await importarNegocios({ ...dados, revisao: analise?.revisao, datasFimCobranca }));
         setHistoricoRefreshKey(chave => chave + 1);
+        setVersaoPendencias(atual => atual + 1);
       } else {
         const nova = await analisarPlanilhaNegocios(dados);
         if (destino === 'analisar') {
@@ -146,7 +204,7 @@ export function ImportarDadosPage() {
         ));
         setParticipantesAnalisados(participantes);
         if (destino === 'fimCobranca' && (nova.semDistribuicao || nova.novos + nova.existentes === 0 ||
-            (modo !== 'adicionar' && nova.rejeitados))) {
+            (modo === 'substituir' && nova.rejeitados))) {
           setErro('Revise os registros rejeitados e selecione cobradoras para os negócios sem responsável.');
           return;
         }
@@ -171,6 +229,7 @@ export function ImportarDadosPage() {
     setEtapa('configuracao');
     setPeriodo('');
     setModo('adicionar');
+    setCodigoPendencia('');
     setArquivo(null);
     setAnaliseCompleta(null);
     setAnalise(null);
@@ -200,6 +259,10 @@ export function ImportarDadosPage() {
       {resultado ? <section className={painel + ' space-y-4'}>
         <h2 className="flex items-center gap-2 font-bold"><CheckCircle2 className="size-5 text-emerald-600" /> Importação concluída</h2>
         <p className="text-sm">{periodoExibido} · {resultado.inseridos} novos · {resultado.vinculados} existentes · {resultado.naoImportados} rejeitados · {formatCurrency(resultado.valorImportado)}</p>
+        {resultado.pendenciaGerada && <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <p>Gerou pendência <strong>{resultado.pendenciaGerada.codigo}</strong> ({resultado.pendenciaGerada.quantidadeLinhas} linha(s)).</p>
+          <BaixarPendencia lote={resultado.pendenciaGerada} />
+        </div>}
         <LogImportacao logs={resultado.logs} />
       </section> : <section className={painel + ' space-y-5'}>
         <ol aria-label="Etapas da importação" className="flex flex-wrap gap-x-5 gap-y-2 border-b border-slate-100 pb-4 dark:border-slate-800">
@@ -209,22 +272,61 @@ export function ImportarDadosPage() {
 
         {etapa === 'configuracao' && <div className="space-y-4">
           <label className="flex w-fit flex-col gap-1 text-sm font-semibold">Mês de cobrança
-            <input className={campo} type="month" min="2000-01" max="2100-12" value={periodo} onChange={e => setPeriodo(e.target.value)} />
+            <input className={campo} type="month" min="2000-01" max="2100-12" value={periodo} disabled={descartando} onChange={e => {
+              setPeriodo(e.target.value);
+              setCodigoPendencia('');
+              if (modo === 'pendencias') setModo('adicionar');
+              setArquivo(null);
+              setErro('');
+            }} />
           </label>
           <fieldset className="space-y-2"><legend className="mb-2 text-sm font-bold">Operação</legend>
-            {(Object.keys(modos) as ModoImportacao[]).map(id =>
+            {(Object.keys(modos) as ModoImportacao[]).filter(id => (id !== 'limpar' || user?.isAdmin) &&
+              (id !== 'pendencias' || lotesAbertos.length > 0)).map(id =>
               <label key={id} className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
-                <input className="mt-1 accent-indigo-600" type="radio" name="modo" value={id} checked={modo === id} onChange={() => setModo(id)} />
+                <input className="mt-1 accent-indigo-600" type="radio" name="modo" value={id} checked={modo === id}
+                  disabled={descartando || (id === 'substituir' && (!consultaAtual?.lotes || lotesAbertos.length > 0))}
+                  onChange={() => { setModo(id); setArquivo(null); setErro(''); }} />
                 <span className="text-sm"><strong>{modos[id].nome}</strong><span className="block text-xs text-slate-500">{modos[id].descricao}</span></span>
               </label>)}
           </fieldset>
+          {periodoValido && !consultaAtual && <p role="status" className="text-sm text-slate-500">Consultando pendências do mês…</p>}
+          {consultaAtual && !consultaAtual.lotes && <div className="flex flex-wrap items-center gap-2 text-sm text-rose-600 dark:text-rose-400" role="alert">
+            Não foi possível consultar as pendências do mês.
+            <button type="button" className={botao} onClick={() => setVersaoPendencias(atual => atual + 1)}>Tentar novamente</button>
+          </div>}
+          {lotesAbertos.length > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">
+            O mês tem {lotesAbertos.length} lote(s) de pendências aberto(s). Resolva ou descarte os lotes antes de substituir a carga.
+          </p>}
+          {modo === 'pendencias' && lotesAbertos.length > 0 && <fieldset className="space-y-2">
+            <legend className="mb-2 text-sm font-bold">Lotes abertos do mês</legend>
+            {lotesAbertos.map(lote => <div key={lote.codigo} className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+              <label className="flex items-start gap-2 text-sm">
+                <input className="mt-1 accent-indigo-600" type="radio" name="lote-pendencia" value={lote.codigo}
+                  checked={codigoPendencia === lote.codigo} disabled={descartando}
+                  onChange={() => { setCodigoPendencia(lote.codigo); setArquivo(null); setErro(''); }} />
+                <span><strong>{lote.codigo}</strong> · {lote.quantidadeLinhas} linha(s)
+                  <span className="block break-words text-xs text-slate-500">Origem: {lote.arquivoOrigem ?? '—'} · {formatarDataHora(lote.dataOperacaoOrigem)}</span>
+                  <span className="block text-xs text-slate-500">Gerado em {formatarDataHora(lote.criadoEm)} · {lote.usuarioNome ?? '—'}</span>
+                </span>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <BaixarPendencia lote={lote} />
+                {user?.isAdmin && <button type="button" className={botao + ' text-rose-600 dark:text-rose-400'}
+                  disabled={descartando} onClick={() => void descartarLote(lote.codigo)}>Descartar pendência</button>}
+              </div>
+            </div>)}
+          </fieldset>}
         </div>}
 
         {etapa === 'enviar' && <div className="space-y-4">
-          <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
+          {modo === 'pendencias' && loteSelecionado ? <div className="space-y-2 text-sm">
+            <p>Corrija e envie o arquivo <strong className="break-all">{loteSelecionado.nomeArquivo}</strong>. Mantenha o nome original.</p>
+            <BaixarPendencia lote={loteSelecionado} />
+          </div> : <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600 dark:text-slate-300">
             <li>Acesse o Sistema Vida.</li><li>Abra o Relatório de Clientes que não Descontaram.</li>
             <li>Selecione os filtros e estipulantes desejados.</li><li>Gere o arquivo Excel.</li><li>Arraste o arquivo para o CRM.</li>
-          </ol>
+          </ol>}
           <input ref={fileRef} type="file" accept=".xls,.xlsx" className="hidden" onChange={e => selecionarArquivo(e.target.files?.[0])} />
           <button type="button" disabled={processando} onClick={() => fileRef.current?.click()}
             onDragOver={e => { e.preventDefault(); if (!processando) setArrastando(true); }}
@@ -248,7 +350,10 @@ export function ImportarDadosPage() {
               <div key={label} className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">{label}</p><strong>{valor}</strong></div>)}
           </div>
           {bloqueiaSelecaoParcial && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{mensagemSelecaoParcial}</p>}
-          {bloqueiaRejeitados && <p className="text-sm text-amber-700 dark:text-amber-300">Corrija as linhas rejeitadas antes de substituir ou limpar a carga do mês.</p>}
+          {bloqueiaRejeitados && <p className="text-sm text-amber-700 dark:text-amber-300">Corrija as linhas rejeitadas antes de substituir a carga do mês.</p>}
+          {!bloqueiaRejeitados && analiseCompleta.rejeitados > 0 && clientesAptos.size > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">
+            Ao confirmar, todas as {analiseCompleta.rejeitados} linhas rejeitadas do arquivo serão reunidas em uma planilha de pendências.
+          </p>}
           <LogImportacao logs={analiseCompleta.logs} selecao={{
             chaves: clientesSelecionados,
             totalClientes: clientesAptos.size,
@@ -310,11 +415,14 @@ export function ImportarDadosPage() {
 
         {etapa === 'confirmar' && analise && <div className="space-y-4"><dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
           {[['Mês de cobrança', periodoExibido], ['Operação', modos[modo].nome], ['Arquivo', arquivo?.name],
+            ...(modo === 'pendencias' ? [['Lote de pendências', codigoPendencia]] : []),
             ['Clientes selecionados', clientesSelecionados.size], ['Registros selecionados', analise.novos + analise.existentes],
             ['Valor da carga', formatCurrency(analise.valorTotal)], ['Novos', analise.novos], ['Existentes', analise.existentes],
             ['Rejeitados no arquivo', analise.rejeitados], ['Vínculos anteriores a encerrar', analise.vinculosEncerrados]].map(([label, valor]) =>
             <div key={label}><dt className="text-slate-500">{label}</dt><dd className="font-semibold">{valor}</dd></div>)}
-        </dl><ResumoDistribuicao distribuicao={analise.distribuicao} />
+        </dl>
+          {modo === 'limpar' && <p className="text-sm text-amber-700 dark:text-amber-300">Os lotes de pendências abertos do mês serão cancelados.</p>}
+          <ResumoDistribuicao distribuicao={analise.distribuicao} />
           <div className="rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
             <h2 className="mb-2 font-semibold">Fim da cobrança por apólice</h2>
             <dl className="max-h-56 space-y-1 overflow-auto">
@@ -328,7 +436,7 @@ export function ImportarDadosPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
           {etapaAnterior ? <button type="button" className={botao} disabled={processando} onClick={() => { setEtapa(etapaAnterior); setErro(''); }}><ArrowLeft className="size-4" />Voltar</button> : <span />}
           {processando && <span role="status" className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="size-4 animate-spin" />{progresso < 100 ? 'Enviando Excel…' : 'Processando…'}</span>}
-          <button type="button" className={principal} disabled={processando || (etapa === 'configuracao' && !periodoValido) ||
+          <button type="button" className={principal} disabled={processando || (etapa === 'configuracao' && !configuracaoPodeAvancar) ||
             (etapa === 'enviar' && !arquivo) || (etapa === 'analisar' && !selecaoPodeAvancar) ||
             ((etapa === 'fimCobranca' || etapa === 'confirmar') && (!datasPreenchidas || !selecaoPodeAvancar))}
             onClick={() => {

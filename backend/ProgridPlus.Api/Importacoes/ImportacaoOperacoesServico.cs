@@ -15,27 +15,32 @@ public sealed class ImportacaoOperacoesServico(IConfiguration configuration)
         limite = Math.Clamp(limite, 1, 200);
         const string sql = """
             SELECT
-                public_id AS PublicId,
-                tipo_operacao AS TipoOperacao,
-                mes_cobranca::int AS MesCobranca,
-                ano_cobranca::int AS AnoCobranca,
-                competencia_legado_mes::int AS CompetenciaLegadoMes,
-                competencia_legado_ano::int AS CompetenciaLegadoAno,
-                nome_arquivo AS NomeArquivo,
-                usuario_id AS UsuarioId,
-                usuario_nome AS UsuarioNome,
-                data_hora AS DataHora,
-                quantidade_registros AS QuantidadeRegistros,
-                quantidade_inseridos AS QuantidadeInseridos,
-                quantidade_vinculados AS QuantidadeVinculados,
-                quantidade_atualizados AS QuantidadeAtualizados,
-                quantidade_excluidos AS QuantidadeExcluidos,
-                valor_total AS ValorTotal,
-                resultado AS Resultado,
-                mensagem AS Mensagem,
-                dados_adicionais::text AS DadosAdicionais
-            FROM crm.importacao_operacao
-            ORDER BY data_hora DESC, id DESC
+                o.public_id AS PublicId,
+                o.tipo_operacao AS TipoOperacao,
+                o.mes_cobranca::int AS MesCobranca,
+                o.ano_cobranca::int AS AnoCobranca,
+                o.competencia_legado_mes::int AS CompetenciaLegadoMes,
+                o.competencia_legado_ano::int AS CompetenciaLegadoAno,
+                o.nome_arquivo AS NomeArquivo,
+                o.usuario_id AS UsuarioId,
+                o.usuario_nome AS UsuarioNome,
+                o.data_hora AS DataHora,
+                o.quantidade_registros AS QuantidadeRegistros,
+                o.quantidade_inseridos AS QuantidadeInseridos,
+                o.quantidade_vinculados AS QuantidadeVinculados,
+                o.quantidade_atualizados AS QuantidadeAtualizados,
+                o.quantidade_excluidos AS QuantidadeExcluidos,
+                o.valor_total AS ValorTotal,
+                o.resultado AS Resultado,
+                o.mensagem AS Mensagem,
+                o.dados_adicionais::text AS DadosAdicionais,
+                o.dados_adicionais ->> 'CodigoPendencia' AS CodigoPendenciaReimportada,
+                p.codigo AS CodigoPendenciaGerada,
+                p.nome_arquivo AS NomePendenciaGerada,
+                p.quantidade_linhas AS LinhasPendenciaGerada
+            FROM crm.importacao_operacao o
+            LEFT JOIN crm.importacao_pendencia_lote p ON p.operacao_origem_id = o.id
+            ORDER BY o.data_hora DESC, o.id DESC
             LIMIT @limite;
             """;
 
@@ -49,7 +54,52 @@ public sealed class ImportacaoOperacoesServico(IConfiguration configuration)
             row.CompetenciaLegadoMes, row.CompetenciaLegadoAno, row.NomeArquivo, row.UsuarioId, row.UsuarioNome,
             new DateTimeOffset(DateTime.SpecifyKind(row.DataHora, DateTimeKind.Utc)),
             row.QuantidadeRegistros, row.QuantidadeInseridos, row.QuantidadeVinculados, row.QuantidadeAtualizados,
-            row.QuantidadeExcluidos, row.ValorTotal, row.Resultado, row.Mensagem, row.DadosAdicionais)).ToList();
+            row.QuantidadeExcluidos, row.ValorTotal, row.Resultado, row.Mensagem, row.DadosAdicionais,
+            row.CodigoPendenciaReimportada,
+            row.CodigoPendenciaGerada is not null && row.NomePendenciaGerada is not null && row.LinhasPendenciaGerada is int linhas
+                ? new ImportacaoPendenciaArquivoDto(row.CodigoPendenciaGerada, row.NomePendenciaGerada, linhas) : null)).ToList();
+    }
+
+    public async Task<IReadOnlyList<ImportacaoPendenciaLoteDto>> ListarPendenciasAsync(int ano, int mes, CancellationToken ct)
+    {
+        ImportacaoNegociosServico.ValidarMesCobranca(mes, ano);
+        await using var connection = new NpgsqlConnection(_connectionString);
+        var lotes = await connection.QueryAsync<PendenciaLoteRow>(new CommandDefinition("""
+            SELECT p.codigo AS Codigo, p.nome_arquivo AS NomeArquivo, p.quantidade_linhas AS QuantidadeLinhas,
+                p.criado_em AS CriadoEm, o.usuario_nome AS UsuarioNome,
+                o.nome_arquivo AS ArquivoOrigem, o.data_hora AS DataOperacaoOrigem
+            FROM crm.importacao_pendencia_lote p
+            JOIN crm.importacao_operacao o ON o.id = p.operacao_origem_id
+            WHERE p.ano_cobranca = @Ano AND p.mes_cobranca = @Mes AND p.status = 'ABERTO'
+            ORDER BY p.criado_em DESC, p.id DESC;
+            """, new { Ano = ano, Mes = mes }, cancellationToken: ct));
+        return lotes.Select(lote => new ImportacaoPendenciaLoteDto(lote.Codigo, lote.NomeArquivo, lote.QuantidadeLinhas,
+            new DateTimeOffset(DateTime.SpecifyKind(lote.CriadoEm, DateTimeKind.Utc)), lote.UsuarioNome, lote.ArquivoOrigem,
+            new DateTimeOffset(DateTime.SpecifyKind(lote.DataOperacaoOrigem, DateTimeKind.Utc)))).ToList();
+    }
+
+    public async Task<(string NomeArquivo, byte[] Conteudo)?> BaixarPendenciaAsync(string codigo, CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        var lote = await connection.QuerySingleOrDefaultAsync<PendenciaArquivoRow>(new CommandDefinition("""
+            SELECT nome_arquivo AS NomeArquivo, linhas::text AS Linhas
+            FROM crm.importacao_pendencia_lote WHERE codigo = @Codigo;
+            """, new { Codigo = codigo }, cancellationToken: ct));
+        if (lote is null) return null;
+
+        var linhas = ImportacaoPendenciasStore.LerLinhas(lote.Linhas);
+        return (lote.NomeArquivo, PlanilhaPendenciasXlsx.Gerar(linhas));
+    }
+
+    public async Task<bool> DescartarPendenciaAsync(string codigo, long usuario, CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        var alterados = await connection.ExecuteAsync(new CommandDefinition("""
+            UPDATE crm.importacao_pendencia_lote
+            SET status = 'DESCARTADO', encerrado_por_usuario_id = @Usuario, encerrado_em = now()
+            WHERE codigo = @Codigo AND status = 'ABERTO';
+            """, new { Codigo = codigo, Usuario = usuario }, cancellationToken: ct));
+        return alterados == 1;
     }
 
     public async Task<MesCobrancaResumoDto> ConsultarMesCobrancaAsync(
@@ -59,7 +109,9 @@ public sealed class ImportacaoOperacoesServico(IConfiguration configuration)
     {
         ImportacaoNegociosServico.ValidarMesCobranca(mesCobranca, anoCobranca);
         const string sql = """
-            SELECT COUNT(*)::int AS Quantidade, COALESCE(SUM(n.valor), 0) AS ValorTotal
+            SELECT COUNT(*)::int AS Quantidade, COALESCE(SUM(n.valor), 0) AS ValorTotal,
+                (SELECT COUNT(*)::int FROM crm.importacao_pendencia_lote p
+                 WHERE p.ano_cobranca = @anoCobranca AND p.mes_cobranca = @mesCobranca AND p.status = 'ABERTO') AS PendenciasAbertas
             FROM crm.negocio n
             WHERE n.ativo = true AND n.deleted_at IS NULL
               AND EXISTS (
@@ -77,7 +129,7 @@ public sealed class ImportacaoOperacoesServico(IConfiguration configuration)
             sql,
             new { anoCobranca, mesCobranca },
             cancellationToken: ct));
-        return new MesCobrancaResumoDto(mesCobranca, anoCobranca, resumo.Quantidade, resumo.ValorTotal);
+        return new MesCobrancaResumoDto(mesCobranca, anoCobranca, resumo.Quantidade, resumo.ValorTotal, resumo.PendenciasAbertas);
     }
 
     // Npgsql retorna timestamptz como DateTime UTC.
@@ -100,7 +152,16 @@ public sealed class ImportacaoOperacoesServico(IConfiguration configuration)
         decimal ValorTotal,
         string Resultado,
         string? Mensagem,
-        string? DadosAdicionais);
+        string? DadosAdicionais,
+        string? CodigoPendenciaReimportada,
+        string? CodigoPendenciaGerada,
+        string? NomePendenciaGerada,
+        int? LinhasPendenciaGerada);
 
-    private sealed record MesCobrancaResumoRow(int Quantidade, decimal ValorTotal);
+    private sealed record MesCobrancaResumoRow(int Quantidade, decimal ValorTotal, int PendenciasAbertas);
+
+    private sealed record PendenciaLoteRow(string Codigo, string NomeArquivo, int QuantidadeLinhas,
+        DateTime CriadoEm, string? UsuarioNome, string? ArquivoOrigem, DateTime DataOperacaoOrigem);
+
+    private sealed record PendenciaArquivoRow(string NomeArquivo, string Linhas);
 }

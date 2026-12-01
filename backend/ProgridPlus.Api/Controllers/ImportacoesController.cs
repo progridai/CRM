@@ -26,15 +26,21 @@ public sealed class ImportacoesController(
     {
         var inicio = Stopwatch.GetTimestamp();
         var referencia = HttpContext.TraceIdentifier;
+        var acesso = HttpContext.Items["UsuarioAcesso"] as UsuarioAcesso;
         try
         {
-            await using var stream = AbrirPlanilha(dados.Arquivo);
+            await using var stream = AbrirPlanilha(dados.Arquivo, dados.Modo);
             var analise = await servico.AnalisarAsync(stream, dados.Arquivo.FileName, dados.MesCobranca,
-                dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, ct);
+                dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, dados.CodigoPendencia,
+                acesso?.AcessoTotal == true, ct);
             logger.LogInformation(
                 "Análise de importação concluída. Referência {Referencia}, {Linhas} linhas, {Rejeitados} rejeitadas, {DuracaoMs} ms.",
                 referencia, analise.TotalLinhas, analise.Rejeitados, Stopwatch.GetElapsedTime(inicio).TotalMilliseconds);
             return Ok(analise);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(403, new { message = ex.Message });
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
         {
@@ -61,11 +67,15 @@ public sealed class ImportacoesController(
         var acesso = HttpContext.Items["UsuarioAcesso"] as UsuarioAcesso;
         try
         {
-            await using var stream = AbrirPlanilha(dados.Arquivo);
+            await using var stream = AbrirPlanilha(dados.Arquivo, dados.Modo);
             return Ok(await servico.ImportarAsync(stream, dados.Arquivo.FileName, dados.MesCobranca,
                 dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, dados.Revisao ?? string.Empty,
-                dados.DatasFimCobranca, usuarioId,
+                dados.DatasFimCobranca, dados.CodigoPendencia, acesso?.AcessoTotal == true, usuarioId,
                 acesso is null ? null : string.IsNullOrWhiteSpace(acesso.Nome) ? acesso.Username : acesso.Nome, ct));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            return StatusCode(403, new { message = ex.Message });
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidDataException)
         {
@@ -86,6 +96,42 @@ public sealed class ImportacoesController(
     public async Task<ActionResult<IReadOnlyList<ImportacaoOperacaoDto>>> ListarHistorico(
         [FromQuery] int limite = 100, CancellationToken ct = default) =>
         Ok(await operacoes.ListarHistoricoAsync(limite, ct));
+
+    [HttpGet("pendencias")]
+    public async Task<ActionResult<IReadOnlyList<ImportacaoPendenciaLoteDto>>> ListarPendencias(
+        [FromQuery] int ano, [FromQuery] int mes, CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await operacoes.ListarPendenciasAsync(ano, mes, ct));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("pendencias/{codigo}/arquivo")]
+    public async Task<IActionResult> BaixarPendencia(string codigo, CancellationToken ct)
+    {
+        var arquivo = await operacoes.BaixarPendenciaAsync(codigo, ct);
+        if (arquivo is null) return NotFound(new { message = "Lote de pendências não encontrado." });
+
+        Response.Headers.CacheControl = "no-store";
+        return File(arquivo.Value.Conteudo, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", arquivo.Value.NomeArquivo);
+    }
+
+    [HttpPost("pendencias/{codigo}/descartar")]
+    [Authorize(Policy = "Administrador")]
+    public async Task<IActionResult> DescartarPendencia(string codigo, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        return await operacoes.DescartarPendenciaAsync(codigo, usuarioId, ct)
+            ? NoContent()
+            : Conflict(new { message = "O lote de pendências não está mais aberto." });
+    }
 
     [HttpGet("meses-cobranca/{anoCobranca:int}/{mesCobranca:int}/resumo")]
     public async Task<ActionResult<MesCobrancaResumoDto>> ConsultarMesCobranca(
@@ -113,13 +159,13 @@ public sealed class ImportacoesController(
         message = "Para corrigir um mês, selecione a operação correspondente no assistente de importação.",
     });
 
-    private static Stream AbrirPlanilha(IFormFile? arquivo)
+    private static Stream AbrirPlanilha(IFormFile? arquivo, string modo)
     {
         if (arquivo is null || arquivo.Length == 0)
             throw new ArgumentException("Selecione um arquivo Excel.");
         if (arquivo.Length > TamanhoMaximoArquivo)
             throw new ArgumentException("A planilha deve ter no máximo 10 MB.");
-        if (Path.GetExtension(arquivo.FileName).ToLowerInvariant() is not (".xls" or ".xlsx"))
+        if (modo != "pendencias" && Path.GetExtension(arquivo.FileName).ToLowerInvariant() is not (".xls" or ".xlsx"))
             throw new ArgumentException("Envie um arquivo .xls ou .xlsx.");
         return arquivo.OpenReadStream();
     }
@@ -135,5 +181,6 @@ public sealed class ImportacoesController(
         public string? ClientesSelecionados { get; set; }
         public string? Revisao { get; set; }
         public string? DatasFimCobranca { get; set; }
+        public string? CodigoPendencia { get; set; }
     }
 }

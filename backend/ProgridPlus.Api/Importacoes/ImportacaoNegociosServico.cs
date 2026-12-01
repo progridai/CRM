@@ -48,42 +48,47 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
     public async Task<ImportacaoPlanilhaAnaliseDto> AnalisarAsync(
         Stream arquivo, string nome, int mes, int ano, string modo, long[] participantes,
-        string? clientesSelecionadosJson, CancellationToken ct)
+        string? clientesSelecionadosJson, string? codigoPendencia, bool administrador, CancellationToken ct)
     {
         ValidarMesCobranca(mes, ano);
-        ValidarModo(modo);
-        var planilha = PlanilhaXlsxLeitor.Ler(arquivo);
-        var selecao = clientesSelecionadosJson is null ? null : LerSelecao(clientesSelecionadosJson, planilha.Linhas.Count);
+        ValidarModo(modo, codigoPendencia, administrador);
+        nome = Path.GetFileName(nome);
+        var planilha = modo == "pendencias" ? null : PlanilhaXlsxLeitor.Ler(arquivo);
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        var plano = await PrepararAsync(conn, tx, planilha, Path.GetFileName(nome), mes, ano, modo, participantes, selecao, ct);
+        await ImportacaoPendenciasStore.ValidarOperacaoAsync(conn, tx, modo, codigoPendencia, nome, mes, ano, bloquearLote: false, ct);
+        planilha ??= PlanilhaXlsxLeitor.Ler(arquivo);
+        var selecao = clientesSelecionadosJson is null ? null : LerSelecao(clientesSelecionadosJson, planilha.Linhas.Count);
+        var plano = await PrepararAsync(conn, tx, planilha, nome, mes, ano, modo, participantes, selecao, codigoPendencia, ct);
         return plano.Analise;
     }
 
     public async Task<ImportacaoNegociosResultadoDto> ImportarAsync(
         Stream arquivo, string nome, int mes, int ano, string modo, long[] participantes, string? clientesSelecionadosJson, string revisao,
-        string? datasFimCobrancaJson, long usuarioId, string? usuarioNome, CancellationToken ct)
+        string? datasFimCobrancaJson, string? codigoPendencia, bool administrador, long usuarioId, string? usuarioNome, CancellationToken ct)
     {
         ValidarMesCobranca(mes, ano);
-        ValidarModo(modo);
+        ValidarModo(modo, codigoPendencia, administrador);
         nome = Path.GetFileName(nome);
-        var planilha = PlanilhaXlsxLeitor.Ler(arquivo);
-        var selecao = LerSelecao(clientesSelecionadosJson, planilha.Linhas.Count);
+        var planilha = modo == "pendencias" ? null : PlanilhaXlsxLeitor.Ler(arquivo);
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await conn.ExecuteAsync(new CommandDefinition(
             "SELECT pg_advisory_xact_lock(67394821);", transaction: tx, cancellationToken: ct));
-        var plano = await PrepararAsync(conn, tx, planilha, nome, mes, ano, modo, participantes, selecao, ct);
+        var loteAnterior = await ImportacaoPendenciasStore.ValidarOperacaoAsync(conn, tx, modo, codigoPendencia, nome, mes, ano, bloquearLote: true, ct);
+        planilha ??= PlanilhaXlsxLeitor.Ler(arquivo);
+        var selecao = LerSelecao(clientesSelecionadosJson, planilha.Linhas.Count);
+        var plano = await PrepararAsync(conn, tx, planilha, nome, mes, ano, modo, participantes, selecao, codigoPendencia, ct);
         var analise = plano.Analise;
 
         if (!string.Equals(revisao, analise.Revisao, StringComparison.Ordinal))
             throw new InvalidOperationException("A análise mudou. Revise o arquivo e a distribuição antes de confirmar.");
         if (plano.Registros.Length == 0 || analise.SemDistribuicao > 0)
             throw new InvalidOperationException("A carga precisa de negócios aptos e distribuição completa.");
-        if (modo != "adicionar" && analise.Rejeitados > 0)
-            throw new InvalidOperationException("Corrija as linhas rejeitadas antes de substituir ou limpar o mês.");
+        if (modo == "substituir" && analise.Rejeitados > 0)
+            throw new InvalidOperationException("Corrija as linhas rejeitadas antes de substituir a carga do mês.");
 
         var datasFimCobranca = ValidarDatasFimCobranca(datasFimCobrancaJson, analise.Apolices);
         var etapa = analise.Novos == 0 ? null : await conn.QuerySingleOrDefaultAsync<long?>(new CommandDefinition("""
@@ -101,6 +106,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 JsonSerializer.Serialize(new
                 {
                     modo, analise.AbasLidas, analise.Rejeitados, analise.Distribuicao,
+                    CodigoPendencia = codigoPendencia,
                     ClientesSelecionados = selecao.Count,
                     RegistrosSelecionados = plano.Registros.Length,
                     plano.TotalClientesAptos,
@@ -187,14 +193,22 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 Abas = plano.Registros.Select(r => r.Linha.Aba).ToArray(),
                 Linhas = plano.Registros.Select(r => r.Linha.Linha).ToArray(),
             }, tx, cancellationToken: ct));
+
+        if (modo == "limpar")
+            await ImportacaoPendenciasStore.CancelarAbertosAsync(conn, tx, mes, ano, operacao, usuarioId, ct);
+        if (loteAnterior is long lote)
+            await ImportacaoPendenciasStore.ConcluirAsync(conn, tx, lote, operacao, usuarioId, ct);
+        var pendencia = plano.Pendencias.Length == 0 ? null : await ImportacaoPendenciasStore.CriarAsync(
+            conn, tx, mes, ano, operacao, loteAnterior, usuarioId, plano.Pendencias, ct);
+
         await tx.CommitAsync(ct);
         return new ImportacaoNegociosResultadoDto(nome, mes, ano, planilha.AbasLidas, analise.TotalLinhas,
-            analise.Novos, analise.Existentes, analise.Rejeitados, analise.ValorTotal, analise.Logs);
+            analise.Novos, analise.Existentes, analise.Rejeitados, analise.ValorTotal, analise.Logs, pendencia);
     }
 
     private static async Task<PlanoImportacao> PrepararAsync(
         NpgsqlConnection conn, NpgsqlTransaction tx, ImportacaoPlanilhaResultado planilha, string nome,
-        int mes, int ano, string modo, long[] participantes, HashSet<long>? selecao, CancellationToken ct)
+        int mes, int ano, string modo, long[] participantes, HashSet<long>? selecao, string? codigoPendencia, CancellationToken ct)
     {
         var documentos = planilha.Linhas.Select(linha => NormalizarCpf(linha.Cpf)).OfType<string>().Distinct().ToArray();
         var clientes = (await conn.QueryAsync<Cliente>(new CommandDefinition(QueryClientes,
@@ -289,8 +303,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 r.Existente is not null ? "Negócio existente. Histórico, valor e responsável preservados."
                     : r.OperadorId is null ? "Novo negócio. Aguardando distribuição." : "Novo negócio.", r.Valor, r.Cliente.Id));
         var idsMantidos = aptos.Where(r => r.Existente is not null).Select(r => r.Existente!.Id).ToHashSet();
-        var anteriores = modo == "adicionar" ? [] : (await conn.QueryAsync<Vinculo>(new CommandDefinition(
-            QueryVinculos, new { Mes = mes, Ano = ano }, tx, cancellationToken: ct))).ToArray();
+        var anteriores = modo is "substituir" or "limpar" ? (await conn.QueryAsync<Vinculo>(new CommandDefinition(
+            QueryVinculos, new { Mes = mes, Ano = ano }, tx, cancellationToken: ct))).ToArray() : [];
         var encerrar = anteriores.Where(v => modo == "limpar" || !idsMantidos.Contains(v.NegocioId)).ToArray();
         var operadores = ativos.Select(u => new ImportacaoCobradoraDto(u.Id, u.Nome))
             .OrderBy(u => u.Nome).ThenBy(u => u.Id).ToArray();
@@ -302,6 +316,9 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             .Select(l => new PeriodoCompetenciaDto(l.CompetenciaMes, l.CompetenciaAno))
             .Distinct().OrderBy(p => p.Ano).ThenBy(p => p.Mes).ToArray();
         var ordenados = logs.OrderBy(l => l.Ordem).ToArray();
+        // O leitor numera todas as linhas de dados em sequência, começando em 1.
+        var pendencias = ordenados.Where(log => log.Status == "nao_importado")
+            .Select(log => new ImportacaoPendenciaLinha(planilha.Linhas[log.Ordem - 1].Original, log.Mensagem)).ToArray();
         var apolices = aptos.GroupBy(r => ChaveApolice(r.Linha.Estipulante))
             .OrderBy(grupo => grupo.Key, StringComparer.Ordinal)
             .Select(grupo => new ImportacaoApoliceDto(
@@ -311,12 +328,12 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 grupo.Select(r => r.Existente?.DataFimCobranca).OfType<DateOnly>().Distinct().Order().ToArray()))
             .ToArray();
         var revisao = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new { nome, mes, ano, modo, participantes, aptos, encerrar, ordenados, totais })));
+            new { nome, mes, ano, modo, codigoPendencia, participantes, aptos, encerrar, ordenados, totais, pendencias })));
         return new PlanoImportacao(new ImportacaoPlanilhaAnaliseDto(nome, competencias, planilha.AbasLidas,
             planilha.Linhas.Count, valorEncontrado, aptos.Sum(r => r.Valor), aptos.Count(r => r.Existente is null),
             idsMantidos.Count, ordenados.Count(l => l.Status == "nao_importado"),
             aptos.Count(r => r.Existente is null && r.OperadorId is null), encerrar.Length, ordenados,
-            operadores, totais, apolices, revisao), aptos, encerrar, clientesAptos.Count, totalRegistrosAptos);
+            operadores, totais, apolices, revisao), aptos, encerrar, clientesAptos.Count, totalRegistrosAptos, pendencias);
     }
 
     private static List<Registro> ResolverResponsaveis(List<Registro> registros, ILookup<long, Negocio> existentes,
@@ -396,7 +413,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         if (!selecao.IsSubsetOf(clientesAptos))
             throw new ArgumentException("A seleção contém um cliente sem registros aptos nesta planilha. Analise a planilha novamente e revise a seleção.");
 
-        if (modo != "adicionar" && selecao.Count < clientesAptos.Count)
+        if ((modo is "substituir" or "limpar") && selecao.Count < clientesAptos.Count)
             throw new ArgumentException("Substituir e Limpar encerram vínculos do mês que ficam fora da carga. " +
                 "Uma seleção parcial poderia encerrar negócios de clientes apenas desmarcados. Para testar poucos clientes, use Adicionar. " +
                 "Para Substituir ou Limpar, selecione todos os clientes aptos.");
@@ -410,10 +427,16 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             throw new ArgumentException("Informe um mês de cobrança válido entre janeiro de 2000 e dezembro de 2100.");
     }
 
-    private static void ValidarModo(string modo)
+    private static void ValidarModo(string modo, string? codigoPendencia, bool administrador)
     {
-        if (modo is not ("adicionar" or "substituir" or "limpar"))
+        if (modo is not ("adicionar" or "substituir" or "limpar" or "pendencias"))
             throw new ArgumentException("Modo de importação inválido.");
+        if (modo == "limpar" && !administrador)
+            throw new UnauthorizedAccessException("Somente administradores podem limpar a carga do mês.");
+        if (modo == "pendencias" && string.IsNullOrWhiteSpace(codigoPendencia))
+            throw new ArgumentException("Selecione um lote de pendências para reimportar.");
+        if (modo != "pendencias" && codigoPendencia is not null)
+            throw new ArgumentException("Use a operação Importação de pendências para enviar um lote.");
     }
 
     private static (long Cliente, string Origem, string Referencia, int Mes, int Ano) Chave(Registro r) =>
@@ -504,7 +527,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         valor is null ? null : valor[..Math.Min(valor.Length, tamanho)];
 
     private sealed record PlanoImportacao(ImportacaoPlanilhaAnaliseDto Analise, Registro[] Registros, Vinculo[] Encerrar,
-        int TotalClientesAptos, int TotalRegistrosAptos);
+        int TotalClientesAptos, int TotalRegistrosAptos, ImportacaoPendenciaLinha[] Pendencias);
     private sealed record Registro(ImportacaoPlanilhaLinha Linha, Cliente Cliente, decimal Valor, Negocio? Existente,
         long? Indicado, long? OperadorId);
     private sealed record Cliente(long Id, string Nome, string Documento);

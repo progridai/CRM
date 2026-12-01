@@ -10,7 +10,8 @@ public sealed record ImportacaoNegociosResultadoDto(
     int Vinculados,
     int NaoImportados,
     decimal ValorImportado,
-    IReadOnlyList<ImportacaoNegociosLogDto> Logs);
+    IReadOnlyList<ImportacaoNegociosLogDto> Logs,
+    ImportacaoPendenciaArquivoDto? PendenciaGerada);
 
 public sealed record ImportacaoPlanilhaAnaliseDto(
     string Arquivo,
@@ -75,13 +76,27 @@ public sealed record ImportacaoOperacaoDto(
     decimal ValorTotal,
     string Resultado,
     string? Mensagem,
-    string? DadosAdicionais);
+    string? DadosAdicionais,
+    string? CodigoPendenciaReimportada,
+    ImportacaoPendenciaArquivoDto? PendenciaGerada);
+
+public sealed record ImportacaoPendenciaArquivoDto(string Codigo, string NomeArquivo, int QuantidadeLinhas);
+
+public sealed record ImportacaoPendenciaLoteDto(
+    string Codigo,
+    string NomeArquivo,
+    int QuantidadeLinhas,
+    DateTimeOffset CriadoEm,
+    string? UsuarioNome,
+    string? ArquivoOrigem,
+    DateTimeOffset DataOperacaoOrigem);
 
 public sealed record MesCobrancaResumoDto(
     int MesCobranca,
     int AnoCobranca,
     int Quantidade,
-    decimal ValorTotal);
+    decimal ValorTotal,
+    int PendenciasAbertas);
 
 internal sealed record ImportacaoPlanilhaLinha(
     int Ordem,
@@ -96,7 +111,22 @@ internal sealed record ImportacaoPlanilhaLinha(
     string Situacao,
     string Premio,
     string Cobrador,
+    string NegocioPublicId,
+    ImportacaoLinhaOriginal Original);
+
+internal sealed record ImportacaoLinhaOriginal(
+    string Estipulante,
+    string Matricula,
+    string Nome,
+    string Cpf,
+    string CompetenciaTexto,
+    string AnoTexto,
+    string Situacao,
+    string Premio,
+    string Cobrador,
     string NegocioPublicId);
+
+internal sealed record ImportacaoPendenciaLinha(ImportacaoLinhaOriginal Original, string Motivo);
 
 internal sealed record ImportacaoPlanilhaResultado(
     IReadOnlyList<string> AbasLidas,

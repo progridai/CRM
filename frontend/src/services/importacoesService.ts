@@ -27,6 +27,20 @@ export interface ImportacaoNegociosResultadoDto {
   naoImportados: number;
   valorImportado: number;
   logs: ImportacaoNegociosLogDto[];
+  pendenciaGerada: ImportacaoPendenciaArquivoDto | null;
+}
+
+export interface ImportacaoPendenciaArquivoDto {
+  codigo: string;
+  nomeArquivo: string;
+  quantidadeLinhas: number;
+}
+
+export interface ImportacaoPendenciaLoteDto extends ImportacaoPendenciaArquivoDto {
+  criadoEm: string;
+  usuarioNome: string | null;
+  arquivoOrigem: string | null;
+  dataOperacaoOrigem: string;
 }
 
 export interface ImportacaoApoliceDto {
@@ -56,7 +70,7 @@ export interface ImportacaoPlanilhaAnaliseDto {
   revisao: string;
 }
 
-export type ModoImportacao = 'adicionar' | 'substituir' | 'limpar';
+export type ModoImportacao = 'adicionar' | 'substituir' | 'limpar' | 'pendencias';
 
 export interface ImportarNegociosParametros {
   arquivo: File;
@@ -65,6 +79,7 @@ export interface ImportarNegociosParametros {
   modo: ModoImportacao;
   participantes: number[];
   clientesSelecionados?: string[];
+  codigoPendencia?: string;
   revisao?: string;
   datasFimCobranca?: Record<string, string>;
   onProgress?: (percentual: number) => void;
@@ -93,6 +108,8 @@ export interface ImportacaoOperacaoDto {
   resultado: ResultadoOperacaoImportacao;
   mensagem?: string;
   dadosAdicionais?: string;
+  codigoPendenciaReimportada: string | null;
+  pendenciaGerada: ImportacaoPendenciaArquivoDto | null;
 }
 
 export interface MesCobrancaResumoDto {
@@ -100,6 +117,7 @@ export interface MesCobrancaResumoDto {
   anoCobranca: number;
   quantidade: number;
   valorTotal: number;
+  pendenciasAbertas: number;
 }
 
 function criarFormulario(parametros: ImportarNegociosParametros) {
@@ -113,6 +131,7 @@ function criarFormulario(parametros: ImportarNegociosParametros) {
     formData.append('clientesSelecionados', JSON.stringify(parametros.clientesSelecionados));
   }
   if (parametros.revisao) formData.append('revisao', parametros.revisao);
+  if (parametros.codigoPendencia) formData.append('codigoPendencia', parametros.codigoPendencia);
   if (parametros.datasFimCobranca) formData.append('datasFimCobranca', JSON.stringify(parametros.datasFimCobranca));
   return formData;
 }
@@ -172,4 +191,25 @@ export async function consultarResumoMesCobranca(
     `/api/importacoes/meses-cobranca/${ano}/${mes}/resumo`,
   );
   return data;
+}
+
+export async function listarPendenciasImportacao(ano: number, mes: number, signal?: AbortSignal) {
+  const { data } = await api.get<ImportacaoPendenciaLoteDto[]>('/api/importacoes/pendencias', {
+    params: { ano, mes }, signal,
+  });
+  return data;
+}
+
+export async function baixarPlanilhaPendencias(lote: ImportacaoPendenciaArquivoDto) {
+  const { data } = await api.get<Blob>(`/api/importacoes/pendencias/${encodeURIComponent(lote.codigo)}/arquivo`, { responseType: 'blob' });
+  const url = URL.createObjectURL(data);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = lote.nomeArquivo;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function descartarPendenciaImportacao(codigo: string) {
+  await api.post(`/api/importacoes/pendencias/${encodeURIComponent(codigo)}/descartar`);
 }

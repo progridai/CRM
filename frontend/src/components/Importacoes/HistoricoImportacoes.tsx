@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileUp, History, Loader2, RefreshCw, Trash2, XCircle } from 'lucide-react';
+import { BaixarPendencia } from './BaixarPendencia';
 import {
   listarHistoricoImportacoes,
   type ImportacaoOperacaoDto,
@@ -130,8 +131,9 @@ export const HistoricoImportacoes: React.FC<HistoricoImportacoesProps> = ({ refr
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-bold ${isImport ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'}`}>
                         {isImport ? <FileUp className="h-3 w-3" /> : <Trash2 className="h-3 w-3" />}
-                        {isImport ? 'Importação' : 'Exclusão'}
+                        {operacao.codigoPendenciaReimportada ? 'Importação de pendências' : isImport ? 'Importação' : 'Exclusão'}
                       </span>
+                      {operacao.codigoPendenciaReimportada && <span className="mt-1 block text-slate-500">Lote {operacao.codigoPendenciaReimportada}</span>}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-700 dark:text-slate-200">
                       {operacao.mesCobranca && operacao.anoCobranca ? (
@@ -159,6 +161,10 @@ export const HistoricoImportacoes: React.FC<HistoricoImportacoesProps> = ({ refr
                       {isImport && operacao.quantidadeExcluidos > 0 && (
                         <span className="mt-0.5 block text-[10px] text-slate-400">{operacao.quantidadeExcluidos} {operacao.mesCobranca ? 'vínculo(s) encerrado(s)' : 'anterior(es) removido(s)'}</span>
                       )}
+                      {operacao.pendenciaGerada && <div className="mt-2 space-y-1 text-slate-500 dark:text-slate-400">
+                        <p>Gerou pendência {operacao.pendenciaGerada.codigo} ({operacao.pendenciaGerada.quantidadeLinhas} linha(s))</p>
+                        <BaixarPendencia lote={operacao.pendenciaGerada} rotulo="Baixar planilha" />
+                      </div>}
                     </td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px] font-bold ${success ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'}`} title={operacao.mensagem}>
