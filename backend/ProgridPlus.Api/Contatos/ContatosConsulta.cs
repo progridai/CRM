@@ -82,7 +82,8 @@ public sealed class ContatosConsulta
                     'id', pc.id,
                     'tipo', UPPER(pc.tipo_contato),
                     'valor', pc.valor,
-                    'principal', pc.principal
+                    'principal', pc.principal,
+                    'observacao', pc.observacao
                 )
                 ORDER BY
                     pc.principal DESC,
@@ -246,7 +247,8 @@ public sealed class ContatosConsulta
                     'id', pc.id,
                     'tipo', UPPER(pc.tipo_contato),
                     'valor', pc.valor,
-                    'principal', pc.principal
+                    'principal', pc.principal,
+                    'observacao', pc.observacao
                 )
                 ORDER BY
                     pc.principal DESC,

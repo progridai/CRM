@@ -23,7 +23,8 @@ public sealed record ContatoTelefoneDto(
     long Id,
     string Tipo,
     string Valor,
-    bool Principal
+    bool Principal,
+    string? Observacao = null
 );
 
 /// <summary>

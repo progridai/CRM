@@ -94,15 +94,16 @@ export const GerenciarTelefonesModal: React.FC<GerenciarTelefonesModalProps> = (
         tipo: 'CELULAR',
         valor: '',
         principal: primeiro,
+        observacao: '',
       },
     ]);
     setErro(null);
   };
 
-  const alterar = (key: string, campo: 'tipo' | 'valor', valor: string) => {
+  const alterar = (key: string, campos: Partial<Pick<TelefoneDraft, 'tipo' | 'valor' | 'observacao'>>) => {
     setTelefones((atuais) => atuais.map((telefone) =>
       telefone.key === key
-        ? { ...telefone, [campo]: campo === 'tipo' ? valor as TipoTelefone : formatarEntrada(valor) }
+        ? { ...telefone, ...campos }
         : telefone));
     setErro(null);
   };
@@ -137,7 +138,9 @@ export const GerenciarTelefonesModal: React.FC<GerenciarTelefonesModalProps> = (
     try {
       await atualizarTelefones(
         contato.pessoaId,
-        telefones.map(({ id, tipo, valor, principal }) => ({ id, tipo, valor, principal })),
+        telefones.map(({ id, tipo, valor, principal, observacao }) => ({
+          id, tipo, valor, principal, observacao: observacao?.trim() || null,
+        })),
       );
       await onSaved();
       onClose();
@@ -266,7 +269,7 @@ export const GerenciarTelefonesModal: React.FC<GerenciarTelefonesModalProps> = (
                       <span className="mb-1.5 block text-[11px] font-semibold text-slate-500">Tipo</span>
                       <select
                         value={telefone.tipo}
-                        onChange={(event) => alterar(telefone.key, 'tipo', event.target.value)}
+                        onChange={(event) => alterar(telefone.key, { tipo: event.target.value as TipoTelefone })}
                         disabled={salvando}
                         className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                       >
@@ -281,7 +284,7 @@ export const GerenciarTelefonesModal: React.FC<GerenciarTelefonesModalProps> = (
                         type="tel"
                         inputMode="tel"
                         value={telefone.valor}
-                        onChange={(event) => alterar(telefone.key, 'valor', event.target.value)}
+                        onChange={(event) => alterar(telefone.key, { valor: formatarEntrada(event.target.value) })}
                         disabled={salvando}
                         placeholder="(00) 00000-0000"
                         autoFocus={!telefone.id}
@@ -303,6 +306,19 @@ export const GerenciarTelefonesModal: React.FC<GerenciarTelefonesModalProps> = (
                       {telefone.principal ? 'Principal' : 'Tornar principal'}
                     </button>
                   </div>
+
+                  <label className="mt-3 block">
+                    <span className="mb-1.5 block text-[11px] font-semibold text-slate-500">Observação</span>
+                    <textarea
+                      value={telefone.observacao ?? ''}
+                      onChange={(event) => alterar(telefone.key, { observacao: event.target.value })}
+                      disabled={salvando}
+                      maxLength={500}
+                      rows={2}
+                      placeholder="Observação (opcional)"
+                      className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                    />
+                  </label>
                 </div>
               ))}
             </div>

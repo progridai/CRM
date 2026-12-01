@@ -22,6 +22,7 @@ export interface ContatoTelefoneDto {
   tipo: TipoTelefone;
   valor: string;
   principal: boolean;
+  observacao?: string | null;
 }
 
 export interface TelefoneInput {
@@ -29,6 +30,7 @@ export interface TelefoneInput {
   tipo: TipoTelefone;
   valor: string;
   principal: boolean;
+  observacao?: string | null;
 }
 
 export interface ContatosPaginadosDto {

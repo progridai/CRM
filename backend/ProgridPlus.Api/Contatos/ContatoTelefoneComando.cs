@@ -121,6 +121,7 @@ public sealed partial class ContatoTelefoneComando
                         valor = @valor,
                         valor_normalizado = @valorNormalizado,
                         principal = @principal,
+                        observacao = @observacao,
                         ativo = true
                     WHERE id = @id
                       AND pessoa_id = @pessoaId;
@@ -132,7 +133,8 @@ public sealed partial class ContatoTelefoneComando
                         telefone.Tipo,
                         telefone.Valor,
                         telefone.ValorNormalizado,
-                        telefone.Principal
+                        telefone.Principal,
+                        telefone.Observacao
                     },
                     transaction,
                     cancellationToken: ct));
@@ -191,9 +193,9 @@ public sealed partial class ContatoTelefoneComando
     private static Task InserirAsync(NpgsqlConnection db, NpgsqlTransaction tx, long pessoaId, long id,
         TelefoneNormalizado telefone, CancellationToken ct) =>
         db.ExecuteAsync(new CommandDefinition("""
-            INSERT INTO core.pessoa_contato (id, pessoa_id, tipo_contato, valor, valor_normalizado, principal, ativo, created_at)
-            VALUES (@id, @pessoaId, @Tipo, @Valor, @ValorNormalizado, @Principal, true, now());
-            """, new { id, pessoaId, telefone.Tipo, telefone.Valor, telefone.ValorNormalizado, telefone.Principal },
+            INSERT INTO core.pessoa_contato (id, pessoa_id, tipo_contato, valor, valor_normalizado, principal, observacao, ativo, created_at)
+            VALUES (@id, @pessoaId, @Tipo, @Valor, @ValorNormalizado, @Principal, @Observacao, true, now());
+            """, new { id, pessoaId, telefone.Tipo, telefone.Valor, telefone.ValorNormalizado, telefone.Principal, telefone.Observacao },
             tx, cancellationToken: ct));
 
     private static List<TelefoneNormalizado> Normalizar(IReadOnlyList<TelefoneInput> inputs)
@@ -223,12 +225,17 @@ public sealed partial class ContatoTelefoneComando
             if (!numeros.Add(normalizado))
                 throw new ArgumentException("O mesmo telefone foi informado mais de uma vez.");
 
+            var observacao = input.Observacao?.Trim();
+            if (observacao is not null && observacao.EnumerateRunes().Count() > 500)
+                throw new ArgumentException("A observação do telefone deve ter no máximo 500 caracteres.");
+
             resultado.Add(new TelefoneNormalizado(
                 input.Id,
                 tipo,
                 Formatar(normalizado),
                 normalizado,
-                input.Principal));
+                input.Principal,
+                string.IsNullOrEmpty(observacao) ? null : observacao));
         }
 
         return resultado;
@@ -253,7 +260,8 @@ public sealed partial class ContatoTelefoneComando
         string Tipo,
         string Valor,
         string ValorNormalizado,
-        bool Principal);
+        bool Principal,
+        string? Observacao);
 
     private sealed class TelefoneExistente
     {
