@@ -7,12 +7,13 @@ import { GerenciarTelefonesModal } from '../Contatos/GerenciarTelefonesModal';
 import { DealHistoryTimeline } from './DealHistoryTimeline';
 import { NegociosDoCliente } from './NegociosDoCliente';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
-import { formatCurrency, formatarData, getNameInitial } from '../../utils';
+import { formatCurrency, formatarData } from '../../utils';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { useAuth } from '../../auth/AuthProvider';
 import { SmsFicha } from '../Sms/SmsFicha';
 import { AssertivaFicha } from '../Assertiva/AssertivaFicha';
 import { DiscadorVoipChamada } from './DiscadorVoipChamada';
+import { ResponsavelAtualNegocio } from './ResponsavelAtualNegocio';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
@@ -23,6 +24,7 @@ interface NegocioDetalhesDrawerProps {
   onClose: () => void;
   onAtividadeRegistrada?: () => void;
   onTelefonesAtualizados: () => Promise<void> | void;
+  onResponsavelAtualizado: () => Promise<void> | void;
 }
 
 type AbaFicha = 'geral' | 'negocios' | 'atividades' | 'historico' | 'assertiva' | 'voip' | 'sms';
@@ -150,6 +152,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   onClose,
   onAtividadeRegistrada,
   onTelefonesAtualizados,
+  onResponsavelAtualizado,
 }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
   const { user } = useAuth();
@@ -283,7 +286,6 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const etapasPorCodigo = new Map(etapas.map(etapa => [etapa.codigo, etapa]));
   const etapaAtual = etapasPorCodigo.get(negocio.etapaCodigo);
-  const nomeOperador = negocio.nomeOperador?.trim() || 'Sem responsável';
   const email = negocio.emailPrincipal?.trim();
   const separadorEmail = email?.lastIndexOf('@') ?? -1;
   const linkEmail = email && separadorEmail > 0 && separadorEmail < email.length - 1
@@ -538,19 +540,14 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </div>
                 </div>
 
-                {/* Responsável Atual */}
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Responsável Atual</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <div
-                      className="w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold border shrink-0 bg-indigo-100 text-indigo-700 border-indigo-200"
-                      title={`Responsável: ${nomeOperador}`}
-                    >
-                      {getNameInitial(negocio.nomeOperador)}
-                    </div>
-                    <span className="text-xs font-medium text-slate-800 dark:text-slate-200">{nomeOperador}</span>
-                  </div>
-                </div>
+                <ResponsavelAtualNegocio
+                  key={negocio.publicId}
+                  negocio={negocio}
+                  podeAlterar={user?.isAdmin === true}
+                  onAtualizado={async () => {
+                    await Promise.all([onResponsavelAtualizado(), loadHistorico()]);
+                  }}
+                />
 
                 {/* Origem */}
                 <div className="col-span-2 flex min-w-0 flex-col">

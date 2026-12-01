@@ -204,6 +204,7 @@ export const NegociosPage: React.FC = () => {
           onClose={() => setSelectedNegocio(null)}
           onAtividadeRegistrada={carregarDados}
           onTelefonesAtualizados={carregarDados}
+          onResponsavelAtualizado={carregarDados}
         />
       )}
 

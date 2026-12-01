@@ -363,6 +363,76 @@ public sealed class NegocioComando
         }
     }
 
+    public async Task<bool> AlterarOperadorAsync(
+        Guid negocioPublicId,
+        long operadorId,
+        long usuarioLogadoId,
+        CancellationToken ct = default)
+    {
+        if (operadorId <= 0)
+            throw new ArgumentException("Selecione um responsável ativo.");
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+
+        // Serializa trocas concorrentes para que o histórico reflita a ordem das mudanças.
+        var negocio = await conn.QuerySingleOrDefaultAsync<NegocioOperadorRow>(new CommandDefinition(
+            """
+            SELECT n.id AS Id, n.operador_id AS OperadorId,
+                   COALESCE(NULLIF(BTRIM(u.nome), ''), NULLIF(BTRIM(u.username), '')) AS NomeOperador
+            FROM crm.negocio n
+            LEFT JOIN seguranca.usuario u ON u.id = n.operador_id
+            WHERE n.public_id = @negocioPublicId AND n.ativo = true AND n.deleted_at IS NULL
+            FOR UPDATE OF n;
+            """,
+            new { negocioPublicId }, transaction: tx, cancellationToken: ct));
+
+        if (negocio is null)
+            return false;
+
+        var novoNome = await conn.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            """
+            SELECT COALESCE(NULLIF(BTRIM(nome), ''), NULLIF(BTRIM(username), ''), 'Usuário ' || id::text)
+            FROM seguranca.usuario
+            WHERE id = @operadorId AND ativo = true;
+            """,
+            new { operadorId }, transaction: tx, cancellationToken: ct));
+
+        if (novoNome is null)
+            throw new ArgumentException("O responsável selecionado não existe ou está inativo.");
+
+        if (negocio.OperadorId == operadorId)
+            return true;
+
+        await conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE crm.negocio
+            SET operador_id = @operadorId, updated_at = clock_timestamp()
+            WHERE id = @negocioId;
+            """,
+            new { operadorId, negocioId = negocio.Id }, transaction: tx, cancellationToken: ct));
+
+        var nomeAnterior = negocio.NomeOperador ?? (negocio.OperadorId is long anteriorId ? $"Usuário {anteriorId}" : "Sem responsável");
+        await conn.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO crm.negocio_historico (negocio_id, usuario_id, tipo_evento, descricao, ocorrido_em)
+            VALUES (@negocioId, @usuarioId, 'operador_alterado', @descricao, clock_timestamp());
+            """,
+            new
+            {
+                negocioId = negocio.Id,
+                usuarioId = usuarioLogadoId,
+                descricao = $"Responsável alterado de {nomeAnterior} para {novoNome}."
+            },
+            transaction: tx, cancellationToken: ct));
+
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    private sealed record NegocioOperadorRow(long Id, long? OperadorId, string? NomeOperador);
+
     private const string QueryInserirAtividade = """
         INSERT INTO crm.atividade (
             negocio_id,

@@ -98,6 +98,10 @@ export async function moverEtapa(negocioPublicId: string, novaEtapaPublicId: str
   await api.patch(`/api/negocios/${negocioPublicId}/etapa`, { novaEtapaPublicId });
 }
 
+export async function alterarOperador(negocioPublicId: string, operadorId: number): Promise<void> {
+  await api.patch(`/api/negocios/${negocioPublicId}/operador`, { operadorId });
+}
+
 export interface AtividadeDto {
   publicId: string;
   tipo: string;
