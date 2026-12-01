@@ -34,15 +34,15 @@ export const historicoVersoes: Versao[] = [
   {
     data: '2026-11-26',
     itens: [
+      { categoria: 'novidade', texto: 'Listagem de negócios do cliente com totalizador' },
       {
         categoria: 'novidade',
-        texto: 'Listagem de negócios do cliente com totalizador',
+        texto: 'Atalho para ver o cadastro do cliente',
         imagens: [{
           src: '/versoes/2026-11-26/listagem-negocios-e-ver-cadastro.png',
           legenda: 'Aba Negócios da ficha, com totalizador e atalho Ver Cadastro',
         }],
       },
-      { categoria: 'novidade', texto: 'Atalho para ver o cadastro do cliente' },
       {
         categoria: 'novidade',
         texto: 'Ordenação por prioridade na lista de negócios',
