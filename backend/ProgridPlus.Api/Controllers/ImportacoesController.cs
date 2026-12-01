@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Importacoes;
@@ -16,9 +17,10 @@ public sealed class ImportacoesController(
 {
     private const long TamanhoMaximoArquivo = 10 * 1024 * 1024;
     private const int TamanhoMaximoMapaDatas = 20 * 1024 * 1024;
+    private const int LimiteFormulario = 512 * 1024;
 
     [HttpPost("negocios/analisar")]
-    [RequestSizeLimit(TamanhoMaximoArquivo + 65536)]
+    [RequestSizeLimit(TamanhoMaximoArquivo + LimiteFormulario)]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> AnalisarPlanilha([FromForm] DadosImportacao dados, CancellationToken ct)
     {
@@ -28,7 +30,7 @@ public sealed class ImportacoesController(
         {
             await using var stream = AbrirPlanilha(dados.Arquivo);
             var analise = await servico.AnalisarAsync(stream, dados.Arquivo.FileName, dados.MesCobranca,
-                dados.AnoCobranca, dados.Modo, dados.Participantes, ct);
+                dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, ct);
             logger.LogInformation(
                 "Análise de importação concluída. Referência {Referencia}, {Linhas} linhas, {Rejeitados} rejeitadas, {DuracaoMs} ms.",
                 referencia, analise.TotalLinhas, analise.Rejeitados, Stopwatch.GetElapsedTime(inicio).TotalMilliseconds);
@@ -49,7 +51,7 @@ public sealed class ImportacoesController(
     }
 
     [HttpPost("negocios")]
-    [RequestSizeLimit(TamanhoMaximoArquivo + TamanhoMaximoMapaDatas + 65536)]
+    [RequestSizeLimit(TamanhoMaximoArquivo + TamanhoMaximoMapaDatas + LimiteFormulario)]
     [RequestFormLimits(ValueLengthLimit = TamanhoMaximoMapaDatas)]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> ImportarNegocios([FromForm] DadosImportacao dados, CancellationToken ct)
@@ -61,7 +63,7 @@ public sealed class ImportacoesController(
         {
             await using var stream = AbrirPlanilha(dados.Arquivo);
             return Ok(await servico.ImportarAsync(stream, dados.Arquivo.FileName, dados.MesCobranca,
-                dados.AnoCobranca, dados.Modo, dados.Participantes, dados.Revisao ?? string.Empty,
+                dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, dados.Revisao ?? string.Empty,
                 dados.DatasFimCobranca, usuarioId,
                 acesso is null ? null : string.IsNullOrWhiteSpace(acesso.Nome) ? acesso.Username : acesso.Nome, ct));
         }
@@ -129,6 +131,8 @@ public sealed class ImportacoesController(
         public int AnoCobranca { get; set; }
         public string Modo { get; set; } = "adicionar";
         public long[] Participantes { get; set; } = [];
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string? ClientesSelecionados { get; set; }
         public string? Revisao { get; set; }
         public string? DatasFimCobranca { get; set; }
     }

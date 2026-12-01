@@ -12,6 +12,8 @@ export interface ImportacaoNegociosLogDto {
   cpf?: string;
   referencia?: string;
   valor?: number;
+  competencia: { mes: number; ano: number } | null;
+  clienteChave: string | null;
 }
 
 export interface ImportacaoNegociosResultadoDto {
@@ -62,6 +64,7 @@ export interface ImportarNegociosParametros {
   anoCobranca: number;
   modo: ModoImportacao;
   participantes: number[];
+  clientesSelecionados?: string[];
   revisao?: string;
   datasFimCobranca?: Record<string, string>;
   onProgress?: (percentual: number) => void;
@@ -106,6 +109,9 @@ function criarFormulario(parametros: ImportarNegociosParametros) {
   formData.append('anoCobranca', String(parametros.anoCobranca));
   formData.append('modo', parametros.modo);
   parametros.participantes.forEach((id) => formData.append('participantes', String(id)));
+  if (parametros.clientesSelecionados !== undefined) {
+    formData.append('clientesSelecionados', JSON.stringify(parametros.clientesSelecionados));
+  }
   if (parametros.revisao) formData.append('revisao', parametros.revisao);
   if (parametros.datasFimCobranca) formData.append('datasFimCobranca', JSON.stringify(parametros.datasFimCobranca));
   return formData;

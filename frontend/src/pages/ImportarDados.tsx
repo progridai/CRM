@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Database, Download, FileSpreadsheet, History, Loader2, UploadCloud } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Database, FileSpreadsheet, History, Loader2, UploadCloud } from 'lucide-react';
 import { GerenciarMesCobranca } from '../components/Importacoes/GerenciarMesCobranca';
 import { HistoricoImportacoes } from '../components/Importacoes/HistoricoImportacoes';
+import { LogImportacao } from '../components/Importacoes/LogImportacao';
 import {
   analisarPlanilhaNegocios, importarNegocios, type ImportacaoNegociosResultadoDto,
-  type ImportacaoPlanilhaAnaliseDto, type ImportacaoNegociosLogDto, type ModoImportacao,
+  type ImportacaoPlanilhaAnaliseDto, type ModoImportacao,
 } from '../services/importacoesService';
 import { formatCurrency, formatarData } from '../utils';
 
@@ -26,49 +27,13 @@ const modos = {
   limpar: { nome: 'Limpar e importar novamente', descricao: 'Encerra todos os vínculos anteriores do mês e registra os da nova carga.' },
 } satisfies Record<ModoImportacao, { nome: string; descricao: string }>;
 
-const rotulos = { sucesso: 'Novo', vinculado: 'Existente', nao_importado: 'Rejeitado' };
+const mensagemSelecaoParcial = 'Substituir e Limpar encerram vínculos do mês que ficam fora da carga. ' +
+  'Uma seleção parcial poderia encerrar negócios de clientes apenas desmarcados. Para testar poucos clientes, use Adicionar. ' +
+  'Para Substituir ou Limpar, selecione todos os clientes aptos.';
 const painel = 'rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900';
 const campo = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950';
 const botao = 'inline-flex min-h-9 items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800';
 const principal = 'inline-flex min-h-9 items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50';
-
-function baixarLog(logs: ImportacaoNegociosLogDto[]) {
-  const celula = (valor: unknown) => {
-    const texto = String(valor ?? '');
-    const seguro = /^[\s]*[=+\-@]/.test(texto) ? "'" + texto : texto;
-    return '"' + seguro.replaceAll('"', '""') + '"';
-  };
-  const linhas = [
-    ['Status', 'Aba', 'Linha', 'Cliente', 'CPF', 'Referência', 'Valor', 'Motivo'],
-    ...logs.map(log => [rotulos[log.status], log.aba, log.linha, log.nome, log.cpf, log.referencia, log.valor, log.mensagem]),
-  ];
-  const url = URL.createObjectURL(new Blob(['\uFEFF', linhas.map(linha => linha.map(celula).join(';')).join('\r\n')],
-    { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'log-importacao.csv';
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-function LogImportacao({ logs }: { logs: ImportacaoNegociosLogDto[] }) {
-  return <div className="space-y-2">
-    <button type="button" className={botao} onClick={() => baixarLog(logs)}><Download className="size-4" /> Baixar log</button>
-    <div className="max-h-60 overflow-auto rounded-xl border border-slate-200 dark:border-slate-700">
-      <table className="w-full min-w-[540px] text-left text-xs">
-        <thead className="sticky top-0 bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-300">
-          <tr>{['Linha', 'Cliente', 'Situação', 'Motivo'].map(c => <th key={c} className="p-2.5">{c}</th>)}</tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-          {logs.map(log => <tr key={log.ordem}>
-            <td className="p-2.5">{log.aba} · {log.linha}</td><td className="p-2.5">{log.nome || log.cpf || '—'}</td>
-            <td className="p-2.5">{rotulos[log.status]}</td><td className="p-2.5">{log.mensagem}</td>
-          </tr>)}
-        </tbody>
-      </table>
-    </div>
-  </div>;
-}
 
 function ResumoDistribuicao({ distribuicao }: { distribuicao: ImportacaoPlanilhaAnaliseDto['distribuicao'] }) {
   return <div className="overflow-x-auto"><table className="w-full text-left text-sm">
@@ -87,7 +52,9 @@ export function ImportarDadosPage() {
   const [modo, setModo] = useState<ModoImportacao>('adicionar');
   const [arquivo, setArquivo] = useState<File | null>(null);
   const [arrastando, setArrastando] = useState(false);
+  const [analiseCompleta, setAnaliseCompleta] = useState<ImportacaoPlanilhaAnaliseDto | null>(null);
   const [analise, setAnalise] = useState<ImportacaoPlanilhaAnaliseDto | null>(null);
+  const [clientesSelecionados, setClientesSelecionados] = useState<Set<string>>(new Set());
   const [datasFimCobranca, setDatasFimCobranca] = useState<Record<string, string>>({});
   const [participantes, setParticipantes] = useState<number[]>([]);
   const [participantesAnalisados, setParticipantesAnalisados] = useState<number[]>([]);
@@ -98,7 +65,23 @@ export function ImportarDadosPage() {
   const [historicoRefreshKey, setHistoricoRefreshKey] = useState(0);
   const [anoCobranca, mesCobranca] = periodo.split('-').map(Number);
   const periodoValido = anoCobranca >= 2000 && anoCobranca <= 2100 && mesCobranca >= 1 && mesCobranca <= 12;
-  const podeSubstituir = modo === 'adicionar' || analise?.rejeitados === 0;
+  const registrosAptos = useMemo(() => analiseCompleta?.logs.filter(log => log.status !== 'nao_importado') ?? [], [analiseCompleta]);
+  const clientesAptos = useMemo(() => new Set(registrosAptos.flatMap(log => log.clienteChave ? [log.clienteChave] : [])), [registrosAptos]);
+  const totaisSelecao = useMemo(() => {
+    let novos = 0;
+    let existentes = 0;
+    let valor = 0;
+    for (const log of registrosAptos) {
+      if (!log.clienteChave || !clientesSelecionados.has(log.clienteChave)) continue;
+      if (log.status === 'sucesso') novos++;
+      else existentes++;
+      valor += log.valor ?? 0;
+    }
+    return { novos, existentes, valor };
+  }, [registrosAptos, clientesSelecionados]);
+  const bloqueiaSelecaoParcial = modo !== 'adicionar' && clientesSelecionados.size < clientesAptos.size;
+  const bloqueiaRejeitados = modo !== 'adicionar' && Boolean(analiseCompleta?.rejeitados);
+  const selecaoPodeAvancar = clientesSelecionados.size > 0 && !bloqueiaSelecaoParcial && !bloqueiaRejeitados;
   const periodoExibido = periodo.split('-').reverse().join('/');
   const distribuicaoAtual = participantes.length === participantesAnalisados.length &&
     participantes.every(id => participantesAnalisados.includes(id));
@@ -109,7 +92,9 @@ export function ImportarDadosPage() {
   function selecionarArquivo(file?: File) {
     if (!file) return;
     setArquivo(null);
+    setAnaliseCompleta(null);
     setAnalise(null);
+    setClientesSelecionados(new Set());
     setDatasFimCobranca({});
     setErro('');
     if (!/\.(xls|xlsx)$/i.test(file.name) || !file.size || file.size > 10 * 1024 * 1024) {
@@ -123,19 +108,38 @@ export function ImportarDadosPage() {
     setParticipantes(atuais => atuais.includes(id) ? atuais.filter(item => item !== id) : [...atuais, id]);
   }
 
+  function alternarCliente(chave: string) {
+    setClientesSelecionados(atuais => {
+      const proximos = new Set(atuais);
+      if (proximos.has(chave)) proximos.delete(chave);
+      else proximos.add(chave);
+      return proximos;
+    });
+  }
+
   async function executar(destino: 'analisar' | 'distribuicao' | 'fimCobranca' | 'importar') {
     if (!arquivo || !periodoValido || processando) return;
+    if (destino !== 'analisar' && !selecaoPodeAvancar) return;
     if (destino === 'importar' && (!analise || !datasPreenchidas)) return;
     setProcessando(true);
     setProgresso(0);
     setErro('');
-    const dados = { arquivo, mesCobranca, anoCobranca, modo, participantes, onProgress: setProgresso };
+    const dados = { arquivo, mesCobranca, anoCobranca, modo, participantes, onProgress: setProgresso,
+      clientesSelecionados: destino === 'analisar' ? undefined : [...clientesSelecionados] };
     try {
       if (destino === 'importar') {
         setResultado(await importarNegocios({ ...dados, revisao: analise?.revisao, datasFimCobranca }));
         setHistoricoRefreshKey(chave => chave + 1);
       } else {
         const nova = await analisarPlanilhaNegocios(dados);
+        if (destino === 'analisar') {
+          setAnaliseCompleta(nova);
+          setClientesSelecionados(new Set(nova.logs.flatMap(log =>
+            log.status !== 'nao_importado' && log.clienteChave ? [log.clienteChave] : [])));
+          setAnalise(null);
+          setEtapa(destino);
+          return;
+        }
         setAnalise(nova);
         setDatasFimCobranca(atuais => Object.fromEntries(
           nova.apolices.map(({ chave }) => [chave, atuais[chave] ?? '']),
@@ -168,7 +172,9 @@ export function ImportarDadosPage() {
     setPeriodo('');
     setModo('adicionar');
     setArquivo(null);
+    setAnaliseCompleta(null);
     setAnalise(null);
+    setClientesSelecionados(new Set());
     setDatasFimCobranca({});
     setParticipantes([]);
     setParticipantesAnalisados([]);
@@ -234,19 +240,28 @@ export function ImportarDadosPage() {
           </button>
         </div>}
 
-        {etapa === 'analisar' && analise && <div className="space-y-4">
+        {etapa === 'analisar' && analiseCompleta && <div className="space-y-4">
           <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
-            {[['Registros encontrados', analise.totalLinhas], ['Prêmios encontrados', formatCurrency(analise.valorEncontrado)],
-              ['Valor das cobranças aptas', formatCurrency(analise.valorTotal)], ['Novos', analise.novos],
-              ['Existentes', analise.existentes], ['Rejeitados', analise.rejeitados]].map(([label, valor]) =>
+            {[['Registros encontrados', analiseCompleta.totalLinhas], ['Prêmios encontrados', formatCurrency(analiseCompleta.valorEncontrado)],
+              ['Valor apto selecionado', formatCurrency(totaisSelecao.valor)], ['Novos selecionados', totaisSelecao.novos],
+              ['Existentes selecionados', totaisSelecao.existentes], ['Rejeitados no arquivo', analiseCompleta.rejeitados]].map(([label, valor]) =>
               <div key={label} className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">{label}</p><strong>{valor}</strong></div>)}
           </div>
-          <p className="text-sm">Competências encontradas · {analise.competencias.map(p => String(p.mes).padStart(2, '0') + '/' + p.ano).join(', ') || '—'}</p>
-          {!podeSubstituir && <p className="text-sm text-amber-700 dark:text-amber-300">Corrija as linhas rejeitadas antes de substituir ou limpar a carga do mês.</p>}
-          <LogImportacao logs={analise.logs} />
+          {bloqueiaSelecaoParcial && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{mensagemSelecaoParcial}</p>}
+          {bloqueiaRejeitados && <p className="text-sm text-amber-700 dark:text-amber-300">Corrija as linhas rejeitadas antes de substituir ou limpar a carga do mês.</p>}
+          <LogImportacao logs={analiseCompleta.logs} selecao={{
+            chaves: clientesSelecionados,
+            totalClientes: clientesAptos.size,
+            totalRegistros: registrosAptos.length,
+            registrosSelecionados: totaisSelecao.novos + totaisSelecao.existentes,
+            desabilitada: processando,
+            alternar: alternarCliente,
+            selecionarTodos: marcar => setClientesSelecionados(marcar ? clientesAptos : new Set()),
+          }} />
         </div>}
 
         {etapa === 'distribuicao' && analise && <div className="space-y-4">
+          <p className="text-sm">{clientesSelecionados.size} cliente(s) · {analise.novos + analise.existentes} registro(s) · {formatCurrency(analise.valorTotal)}</p>
           <fieldset className="space-y-2"><legend className="mb-2 text-sm font-bold">Cobradoras participantes</legend>
             <p className="text-xs text-slate-500">A responsável existente tem prioridade, seguida da responsável informada na planilha. Os demais segurados são distribuídos em grupo pelo valor das parcelas.</p>
             <div className="grid max-h-52 gap-2 overflow-auto sm:grid-cols-2 lg:grid-cols-3">
@@ -295,8 +310,9 @@ export function ImportarDadosPage() {
 
         {etapa === 'confirmar' && analise && <div className="space-y-4"><dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
           {[['Mês de cobrança', periodoExibido], ['Operação', modos[modo].nome], ['Arquivo', arquivo?.name],
+            ['Clientes selecionados', clientesSelecionados.size], ['Registros selecionados', analise.novos + analise.existentes],
             ['Valor da carga', formatCurrency(analise.valorTotal)], ['Novos', analise.novos], ['Existentes', analise.existentes],
-            ['Rejeitados', analise.rejeitados], ['Vínculos anteriores a encerrar', analise.vinculosEncerrados]].map(([label, valor]) =>
+            ['Rejeitados no arquivo', analise.rejeitados], ['Vínculos anteriores a encerrar', analise.vinculosEncerrados]].map(([label, valor]) =>
             <div key={label}><dt className="text-slate-500">{label}</dt><dd className="font-semibold">{valor}</dd></div>)}
         </dl><ResumoDistribuicao distribuicao={analise.distribuicao} />
           <div className="rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
@@ -313,14 +329,14 @@ export function ImportarDadosPage() {
           {etapaAnterior ? <button type="button" className={botao} disabled={processando} onClick={() => { setEtapa(etapaAnterior); setErro(''); }}><ArrowLeft className="size-4" />Voltar</button> : <span />}
           {processando && <span role="status" className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="size-4 animate-spin" />{progresso < 100 ? 'Enviando Excel…' : 'Processando…'}</span>}
           <button type="button" className={principal} disabled={processando || (etapa === 'configuracao' && !periodoValido) ||
-            (etapa === 'enviar' && !arquivo) || (etapa === 'analisar' && (!podeSubstituir || !analise || analise.novos + analise.existentes === 0)) ||
-            ((etapa === 'fimCobranca' || etapa === 'confirmar') && !datasPreenchidas)}
+            (etapa === 'enviar' && !arquivo) || (etapa === 'analisar' && !selecaoPodeAvancar) ||
+            ((etapa === 'fimCobranca' || etapa === 'confirmar') && (!datasPreenchidas || !selecaoPodeAvancar))}
             onClick={() => {
               setErro('');
               switch (etapa) {
                 case 'configuracao': setEtapa('enviar'); break;
                 case 'enviar': void executar('analisar'); break;
-                case 'analisar': setEtapa('distribuicao'); break;
+                case 'analisar': void executar('distribuicao'); break;
                 case 'distribuicao': void executar('fimCobranca'); break;
                 case 'fimCobranca': setEtapa('confirmar'); break;
                 case 'confirmar': void executar('importar'); break;

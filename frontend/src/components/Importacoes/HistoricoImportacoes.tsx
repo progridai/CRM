@@ -24,6 +24,18 @@ const formatDateTime = (value: string) =>
 const getErrorMessage = (error: any) =>
   error?.response?.data?.message ?? 'Não foi possível carregar o histórico de operações.';
 
+function resumoSelecao(operacao: ImportacaoOperacaoDto) {
+  if (operacao.tipoOperacao !== 'IMPORTACAO' || !operacao.dadosAdicionais) return null;
+  try {
+    const dados = JSON.parse(operacao.dadosAdicionais);
+    if (typeof dados?.ClientesSelecionados !== 'number' || typeof dados?.TotalClientesAptos !== 'number' ||
+        typeof dados?.RegistrosSelecionados !== 'number' || typeof dados?.TotalRegistrosAptos !== 'number') return null;
+    return `${dados.ClientesSelecionados} de ${dados.TotalClientesAptos} clientes · ${dados.RegistrosSelecionados} de ${dados.TotalRegistrosAptos} registros aptos`;
+  } catch {
+    return null;
+  }
+}
+
 export const HistoricoImportacoes: React.FC<HistoricoImportacoesProps> = ({ refreshKey = 0 }) => {
   const [operacoes, setOperacoes] = useState<ImportacaoOperacaoDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -110,6 +122,7 @@ export const HistoricoImportacoes: React.FC<HistoricoImportacoesProps> = ({ refr
                 const isImport = operacao.tipoOperacao === 'IMPORTACAO';
                 const success = operacao.resultado === 'SUCESSO';
                 const quantity = isImport ? operacao.quantidadeInseridos + operacao.quantidadeVinculados : operacao.quantidadeExcluidos;
+                const selecao = resumoSelecao(operacao);
 
                 return (
                   <tr key={operacao.publicId} className="transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/35">
@@ -137,6 +150,7 @@ export const HistoricoImportacoes: React.FC<HistoricoImportacoesProps> = ({ refr
                       <span className="block font-semibold text-slate-800 dark:text-slate-100">
                         {quantity} {quantity === 1 ? 'negócio' : 'negócios'}
                       </span>
+                      {selecao && <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">{selecao}</span>}
                       {operacao.quantidadeVinculados > 0 && (
                         <span className="mt-0.5 block text-[10px] text-slate-400">
                           {operacao.quantidadeInseridos} criado(s) · {operacao.quantidadeVinculados} vinculado(s)

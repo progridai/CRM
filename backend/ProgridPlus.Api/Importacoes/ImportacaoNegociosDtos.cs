@@ -52,7 +52,9 @@ public sealed record ImportacaoNegociosLogDto(
     string? Nome,
     string? Cpf,
     string? Referencia,
-    decimal? Valor);
+    decimal? Valor,
+    PeriodoCompetenciaDto? Competencia,
+    string? ClienteChave);
 
 public sealed record ImportacaoOperacaoDto(
     Guid PublicId,
