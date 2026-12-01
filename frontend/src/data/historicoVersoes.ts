@@ -34,12 +34,47 @@ export const historicoVersoes: Versao[] = [
   {
     data: '2026-11-26',
     itens: [
-      { categoria: 'novidade', texto: 'Listagem de negócios do cliente com totalizador' },
+      {
+        categoria: 'novidade',
+        texto: 'Listagem de negócios do cliente com totalizador',
+        imagens: [{
+          src: '/versoes/2026-11-26/listagem-negocios-e-ver-cadastro.png',
+          legenda: 'Aba Negócios da ficha, com totalizador e atalho Ver Cadastro',
+        }],
+      },
       { categoria: 'novidade', texto: 'Atalho para ver o cadastro do cliente' },
-      { categoria: 'novidade', texto: 'Ordenação por prioridade na lista de negócios' },
-      { categoria: 'melhoria', texto: 'Melhorias na ordenação dos negócios agrupados' },
-      { categoria: 'novidade', texto: 'Filtro de origem permite selecionar mais de uma origem' },
-      { categoria: 'melhoria', texto: 'Rolagem com a roda do mouse no Kanban: ao rolar para baixo é possível ver todas as filas' },
+      {
+        categoria: 'novidade',
+        texto: 'Ordenação por prioridade na lista de negócios',
+        imagens: [{
+          src: '/versoes/2026-11-26/ordenacao-por-prioridade.png',
+          legenda: 'Menu Ordenar com a opção Prioridade',
+        }],
+      },
+      {
+        categoria: 'melhoria',
+        texto: 'Melhorias na ordenação dos negócios agrupados',
+        imagens: [{
+          src: '/versoes/2026-11-26/ordenacao-negocios-agrupados.png',
+          legenda: 'Card agrupado com competências ordenadas',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        texto: 'Filtro de origem permite selecionar mais de uma origem',
+        imagens: [{
+          src: '/versoes/2026-11-26/filtro-origens-multipla-selecao.png',
+          legenda: 'Filtro Origens com seleção de várias origens',
+        }],
+      },
+      {
+        categoria: 'melhoria',
+        texto: 'Rolagem com a roda do mouse no Kanban: ao rolar para baixo é possível ver todas as filas',
+        imagens: [{
+          src: '/versoes/2026-11-26/kanban-rolagem-filas.png',
+          legenda: 'Kanban com rolagem para ver todas as filas',
+        }],
+      },
       { categoria: 'outros', texto: 'Ajuste no cadastro da Helena' },
       { categoria: 'outros', texto: 'Cadastro da usuária Ymalaia com senha temporária' },
       { categoria: 'outros', texto: 'Cadastro da usuária Elisandra com senha temporária' },
