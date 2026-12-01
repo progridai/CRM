@@ -1,5 +1,85 @@
-import { History } from 'lucide-react';
-import { formatarDataVersao, historicoVersoes, rotulosCategorias, type Versao } from '../data/historicoVersoes';
+import { useEffect, useRef, useState } from 'react';
+import { History, X } from 'lucide-react';
+import { formatarDataVersao, historicoVersoes, rotulosCategorias, type ImagemVersao, type ItemVersao, type Versao } from '../data/historicoVersoes';
+
+function PrintAmpliado({ imagem, alt, fechar }: { imagem: ImagemVersao; alt: string; fechar: () => void }) {
+  const dialogoRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialogo = dialogoRef.current;
+    dialogo?.showModal();
+    return () => dialogo?.close();
+  }, []);
+
+  const fecharDialogo = () => {
+    dialogoRef.current?.close();
+    fechar();
+  };
+
+  return (
+    <dialog
+      ref={dialogoRef}
+      aria-label="Print ampliado"
+      onCancel={(evento) => {
+        evento.preventDefault();
+        fecharDialogo();
+      }}
+      onClick={(evento) => {
+        if (evento.target === evento.currentTarget) fecharDialogo();
+      }}
+      className="m-auto max-h-[90dvh] w-max max-w-[calc(100%-2rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-slate-700 shadow-xl backdrop:bg-slate-950/75 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+    >
+      <div className="mb-2 flex justify-end">
+        <button
+          type="button"
+          aria-label="Fechar print ampliado"
+          onClick={fecharDialogo}
+          className="cursor-pointer rounded-lg p-2 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-slate-800"
+        >
+          <X aria-hidden="true" className="size-4" />
+        </button>
+      </div>
+      <figure>
+        <img src={imagem.src} alt={alt} className="mx-auto max-h-[75dvh] max-w-full rounded-lg object-contain" />
+        {imagem.legenda && <figcaption className="mt-2 wrap-break-word text-sm">{imagem.legenda}</figcaption>}
+      </figure>
+    </dialog>
+  );
+}
+
+function NotaVersao({ texto, imagens }: ItemVersao) {
+  const [imagemAberta, setImagemAberta] = useState<ImagemVersao | null>(null);
+  const descricao = texto.length > 72 ? `${texto.slice(0, 69).trimEnd()}…` : texto;
+
+  return (
+    <li>
+      {texto}
+      {imagens && imagens.length > 0 && (
+        <div className="mt-2 mb-3 flex flex-wrap gap-2">
+          {imagens.map((imagem, indice) => {
+            const alt = imagem.legenda || descricao;
+            const numero = imagens.length > 1 ? ` ${indice + 1} de ${imagens.length}` : '';
+
+            return (
+              <button
+                key={`${imagem.src}-${indice}`}
+                type="button"
+                aria-label={`Ampliar print${numero}: ${alt}`}
+                onClick={() => setImagemAberta(imagem)}
+                className="flex h-24 w-40 max-w-full cursor-zoom-in items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-1 hover:border-indigo-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:hover:border-indigo-500"
+              >
+                <img src={imagem.src} alt={alt} loading="lazy" decoding="async" className="size-full object-contain" />
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {imagemAberta && (
+        <PrintAmpliado imagem={imagemAberta} alt={imagemAberta.legenda || descricao} fechar={() => setImagemAberta(null)} />
+      )}
+    </li>
+  );
+}
 
 function VersaoCard({ versao, data, titulo, itens }: Versao) {
   const dataFormatada = formatarDataVersao(data);
@@ -32,7 +112,7 @@ function VersaoCard({ versao, data, titulo, itens }: Versao) {
               {rotulo}
             </h3>
             <ul className="list-disc space-y-1 pl-5 text-sm wrap-break-word text-slate-700 dark:text-slate-300">
-              {itensDaCategoria.map(({ texto }, indice) => <li key={indice}>{texto}</li>)}
+              {itensDaCategoria.map((item, indice) => <NotaVersao key={indice} {...item} />)}
             </ul>
           </div>
         );

@@ -7,9 +7,15 @@ export const rotulosCategorias = {
 
 export type CategoriaVersao = keyof typeof rotulosCategorias;
 
+export interface ImagemVersao {
+  src: string;
+  legenda?: string;
+}
+
 export interface ItemVersao {
   categoria: CategoriaVersao;
   texto: string;
+  imagens?: ImagemVersao[];
 }
 
 export interface Versao {
@@ -23,6 +29,7 @@ export interface Versao {
 // Insira cada nova entrada no topo. A tela segue a ordem do arquivo, da mais nova à mais antiga.
 // Use data ISO YYYY-MM-DD e informe versao apenas se houver um número oficial.
 // Categorias dos itens: novidade, melhoria, correcao e outros.
+// Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
     data: '2026-11-26',

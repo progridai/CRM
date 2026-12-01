@@ -2,7 +2,6 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { Users, Handshake, ShieldCheck, Briefcase, FileUp, MessageCircle, MessageSquare, PlugZap } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
-import { formatarDataVersao, obterVersaoAtual } from '../data/historicoVersoes';
 
 interface SidebarProps {
   negociosCount?: number;
@@ -12,11 +11,6 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({ negociosCount, contactsCount, usersCount }) => {
   const { user } = useAuth();
-  const versaoAtual = obterVersaoAtual();
-  let rotuloVersao = 'Versões';
-  if (versaoAtual) {
-    rotuloVersao = versaoAtual.versao ? `v${versaoAtual.versao}` : formatarDataVersao(versaoAtual.data, 'curto');
-  }
 
   return (
     <aside
@@ -237,23 +231,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ negociosCount, contactsCount, 
         )}
 
       </nav>
-
-      <footer className="shrink-0 border-t border-slate-100 px-3 py-1.5 dark:border-slate-800/80">
-        <NavLink
-          to="/versoes"
-          title="Histórico de versões"
-          aria-label={`${rotuloVersao} — Histórico de versões`}
-          className={({ isActive }) =>
-            `inline-block max-w-full truncate rounded-lg px-3 py-1.5 align-middle text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-indigo-500 ${
-              isActive
-                ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
-                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900/60 dark:hover:text-slate-100'
-            }`
-          }
-        >
-          {rotuloVersao}
-        </NavLink>
-      </footer>
     </aside>
   );
 };
