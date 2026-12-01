@@ -29,6 +29,9 @@ export const historicoVersoes: Versao[] = [
     itens: [
       { categoria: 'novidade', texto: 'Listagem de negócios do cliente com totalizador' },
       { categoria: 'novidade', texto: 'Atalho para ver o cadastro do cliente' },
+      { categoria: 'novidade', texto: 'Ordenação por prioridade na lista de negócios' },
+      { categoria: 'melhoria', texto: 'Melhorias na ordenação dos negócios agrupados' },
+      { categoria: 'novidade', texto: 'Filtro de origem permite selecionar mais de uma origem' },
       { categoria: 'melhoria', texto: 'Rolagem com a roda do mouse no Kanban: ao rolar para baixo é possível ver todas as filas' },
       { categoria: 'outros', texto: 'Ajuste no cadastro da Helena' },
       { categoria: 'outros', texto: 'Cadastro da usuária Ymalaia com senha temporária' },
