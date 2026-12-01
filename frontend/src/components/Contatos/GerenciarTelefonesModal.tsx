@@ -27,6 +27,8 @@ interface TelefoneDraft extends TelefoneInput {
   key: string;
 }
 
+const LIMITE_OBSERVACAO = 500;
+
 function formatarEntrada(valor: string): string {
   const digitos = valor.replace(/\D/g, '').slice(0, 13);
   if (digitos.length <= 8) {
@@ -308,12 +310,17 @@ export const GerenciarTelefonesModal: React.FC<GerenciarTelefonesModalProps> = (
                   </div>
 
                   <label className="mt-3 block">
-                    <span className="mb-1.5 block text-[11px] font-semibold text-slate-500">Observação</span>
+                    <span className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-semibold">Observação</span>
+                      <span aria-hidden="true" className="tabular-nums">
+                        {(telefone.observacao?.length ?? 0)}/{LIMITE_OBSERVACAO}
+                      </span>
+                    </span>
                     <textarea
                       value={telefone.observacao ?? ''}
                       onChange={(event) => alterar(telefone.key, { observacao: event.target.value })}
                       disabled={salvando}
-                      maxLength={500}
+                      maxLength={LIMITE_OBSERVACAO}
                       rows={2}
                       placeholder="Observação (opcional)"
                       className="block w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none placeholder:font-normal placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
