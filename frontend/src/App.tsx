@@ -10,6 +10,7 @@ import { ImportarDadosPage } from './pages/ImportarDados';
 import { WhatsAppPage } from './pages/WhatsApp';
 import { SmsRoute } from './pages/Sms';
 import { IntegracoesPage } from './pages/Integracoes';
+import { HistoricoVersoesPage } from './pages/HistoricoVersoes';
 import { AdminRoute } from './auth/AdminRoute';
 
 function App() {
@@ -30,6 +31,7 @@ function App() {
               <Route path="/importacoes" element={<ImportarDadosPage />} />
               <Route path="/whatsapp" element={<WhatsAppPage />} />
               <Route path="/sms" element={<SmsRoute />} />
+              <Route path="/versoes" element={<HistoricoVersoesPage />} />
               <Route element={<AdminRoute />}>
                 <Route path="/integracoes" element={<IntegracoesPage />} />
               </Route>
