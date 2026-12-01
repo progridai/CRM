@@ -2,7 +2,7 @@ import React from 'react';
 import { NavLink } from 'react-router-dom';
 import { Users, Handshake, ShieldCheck, Briefcase, FileUp, MessageCircle, MessageSquare, PlugZap } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
-import { obterVersaoAtual } from '../data/historicoVersoes';
+import { formatarDataVersao, obterVersaoAtual } from '../data/historicoVersoes';
 
 interface SidebarProps {
   negociosCount?: number;
@@ -13,7 +13,10 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ negociosCount, contactsCount, usersCount }) => {
   const { user } = useAuth();
   const versaoAtual = obterVersaoAtual();
-  const rotuloVersao = versaoAtual ? `v${versaoAtual}` : 'Versões';
+  let rotuloVersao = 'Versões';
+  if (versaoAtual) {
+    rotuloVersao = versaoAtual.versao ? `v${versaoAtual.versao}` : formatarDataVersao(versaoAtual.data, 'curto');
+  }
 
   return (
     <aside
