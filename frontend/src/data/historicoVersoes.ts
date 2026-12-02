@@ -38,6 +38,11 @@ export const historicoVersoes: Versao[] = [
     itens: [
       {
         categoria: 'novidade',
+        titulo: 'Chat de suporte',
+        texto: 'No alto da tela, ao lado do ícone de histórico, tem o botão Suporte. Ele abre uma janelinha no canto da tela, que fica aberta enquanto você usa o CRM. Escolha Tirar uma dúvida ou Relatar um problema ou sugerir melhoria. Você pode anexar imagens e PDF, colar um print com Ctrl+V ou usar o botão Capturar tela para mandar uma foto da tela do CRM.',
+      },
+      {
+        categoria: 'novidade',
         titulo: 'Histórico de versões',
         texto: 'No alto da tela, ao lado do botão Escuro, tem um ícone de histórico. Clique nele para ver o que mudou em cada versão.',
         imagens: [{

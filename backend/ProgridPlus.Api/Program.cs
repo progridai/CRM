@@ -10,6 +10,7 @@ using ProgridPlus.Api.Contatos;
 using ProgridPlus.Api.Data;
 using ProgridPlus.Api.Importacoes;
 using ProgridPlus.Api.Seguranca;
+using ProgridPlus.Api.Suporte;
 using ProgridPlus.Api.Voip;
 using ProgridPlus.Api.WhatsApp;
 
@@ -94,6 +95,12 @@ builder.Services.AddHttpClient(AssertivaClient.NomeHttpClient, client =>
     })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
+builder.Services.Configure<SuporteOpcoes>(builder.Configuration.GetSection("Suporte"));
+builder.Services.AddHttpClient(SuporteWebhookServico.NomeHttpClient, client => client.Timeout = TimeSpan.FromSeconds(30))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
+builder.Services.AddHostedService<SuporteWebhookServico>();
+
 // Authentication via Keycloak JWT Bearer
 var authority = builder.Configuration.GetValue<string>("Authentication:Authority")
     ?? throw new InvalidOperationException("Missing Authentication:Authority");
@@ -117,6 +124,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = ctx =>
+            {
+                if (ctx.HttpContext.GetEndpoint()?.Metadata.GetMetadata<SuporteAnonimoAttribute>() is not null)
+                    ctx.NoResult();
+                return Task.CompletedTask;
+            },
             OnAuthenticationFailed = ctx =>
             {
                 var logger = ctx.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();

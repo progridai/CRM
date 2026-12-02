@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
 import { Header } from '../components/Header';
+import { useAuth } from '../auth/AuthProvider';
+import { SuporteChat } from '../components/Suporte/SuporteChat';
+import type { ExibicaoSuporte } from '../components/Suporte/SuporteChat';
 import { WhatsAppLinkProvider } from '../providers/WhatsAppLinkProvider';
 
 /**
@@ -9,6 +12,9 @@ import { WhatsAppLinkProvider } from '../providers/WhatsAppLinkProvider';
  * Todas as rotas protegidas são renderizadas dentro do <Outlet />.
  */
 export const AppLayout: React.FC = () => {
+  const { user } = useAuth();
+  const [exibicaoSuporte, setExibicaoSuporte] = useState<ExibicaoSuporte>('fechado');
+
   // Dark mode — persiste no localStorage
   const [isDarkMode, setIsDarkMode] = useState(() => {
     return localStorage.getItem('crm_dark_mode') === 'true';
@@ -35,6 +41,8 @@ export const AppLayout: React.FC = () => {
           {/* Header fixo no topo */}
           <Header
             isDarkMode={isDarkMode}
+            suporteAberto={exibicaoSuporte === 'aberto'}
+            onAbrirSuporte={() => setExibicaoSuporte('aberto')}
             onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
           />
 
@@ -45,6 +53,9 @@ export const AppLayout: React.FC = () => {
             </div>
           </main>
         </div>
+        {user?.id && (
+          <SuporteChat key={user.id} usuarioId={user.id} exibicao={exibicaoSuporte} exibir={setExibicaoSuporte} />
+        )}
       </div>
     </WhatsAppLinkProvider>
   );

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Search, LogOut, Moon, Sun, ChevronDown, History } from 'lucide-react';
+import { Search, LogOut, Moon, Sun, ChevronDown, History, Headset } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { CommandPalette } from './CommandPalette';
@@ -7,9 +7,11 @@ import { CommandPalette } from './CommandPalette';
 interface HeaderProps {
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
+  suporteAberto: boolean;
+  onAbrirSuporte: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode }) => {
+export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode, suporteAberto, onAbrirSuporte }) => {
   const { user, logout } = useAuth();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
@@ -78,6 +80,17 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode }) 
         >
           <History aria-hidden="true" className="size-3.5" />
         </NavLink>
+
+        <button
+          type="button"
+          title="Suporte"
+          aria-label="Suporte"
+          aria-expanded={suporteAberto}
+          onClick={onAbrirSuporte}
+          className="flex size-7 items-center justify-center rounded-full border border-slate-200/90 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+        >
+          <Headset aria-hidden="true" className="size-3.5" />
+        </button>
 
         {/* Toggle Dark / Light */}
         <button
