@@ -65,7 +65,16 @@ export interface ImportacaoPlanilhaAnaliseDto {
   vinculosEncerrados: number;
   logs: ImportacaoNegociosLogDto[];
   cobradoras: { id: number; nome: string }[];
-  distribuicao: { cobradoraId: number | null; nome: string; clientes: number; negocios: number; valorTotal: number }[];
+  distribuicao: {
+    cobradoraId: number | null;
+    nome: string;
+    clientes: number;
+    negocios: number;
+    valorTotal: number;
+    existentes: number;
+    planilha: number;
+    distribuidos: number;
+  }[];
   apolices: ImportacaoApoliceDto[];
   revisao: string;
 }

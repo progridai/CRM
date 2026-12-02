@@ -43,12 +43,26 @@ const formatarDataHora = (data: string) => new Date(data).toLocaleString('pt-BR'
 });
 
 function ResumoDistribuicao({ distribuicao }: { distribuicao: ImportacaoPlanilhaAnaliseDto['distribuicao'] }) {
-  return <div className="overflow-x-auto"><table className="w-full text-left text-sm">
-    <thead><tr>{['Cobradora', 'Clientes', 'Negócios', 'Valor'].map(coluna => <th key={coluna} className="p-2">{coluna}</th>)}</tr></thead>
-    <tbody>{distribuicao.map(d => <tr key={d.cobradoraId ?? 'sem'} className="border-t border-slate-100 dark:border-slate-800">
-      <td className="p-2">{d.nome}</td><td className="p-2">{d.clientes}</td><td className="p-2">{d.negocios}</td><td className="p-2">{formatCurrency(d.valorTotal)}</td>
-    </tr>)}</tbody>
-  </table></div>;
+  const comResponsavel = distribuicao.reduce((total, d) => total + d.existentes + d.planilha, 0);
+  const distribuidos = distribuicao.reduce((total, d) => total + d.distribuidos, 0);
+
+  return <div className="space-y-2">
+    <p className="text-sm text-slate-600 dark:text-slate-300">
+      {comResponsavel === 1 ? '1 registro já tinha' : `${comResponsavel} registros já tinham`} responsável (existente ou da planilha).{' '}
+      {distribuidos === 0 ? 'Nenhum foi distribuído' : distribuidos === 1 ? '1 foi distribuído' : `${distribuidos} foram distribuídos`} entre as cobradoras marcadas.
+    </p>
+    <div className="overflow-x-auto"><table className="w-full text-left text-sm">
+      <thead><tr>{['Cobradora', 'Clientes', 'Negócios', 'Valor', 'Origem'].map(coluna => <th key={coluna} className="p-2">{coluna}</th>)}</tr></thead>
+      <tbody>{distribuicao.map(d => <tr key={d.cobradoraId ?? 'sem'} className="border-t border-slate-100 dark:border-slate-800">
+        <td className="p-2">{d.nome}</td><td className="p-2">{d.clientes}</td><td className="p-2">{d.negocios}</td><td className="p-2">{formatCurrency(d.valorTotal)}</td>
+        <td className="p-2">{[
+          d.existentes > 0 ? `Existente (${d.existentes})` : '',
+          d.planilha > 0 ? `Planilha (${d.planilha})` : '',
+          d.distribuidos > 0 ? `Distribuição (${d.distribuidos})` : '',
+        ].filter(Boolean).join(' · ') || '—'}</td>
+      </tr>)}</tbody>
+    </table></div>
+  </div>;
 }
 
 export function ImportarDadosPage() {
@@ -71,7 +85,7 @@ export function ImportarDadosPage() {
   const [clientesSelecionados, setClientesSelecionados] = useState<Set<string>>(new Set());
   const [datasFimCobranca, setDatasFimCobranca] = useState<Record<string, string>>({});
   const [participantes, setParticipantes] = useState<number[]>([]);
-  const [participantesAnalisados, setParticipantesAnalisados] = useState<number[]>([]);
+  const [distribuicaoAtual, setDistribuicaoAtual] = useState(false);
   const [resultado, setResultado] = useState<ImportacaoNegociosResultadoDto | null>(null);
   const [processando, setProcessando] = useState(false);
   const [progresso, setProgresso] = useState(0);
@@ -104,8 +118,6 @@ export function ImportarDadosPage() {
   const bloqueiaRejeitados = modo === 'substituir' && Boolean(analiseCompleta?.rejeitados);
   const selecaoPodeAvancar = clientesSelecionados.size > 0 && !bloqueiaSelecaoParcial && !bloqueiaRejeitados;
   const periodoExibido = periodo.split('-').reverse().join('/');
-  const distribuicaoAtual = participantes.length === participantesAnalisados.length &&
-    participantes.every(id => participantesAnalisados.includes(id));
   const datasPreenchidas = Boolean(analise?.apolices.length &&
     analise.apolices.every(({ chave }) => dataFimValida(datasFimCobranca[chave])));
   const etapaAnterior = etapas[etapas.findIndex(item => item.id === etapa) - 1]?.id;
@@ -146,6 +158,7 @@ export function ImportarDadosPage() {
     setArquivo(null);
     setAnaliseCompleta(null);
     setAnalise(null);
+    setDistribuicaoAtual(false);
     setClientesSelecionados(new Set());
     setDatasFimCobranca({});
     setErro('');
@@ -162,6 +175,7 @@ export function ImportarDadosPage() {
 
   function alterarCobradora(id: number) {
     setParticipantes(atuais => atuais.includes(id) ? atuais.filter(item => item !== id) : [...atuais, id]);
+    setDistribuicaoAtual(false);
   }
 
   function alternarCliente(chave: string) {
@@ -195,6 +209,7 @@ export function ImportarDadosPage() {
           setClientesSelecionados(new Set(nova.logs.flatMap(log =>
             log.status !== 'nao_importado' && log.clienteChave ? [log.clienteChave] : [])));
           setAnalise(null);
+          setDistribuicaoAtual(false);
           setEtapa(destino);
           return;
         }
@@ -202,7 +217,7 @@ export function ImportarDadosPage() {
         setDatasFimCobranca(atuais => Object.fromEntries(
           nova.apolices.map(({ chave }) => [chave, atuais[chave] ?? '']),
         ));
-        setParticipantesAnalisados(participantes);
+        setDistribuicaoAtual(true);
         if (destino === 'fimCobranca' && (nova.semDistribuicao || nova.novos + nova.existentes === 0 ||
             (modo === 'substituir' && nova.rejeitados))) {
           setErro('Revise os registros rejeitados e selecione cobradoras para os negócios sem responsável.');
@@ -236,7 +251,7 @@ export function ImportarDadosPage() {
     setClientesSelecionados(new Set());
     setDatasFimCobranca({});
     setParticipantes([]);
-    setParticipantesAnalisados([]);
+    setDistribuicaoAtual(false);
     setResultado(null);
     setErro('');
   }
@@ -379,7 +394,7 @@ export function ImportarDadosPage() {
           {distribuicaoAtual ? <>
             <ResumoDistribuicao distribuicao={analise.distribuicao} />
             {analise.semDistribuicao > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">{analise.semDistribuicao} negócio(s) novo(s) aguardando distribuição.</p>}
-          </> : <p className="text-sm text-slate-500">Calcule a prévia com a seleção atual ou continue para conferir a distribuição no resumo.</p>}
+          </> : <p role="status" className="text-sm text-slate-500">A seleção de cobradoras mudou. Calcule a prévia novamente.</p>}
         </div>}
 
         {etapa === 'fimCobranca' && analise && <div className="space-y-3">

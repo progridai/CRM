@@ -40,7 +40,9 @@ public sealed record ImportacaoApoliceDto(
 
 public sealed record ImportacaoCobradoraDto(long Id, string Nome);
 
-public sealed record ImportacaoDistribuicaoDto(long? CobradoraId, string Nome, int Clientes, int Negocios, decimal ValorTotal);
+public sealed record ImportacaoDistribuicaoDto(
+    long? CobradoraId, string Nome, int Clientes, int Negocios, decimal ValorTotal,
+    int Existentes, int Planilha, int Distribuidos);
 
 public sealed record PeriodoCompetenciaDto(int Mes, int Ano);
 

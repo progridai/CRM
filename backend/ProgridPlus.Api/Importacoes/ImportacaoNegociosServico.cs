@@ -278,7 +278,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             if (erro is not null)
                 logs.Add(Log(linha, "nao_importado", erro, valor, localizados.Length == 1 ? localizados[0].Id : null));
             else
-                candidatos.Add(new Registro(linha, localizados[0], valor!.Value, existente, indicado, existente?.OperadorId));
+                candidatos.Add(new Registro(linha, localizados[0], valor!.Value, existente, indicado, existente?.OperadorId,
+                    existente?.OperadorId is not null ? OrigemAtribuicao.Existente : null));
         }
 
         var registros = new List<Registro>();
@@ -308,10 +309,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         var encerrar = anteriores.Where(v => modo == "limpar" || !idsMantidos.Contains(v.NegocioId)).ToArray();
         var operadores = ativos.Select(u => new ImportacaoCobradoraDto(u.Id, u.Nome))
             .OrderBy(u => u.Nome).ThenBy(u => u.Id).ToArray();
-        var totais = aptos.GroupBy(r => r.OperadorId).Select(grupo =>
-            new ImportacaoDistribuicaoDto(grupo.Key, grupo.Key is long id && usuarios.TryGetValue(id, out var u)
-                ? u.Nome : "Sem responsável", grupo.Select(r => r.Cliente.Id).Distinct().Count(),
-                grupo.Count(), grupo.Sum(r => r.Valor))).OrderBy(g => g.Nome).ThenBy(g => g.CobradoraId).ToArray();
+        var totais = ResumirDistribuicao(aptos, participantes, usuarios);
         var competencias = planilha.Linhas.Where(l => l.CompetenciaMes != 0)
             .Select(l => new PeriodoCompetenciaDto(l.CompetenciaMes, l.CompetenciaAno))
             .Distinct().OrderBy(p => p.Ano).ThenBy(p => p.Mes).ToArray();
@@ -354,7 +352,10 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             }
 
             if (preferidos is [var id])
-                aptos.AddRange(grupo.Select(r => r with { OperadorId = id }));
+            {
+                var origem = fixos.Length > 0 ? OrigemAtribuicao.Existente : OrigemAtribuicao.Planilha;
+                aptos.AddRange(grupo.Select(r => r with { OperadorId = id, Origem = origem }));
+            }
             else
                 aptos.AddRange(grupo);
         }
@@ -372,9 +373,25 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         {
             var id = cargas.MinBy(item => (item.Value, item.Key)).Key;
             cargas[id] += grupo.Sum(r => r.Valor);
-            atribuidos.AddRange(grupo.Select(r => r with { OperadorId = id }));
+            atribuidos.AddRange(grupo.Select(r => r with { OperadorId = id, Origem = OrigemAtribuicao.Distribuicao }));
         }
         return atribuidos;
+    }
+
+    private static ImportacaoDistribuicaoDto[] ResumirDistribuicao(
+        Registro[] registros, long[] participantes, Dictionary<long, Cobradora> usuarios)
+    {
+        var porOperador = registros.ToLookup(r => r.OperadorId);
+        return porOperador.Select(grupo => grupo.Key).Union(participantes.Select(id => (long?)id)).Select(id =>
+        {
+            var grupo = porOperador[id];
+            var nome = id is long operadorId
+                ? usuarios.GetValueOrDefault(operadorId)?.Nome ?? operadorId.ToString(CultureInfo.InvariantCulture)
+                : "Sem responsável";
+            return new ImportacaoDistribuicaoDto(id, nome, grupo.Select(r => r.Cliente.Id).Distinct().Count(),
+                grupo.Count(), grupo.Sum(r => r.Valor), grupo.Count(r => r.Origem == OrigemAtribuicao.Existente),
+                grupo.Count(r => r.Origem == OrigemAtribuicao.Planilha), grupo.Count(r => r.Origem == OrigemAtribuicao.Distribuicao));
+        }).OrderBy(g => g.Nome).ThenBy(g => g.CobradoraId).ToArray();
     }
 
     private static HashSet<long> LerSelecao(string? json, int totalLinhas)
@@ -529,7 +546,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
     private sealed record PlanoImportacao(ImportacaoPlanilhaAnaliseDto Analise, Registro[] Registros, Vinculo[] Encerrar,
         int TotalClientesAptos, int TotalRegistrosAptos, ImportacaoPendenciaLinha[] Pendencias);
     private sealed record Registro(ImportacaoPlanilhaLinha Linha, Cliente Cliente, decimal Valor, Negocio? Existente,
-        long? Indicado, long? OperadorId);
+        long? Indicado, long? OperadorId, OrigemAtribuicao? Origem);
+    private enum OrigemAtribuicao { Existente, Planilha, Distribuicao }
     private sealed record Cliente(long Id, string Nome, string Documento);
     private sealed record Cobradora(long Id, string Nome, string? Username, bool Ativo);
     private sealed record Negocio(long Id, Guid PublicId, long ClienteId, long? OperadorId, int Mes, int Ano,
