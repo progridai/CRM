@@ -29,6 +29,7 @@ public sealed record ImportacaoPlanilhaAnaliseDto(
     IReadOnlyList<ImportacaoCobradoraDto> Cobradoras,
     IReadOnlyList<ImportacaoDistribuicaoDto> Distribuicao,
     IReadOnlyList<ImportacaoApoliceDto> Apolices,
+    ImportacaoRebalanceamentoDto? Rebalanceamento,
     string Revisao);
 
 public sealed record ImportacaoApoliceDto(
@@ -42,7 +43,13 @@ public sealed record ImportacaoCobradoraDto(long Id, string Nome);
 
 public sealed record ImportacaoDistribuicaoDto(
     long? CobradoraId, string Nome, int Clientes, int Negocios, decimal ValorTotal,
-    int Existentes, int Planilha, int Distribuidos);
+    int Existentes, int Planilha, int Distribuidos, int Rebalanceados);
+
+public sealed record ImportacaoRebalanceamentoDto(
+    bool HouveMovimentos, bool Insuficiente, IReadOnlyList<ImportacaoMovimentoDto> Movimentos);
+
+public sealed record ImportacaoMovimentoDto(
+    string De, string Para, int Clientes, int Negocios, decimal Valor, int OutrosNegociosAfetados);
 
 public sealed record PeriodoCompetenciaDto(int Mes, int Ano);
 

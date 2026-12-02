@@ -9,9 +9,10 @@ import { useAuth } from '../auth/AuthProvider';
 import {
   analisarPlanilhaNegocios, importarNegocios, type ImportacaoNegociosResultadoDto,
   descartarPendenciaImportacao, listarPendenciasImportacao,
-  type ImportacaoPlanilhaAnaliseDto, type ImportacaoPendenciaLoteDto, type ModoImportacao,
+  type ImportacaoPlanilhaAnaliseDto, type ImportacaoPendenciaLoteDto, type ModoImportacao, type ParametrosRebalanceamento,
 } from '../services/importacoesService';
 import { formatCurrency, formatarData } from '../utils';
+import { PainelRebalanceamento, ResumoRebalanceamento } from '../components/Importacoes/Rebalanceamento';
 
 const etapas = [
   { id: 'configuracao', nome: 'Configuração' },
@@ -24,10 +25,14 @@ const etapas = [
 type Etapa = (typeof etapas)[number]['id'];
 
 const dataFimValida = (data?: string) => Boolean(data && /^(20\d{2}|2100)-\d{2}-\d{2}$/.test(data));
+const parametrosRebalanceamentoValidos = (parametros: ParametrosRebalanceamento) =>
+  parametros.modo === 'equilibrar' || ('quantidadeClientes' in parametros
+    ? Number.isInteger(parametros.quantidadeClientes) && parametros.quantidadeClientes >= 1 && parametros.quantidadeClientes <= 2_147_483_647
+    : Number.isInteger(parametros.percentual) && parametros.percentual >= 1 && parametros.percentual <= 50);
 const modos = {
   adicionar: { nome: 'Adicionar', descricao: 'Acrescenta a carga aos negócios vinculados ao mês.' },
   substituir: { nome: 'Substituir', descricao: 'Atualiza a composição do mês e encerra os vínculos de parcelas ausentes no arquivo.' },
-  limpar: { nome: 'Limpar e importar novamente', descricao: 'Encerra os vínculos e cancela as pendências abertas do mês. Importa as linhas válidas e gera pendência para as rejeitadas.' },
+  limpar: { nome: 'Limpar e importar novamente', descricao: 'Encerra os vínculos e cancela as pendências abertas do mês. Redistribui os negócios elegíveis sem trabalho registrado e gera pendências para as rejeitadas.' },
   pendencias: { nome: 'Importação de pendências', descricao: 'Importa a planilha corrigida de um lote aberto, preservando os vínculos do mês.' },
 } satisfies Record<ModoImportacao, { nome: string; descricao: string }>;
 
@@ -45,11 +50,13 @@ const formatarDataHora = (data: string) => new Date(data).toLocaleString('pt-BR'
 function ResumoDistribuicao({ distribuicao }: { distribuicao: ImportacaoPlanilhaAnaliseDto['distribuicao'] }) {
   const comResponsavel = distribuicao.reduce((total, d) => total + d.existentes + d.planilha, 0);
   const distribuidos = distribuicao.reduce((total, d) => total + d.distribuidos, 0);
+  const rebalanceados = distribuicao.reduce((total, d) => total + d.rebalanceados, 0);
 
   return <div className="space-y-2">
     <p className="text-sm text-slate-600 dark:text-slate-300">
       {comResponsavel === 1 ? '1 registro já tinha' : `${comResponsavel} registros já tinham`} responsável (existente ou da planilha).{' '}
       {distribuidos === 0 ? 'Nenhum foi distribuído' : distribuidos === 1 ? '1 foi distribuído' : `${distribuidos} foram distribuídos`} entre as cobradoras marcadas.
+      {rebalanceados > 0 && ` Registros rebalanceados: ${rebalanceados}.`}
     </p>
     <div className="overflow-x-auto"><table className="w-full text-left text-sm">
       <thead><tr>{['Cobradora', 'Clientes', 'Negócios', 'Valor', 'Origem'].map(coluna => <th key={coluna} className="p-2">{coluna}</th>)}</tr></thead>
@@ -59,6 +66,7 @@ function ResumoDistribuicao({ distribuicao }: { distribuicao: ImportacaoPlanilha
           d.existentes > 0 ? `Existente (${d.existentes})` : '',
           d.planilha > 0 ? `Planilha (${d.planilha})` : '',
           d.distribuidos > 0 ? `Distribuição (${d.distribuidos})` : '',
+          d.rebalanceados > 0 ? `Rebalanceamento (${d.rebalanceados})` : '',
         ].filter(Boolean).join(' · ') || '—'}</td>
       </tr>)}</tbody>
     </table></div>
@@ -86,6 +94,8 @@ export function ImportarDadosPage() {
   const [datasFimCobranca, setDatasFimCobranca] = useState<Record<string, string>>({});
   const [participantes, setParticipantes] = useState<number[]>([]);
   const [distribuicaoAtual, setDistribuicaoAtual] = useState(false);
+  const [rebalanceamento, setRebalanceamento] = useState<ParametrosRebalanceamento | null>(null);
+  const [avisoPrevia, setAvisoPrevia] = useState('A seleção de cobradoras mudou. Calcule a prévia novamente.');
   const [resultado, setResultado] = useState<ImportacaoNegociosResultadoDto | null>(null);
   const [processando, setProcessando] = useState(false);
   const [progresso, setProgresso] = useState(0);
@@ -121,6 +131,8 @@ export function ImportarDadosPage() {
   const datasPreenchidas = Boolean(analise?.apolices.length &&
     analise.apolices.every(({ chave }) => dataFimValida(datasFimCobranca[chave])));
   const etapaAnterior = etapas[etapas.findIndex(item => item.id === etapa) - 1]?.id;
+  const marcadasSemCarga = analise?.distribuicao.filter(d => d.cobradoraId != null && participantes.includes(d.cobradoraId) && d.negocios === 0) ?? [];
+  const rebalanceamentoValido = !rebalanceamento || (user?.isAdmin && parametrosRebalanceamentoValidos(rebalanceamento));
 
   useEffect(() => {
     if (aba !== 'importar' || etapa !== 'configuracao' || !periodoValido) return;
@@ -159,6 +171,7 @@ export function ImportarDadosPage() {
     setAnaliseCompleta(null);
     setAnalise(null);
     setDistribuicaoAtual(false);
+    setRebalanceamento(null);
     setClientesSelecionados(new Set());
     setDatasFimCobranca({});
     setErro('');
@@ -176,6 +189,13 @@ export function ImportarDadosPage() {
   function alterarCobradora(id: number) {
     setParticipantes(atuais => atuais.includes(id) ? atuais.filter(item => item !== id) : [...atuais, id]);
     setDistribuicaoAtual(false);
+    setAvisoPrevia('A seleção de cobradoras mudou. Calcule a prévia novamente.');
+  }
+
+  function alterarRebalanceamento(parametros: ParametrosRebalanceamento | null) {
+    setRebalanceamento(parametros);
+    setDistribuicaoAtual(false);
+    setAvisoPrevia('A configuração do rebalanceamento mudou. Calcule a prévia novamente.');
   }
 
   function alternarCliente(chave: string) {
@@ -190,13 +210,15 @@ export function ImportarDadosPage() {
   async function executar(destino: 'analisar' | 'distribuicao' | 'fimCobranca' | 'importar') {
     if (!arquivo || !periodoValido || processando) return;
     if (destino !== 'analisar' && !selecaoPodeAvancar) return;
+    if ((etapa === 'distribuicao' || destino === 'importar') && !rebalanceamentoValido) return;
     if (destino === 'importar' && (!analise || !datasPreenchidas)) return;
     setProcessando(true);
     setProgresso(0);
     setErro('');
     const dados = { arquivo, mesCobranca, anoCobranca, modo, participantes, onProgress: setProgresso,
       clientesSelecionados: destino === 'analisar' ? undefined : [...clientesSelecionados],
-      codigoPendencia: modo === 'pendencias' ? codigoPendencia : undefined };
+      codigoPendencia: modo === 'pendencias' ? codigoPendencia : undefined,
+      rebalanceamento: destino !== 'analisar' && rebalanceamentoValido ? rebalanceamento ?? undefined : undefined };
     try {
       if (destino === 'importar') {
         setResultado(await importarNegocios({ ...dados, revisao: analise?.revisao, datasFimCobranca }));
@@ -217,7 +239,7 @@ export function ImportarDadosPage() {
         setDatasFimCobranca(atuais => Object.fromEntries(
           nova.apolices.map(({ chave }) => [chave, atuais[chave] ?? '']),
         ));
-        setDistribuicaoAtual(true);
+        setDistribuicaoAtual(Boolean(rebalanceamentoValido));
         if (destino === 'fimCobranca' && (nova.semDistribuicao || nova.novos + nova.existentes === 0 ||
             (modo === 'substituir' && nova.rejeitados))) {
           setErro('Revise os registros rejeitados e selecione cobradoras para os negócios sem responsável.');
@@ -251,6 +273,7 @@ export function ImportarDadosPage() {
     setClientesSelecionados(new Set());
     setDatasFimCobranca({});
     setParticipantes([]);
+    setRebalanceamento(null);
     setDistribuicaoAtual(false);
     setResultado(null);
     setErro('');
@@ -390,11 +413,20 @@ export function ImportarDadosPage() {
               </label>)}
             </div>
           </fieldset>
-          <button type="button" className={botao} disabled={processando} onClick={() => void executar('distribuicao')}>Calcular prévia</button>
+          {user?.isAdmin && rebalanceamento && <PainelRebalanceamento parametros={rebalanceamento}
+            processando={processando} onChange={alterarRebalanceamento} />}
+          <button type="button" className={botao} disabled={processando || !rebalanceamentoValido} onClick={() => void executar('distribuicao')}>Calcular prévia</button>
           {distribuicaoAtual ? <>
+            {marcadasSemCarga.length > 0 && <div className="space-y-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              <p>{marcadasSemCarga.map(d => d.nome).join(', ')} {marcadasSemCarga.length === 1 ? 'está marcada e não receberá nenhum cliente' : 'estão marcadas e não receberão nenhum cliente'} porque os registros já têm responsável.{' '}
+                {user?.isAdmin ? 'Use Rebalancear para transferir clientes.' : 'Um administrador pode rebalancear a carga.'}</p>
+              {user?.isAdmin && !rebalanceamento && <button type="button" className={botao} disabled={processando}
+                onClick={() => alterarRebalanceamento({ modo: 'equilibrar' })}>Rebalancear</button>}
+            </div>}
             <ResumoDistribuicao distribuicao={analise.distribuicao} />
-            {analise.semDistribuicao > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">{analise.semDistribuicao} negócio(s) novo(s) aguardando distribuição.</p>}
-          </> : <p role="status" className="text-sm text-slate-500">A seleção de cobradoras mudou. Calcule a prévia novamente.</p>}
+            {analise.rebalanceamento && <ResumoRebalanceamento resumo={analise.rebalanceamento} />}
+            {analise.semDistribuicao > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">{analise.semDistribuicao} negócio(s) aguardando distribuição.</p>}
+          </> : <p role="status" className="text-sm text-slate-500">{avisoPrevia}</p>}
         </div>}
 
         {etapa === 'fimCobranca' && analise && <div className="space-y-3">
@@ -438,6 +470,7 @@ export function ImportarDadosPage() {
         </dl>
           {modo === 'limpar' && <p className="text-sm text-amber-700 dark:text-amber-300">Os lotes de pendências abertos do mês serão cancelados.</p>}
           <ResumoDistribuicao distribuicao={analise.distribuicao} />
+          {analise.rebalanceamento && <ResumoRebalanceamento resumo={analise.rebalanceamento} />}
           <div className="rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
             <h2 className="mb-2 font-semibold">Fim da cobrança por apólice</h2>
             <dl className="max-h-56 space-y-1 overflow-auto">
@@ -452,6 +485,7 @@ export function ImportarDadosPage() {
           {etapaAnterior ? <button type="button" className={botao} disabled={processando} onClick={() => { setEtapa(etapaAnterior); setErro(''); }}><ArrowLeft className="size-4" />Voltar</button> : <span />}
           {processando && <span role="status" className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="size-4 animate-spin" />{progresso < 100 ? 'Enviando Excel…' : 'Processando…'}</span>}
           <button type="button" className={principal} disabled={processando || (etapa === 'configuracao' && !configuracaoPodeAvancar) ||
+            (etapa === 'distribuicao' && (!rebalanceamentoValido || !distribuicaoAtual)) ||
             (etapa === 'enviar' && !arquivo) || (etapa === 'analisar' && !selecaoPodeAvancar) ||
             ((etapa === 'fimCobranca' || etapa === 'confirmar') && (!datasPreenchidas || !selecaoPodeAvancar))}
             onClick={() => {

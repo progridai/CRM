@@ -74,9 +74,20 @@ export interface ImportacaoPlanilhaAnaliseDto {
     existentes: number;
     planilha: number;
     distribuidos: number;
+    rebalanceados: number;
   }[];
   apolices: ImportacaoApoliceDto[];
+  rebalanceamento: ImportacaoRebalanceamentoDto | null;
   revisao: string;
+}
+
+export type ParametrosRebalanceamento = { modo: 'equilibrar' } |
+  { modo: 'transferir'; quantidadeClientes: number } | { modo: 'transferir'; percentual: number };
+
+export interface ImportacaoRebalanceamentoDto {
+  houveMovimentos: boolean;
+  insuficiente: boolean;
+  movimentos: { de: string; para: string; clientes: number; negocios: number; valor: number; outrosNegociosAfetados: number }[];
 }
 
 export type ModoImportacao = 'adicionar' | 'substituir' | 'limpar' | 'pendencias';
@@ -89,6 +100,7 @@ export interface ImportarNegociosParametros {
   participantes: number[];
   clientesSelecionados?: string[];
   codigoPendencia?: string;
+  rebalanceamento?: ParametrosRebalanceamento;
   revisao?: string;
   datasFimCobranca?: Record<string, string>;
   onProgress?: (percentual: number) => void;
@@ -141,6 +153,7 @@ function criarFormulario(parametros: ImportarNegociosParametros) {
   }
   if (parametros.revisao) formData.append('revisao', parametros.revisao);
   if (parametros.codigoPendencia) formData.append('codigoPendencia', parametros.codigoPendencia);
+  if (parametros.rebalanceamento) formData.append('rebalanceamento', JSON.stringify(parametros.rebalanceamento));
   if (parametros.datasFimCobranca) formData.append('datasFimCobranca', JSON.stringify(parametros.datasFimCobranca));
   return formData;
 }

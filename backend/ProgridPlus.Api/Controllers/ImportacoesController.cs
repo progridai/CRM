@@ -32,7 +32,7 @@ public sealed class ImportacoesController(
             await using var stream = AbrirPlanilha(dados.Arquivo, dados.Modo);
             var analise = await servico.AnalisarAsync(stream, dados.Arquivo.FileName, dados.MesCobranca,
                 dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, dados.CodigoPendencia,
-                acesso?.AcessoTotal == true, ct);
+                dados.Rebalanceamento, acesso?.AcessoTotal == true, ct);
             logger.LogInformation(
                 "Análise de importação concluída. Referência {Referencia}, {Linhas} linhas, {Rejeitados} rejeitadas, {DuracaoMs} ms.",
                 referencia, analise.TotalLinhas, analise.Rejeitados, Stopwatch.GetElapsedTime(inicio).TotalMilliseconds);
@@ -70,7 +70,7 @@ public sealed class ImportacoesController(
             await using var stream = AbrirPlanilha(dados.Arquivo, dados.Modo);
             return Ok(await servico.ImportarAsync(stream, dados.Arquivo.FileName, dados.MesCobranca,
                 dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, dados.Revisao ?? string.Empty,
-                dados.DatasFimCobranca, dados.CodigoPendencia, acesso?.AcessoTotal == true, usuarioId,
+                dados.DatasFimCobranca, dados.CodigoPendencia, dados.Rebalanceamento, acesso?.AcessoTotal == true, usuarioId,
                 acesso is null ? null : string.IsNullOrWhiteSpace(acesso.Nome) ? acesso.Username : acesso.Nome, ct));
         }
         catch (UnauthorizedAccessException ex)
@@ -182,5 +182,6 @@ public sealed class ImportacoesController(
         public string? Revisao { get; set; }
         public string? DatasFimCobranca { get; set; }
         public string? CodigoPendencia { get; set; }
+        public string? Rebalanceamento { get; set; }
     }
 }

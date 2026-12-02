@@ -34,7 +34,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             referencia AS Referencia, origem AS Origem, valor AS Valor, data_fim_cobranca AS DataFimCobranca
         FROM crm.negocio
         WHERE ativo = true AND deleted_at IS NULL AND cliente_id = ANY(@Clientes)
-        ORDER BY id;
+        ORDER BY id
         """;
 
     private const string QueryVinculos = """
@@ -48,10 +48,11 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
     public async Task<ImportacaoPlanilhaAnaliseDto> AnalisarAsync(
         Stream arquivo, string nome, int mes, int ano, string modo, long[] participantes,
-        string? clientesSelecionadosJson, string? codigoPendencia, bool administrador, CancellationToken ct)
+        string? clientesSelecionadosJson, string? codigoPendencia, string? rebalanceamentoJson, bool administrador, CancellationToken ct)
     {
         ValidarMesCobranca(mes, ano);
         ValidarModo(modo, codigoPendencia, administrador);
+        var rebalanceamento = ImportacaoRebalanceamento.LerParametros(rebalanceamentoJson, administrador);
         nome = Path.GetFileName(nome);
         var planilha = modo == "pendencias" ? null : PlanilhaXlsxLeitor.Ler(arquivo);
         await using var conn = new NpgsqlConnection(_connectionString);
@@ -60,16 +61,19 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         await ImportacaoPendenciasStore.ValidarOperacaoAsync(conn, tx, modo, codigoPendencia, nome, mes, ano, bloquearLote: false, ct);
         planilha ??= PlanilhaXlsxLeitor.Ler(arquivo);
         var selecao = clientesSelecionadosJson is null ? null : LerSelecao(clientesSelecionadosJson, planilha.Linhas.Count);
-        var plano = await PrepararAsync(conn, tx, planilha, nome, mes, ano, modo, participantes, selecao, codigoPendencia, ct);
+        var plano = await PrepararAsync(conn, tx, planilha, nome, mes, ano, modo, participantes, selecao, codigoPendencia,
+            rebalanceamento, bloquearNegocios: false, ct);
         return plano.Analise;
     }
 
     public async Task<ImportacaoNegociosResultadoDto> ImportarAsync(
         Stream arquivo, string nome, int mes, int ano, string modo, long[] participantes, string? clientesSelecionadosJson, string revisao,
-        string? datasFimCobrancaJson, string? codigoPendencia, bool administrador, long usuarioId, string? usuarioNome, CancellationToken ct)
+        string? datasFimCobrancaJson, string? codigoPendencia, string? rebalanceamentoJson, bool administrador,
+        long usuarioId, string? usuarioNome, CancellationToken ct)
     {
         ValidarMesCobranca(mes, ano);
         ValidarModo(modo, codigoPendencia, administrador);
+        var rebalanceamento = ImportacaoRebalanceamento.LerParametros(rebalanceamentoJson, administrador);
         nome = Path.GetFileName(nome);
         var planilha = modo == "pendencias" ? null : PlanilhaXlsxLeitor.Ler(arquivo);
         await using var conn = new NpgsqlConnection(_connectionString);
@@ -80,7 +84,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         var loteAnterior = await ImportacaoPendenciasStore.ValidarOperacaoAsync(conn, tx, modo, codigoPendencia, nome, mes, ano, bloquearLote: true, ct);
         planilha ??= PlanilhaXlsxLeitor.Ler(arquivo);
         var selecao = LerSelecao(clientesSelecionadosJson, planilha.Linhas.Count);
-        var plano = await PrepararAsync(conn, tx, planilha, nome, mes, ano, modo, participantes, selecao, codigoPendencia, ct);
+        var plano = await PrepararAsync(conn, tx, planilha, nome, mes, ano, modo, participantes, selecao, codigoPendencia,
+            rebalanceamento, bloquearNegocios: modo == "limpar" || rebalanceamento is not null, ct);
         var analise = plano.Analise;
 
         if (!string.Equals(revisao, analise.Revisao, StringComparison.Ordinal))
@@ -107,6 +112,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 {
                     modo, analise.AbasLidas, analise.Rejeitados, analise.Distribuicao,
                     CodigoPendencia = codigoPendencia,
+                    Rebalanceamento = rebalanceamento is null ? null : new { Parametros = rebalanceamento, Resumo = analise.Rebalanceamento },
+                    NegociosReiniciados = plano.Registros.Count(r => r.Reiniciado),
                     ClientesSelecionados = selecao.Count,
                     RegistrosSelecionados = plano.Registros.Length,
                     plano.TotalClientesAptos,
@@ -132,6 +139,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                     Negocios = plano.Encerrar.Select(v => v.NegocioId).ToArray(),
                 }, tx, cancellationToken: ct));
         }
+
+        await GravarAlteracoesResponsaveisAsync(conn, tx, plano.Alteracoes, usuarioId, ct);
 
         var ids = new List<long>(plano.Registros.Length);
         foreach (var registro in plano.Registros)
@@ -208,7 +217,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
     private static async Task<PlanoImportacao> PrepararAsync(
         NpgsqlConnection conn, NpgsqlTransaction tx, ImportacaoPlanilhaResultado planilha, string nome,
-        int mes, int ano, string modo, long[] participantes, HashSet<long>? selecao, string? codigoPendencia, CancellationToken ct)
+        int mes, int ano, string modo, long[] participantes, HashSet<long>? selecao, string? codigoPendencia,
+        ImportacaoRebalanceamento.Parametros? rebalanceamento, bool bloquearNegocios, CancellationToken ct)
     {
         var documentos = planilha.Linhas.Select(linha => NormalizarCpf(linha.Cpf)).OfType<string>().Distinct().ToArray();
         var clientes = (await conn.QueryAsync<Cliente>(new CommandDefinition(QueryClientes,
@@ -220,9 +230,14 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         if (participantes.Any(id => !usuarios.TryGetValue(id, out var usuario) || !usuario.Ativo))
             throw new ArgumentException("Uma das cobradoras selecionadas está inativa ou indisponível.");
 
-        var existentePorCliente = (await conn.QueryAsync<Negocio>(new CommandDefinition(QueryNegocios,
+        var existentePorCliente = (await conn.QueryAsync<Negocio>(new CommandDefinition(
+            bloquearNegocios ? QueryNegocios + " FOR UPDATE" : QueryNegocios,
             new { Clientes = clientes.SelectMany(grupo => grupo).Select(c => c.Id).ToArray() },
             tx, cancellationToken: ct))).ToLookup(n => n.ClienteId);
+        var anteriores = modo is "substituir" or "limpar" ? (await conn.QueryAsync<Vinculo>(new CommandDefinition(
+            QueryVinculos, new { Mes = mes, Ano = ano }, tx, cancellationToken: ct))).ToArray() : [];
+        var resetaveis = modo == "limpar" ? await ConsultarResetaveisAsync(conn, tx, anteriores,
+            existentePorCliente.SelectMany(g => g).Select(n => n.Id).ToHashSet(), mes, ano, ct) : [];
         var candidatos = new List<Registro>();
         var logs = new List<ImportacaoNegociosLogDto>();
         var valorEncontrado = 0m;
@@ -235,6 +250,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             string? erro = null;
             Negocio? existente = null;
             long? indicado = null;
+            var reiniciado = false;
+            var indicacaoInvalida = false;
             if (cpf is null || localizados.Length != 1)
                 erro = "CPF inválido, não cadastrado ou associado a mais de um cliente no WebApólice.";
             else if (linha.Matricula.Length is 0 or > 50 || linha.Estipulante.Length is 0 or > 150)
@@ -266,20 +283,27 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
                 if (erro is null && existente is not null && existente.Valor != valor)
                     erro = "O prêmio diverge do valor cadastrado para a mesma parcela. Confira antes de importar.";
-                if (erro is null && existente is null && linha.Cobrador.Length > 0)
+                reiniciado = existente is not null && resetaveis.Contains(existente.Id);
+                if (erro is null && (existente is null || reiniciado) && linha.Cobrador.Length > 0)
                 {
                     var cobradoras = ativos.Where(u => NormalizarNome(u.Nome) == NormalizarNome(linha.Cobrador)
                         || NormalizarNome(u.Username) == NormalizarNome(linha.Cobrador)).ToArray();
                     if (cobradoras.Length == 1) indicado = cobradoras[0].Id;
-                    else if (!negocios.Any(n => n.OperadorId.HasValue))
-                        erro = "Cobradora informada não corresponde a um único usuário ativo.";
+                    else if (existente is null)
+                    {
+                        indicacaoInvalida = modo == "limpar";
+                        if (!indicacaoInvalida && !negocios.Any(n => n.OperadorId.HasValue))
+                            erro = "Cobradora informada não corresponde a um único usuário ativo.";
+                    }
                 }
             }
             if (erro is not null)
                 logs.Add(Log(linha, "nao_importado", erro, valor, localizados.Length == 1 ? localizados[0].Id : null));
             else
-                candidatos.Add(new Registro(linha, localizados[0], valor!.Value, existente, indicado, existente?.OperadorId,
-                    existente?.OperadorId is not null ? OrigemAtribuicao.Existente : null));
+                candidatos.Add(new Registro(linha, localizados[0], valor!.Value, existente, indicado,
+                    reiniciado ? null : existente?.OperadorId,
+                    !reiniciado && existente?.OperadorId is not null ? OrigemAtribuicao.Existente : null,
+                    reiniciado, indicacaoInvalida));
         }
 
         var registros = new List<Registro>();
@@ -299,13 +323,19 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             AplicarSelecao(registrosAptos, selecao, clientesAptos, modo);
 
         var aptos = Distribuir(registrosAptos, participantes).OrderBy(r => r.Linha.Ordem).ToArray();
+        var planoRebalanceamento = rebalanceamento is null ? null : await RebalancearAsync(conn, tx, rebalanceamento,
+            aptos, participantes, existentePorCliente, usuarios, ct);
+        var alteracoes = (planoRebalanceamento?.OutrosNegocios ?? []).Concat(aptos
+            .Where(r => r.Existente is not null && r.OperadorId is long && r.Existente.OperadorId != r.OperadorId)
+            .Select(r => new AlteracaoResponsavel(r.Existente!.Id, r.Existente.OperadorId, r.OperadorId!.Value,
+                r.Origem == OrigemAtribuicao.Rebalanceamento))).OrderBy(a => a.Id).ToArray();
         foreach (var r in aptos)
             logs.Add(Log(r.Linha, r.Existente is null ? "sucesso" : "vinculado",
-                r.Existente is not null ? "Negócio existente. Histórico, valor e responsável preservados."
+                r.Reiniciado || r.Origem == OrigemAtribuicao.Rebalanceamento
+                    ? r.OperadorId is null ? "Negócio aguardando distribuição." : "Responsável definido para esta carga."
+                : r.Existente is not null ? "Negócio existente. Histórico, valor e responsável preservados."
                     : r.OperadorId is null ? "Novo negócio. Aguardando distribuição." : "Novo negócio.", r.Valor, r.Cliente.Id));
         var idsMantidos = aptos.Where(r => r.Existente is not null).Select(r => r.Existente!.Id).ToHashSet();
-        var anteriores = modo is "substituir" or "limpar" ? (await conn.QueryAsync<Vinculo>(new CommandDefinition(
-            QueryVinculos, new { Mes = mes, Ano = ano }, tx, cancellationToken: ct))).ToArray() : [];
         var encerrar = anteriores.Where(v => modo == "limpar" || !idsMantidos.Contains(v.NegocioId)).ToArray();
         var operadores = ativos.Select(u => new ImportacaoCobradoraDto(u.Id, u.Nome))
             .OrderBy(u => u.Nome).ThenBy(u => u.Id).ToArray();
@@ -326,27 +356,34 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 grupo.Select(r => r.Existente?.DataFimCobranca).OfType<DateOnly>().Distinct().Order().ToArray()))
             .ToArray();
         var revisao = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new { nome, mes, ano, modo, codigoPendencia, participantes, aptos, encerrar, ordenados, totais, pendencias })));
+            new { nome, mes, ano, modo, codigoPendencia, participantes, aptos, encerrar, ordenados, totais, pendencias,
+                rebalanceamento, planoRebalanceamento, alteracoes })));
         return new PlanoImportacao(new ImportacaoPlanilhaAnaliseDto(nome, competencias, planilha.AbasLidas,
             planilha.Linhas.Count, valorEncontrado, aptos.Sum(r => r.Valor), aptos.Count(r => r.Existente is null),
             idsMantidos.Count, ordenados.Count(l => l.Status == "nao_importado"),
-            aptos.Count(r => r.Existente is null && r.OperadorId is null), encerrar.Length, ordenados,
-            operadores, totais, apolices, revisao), aptos, encerrar, clientesAptos.Count, totalRegistrosAptos, pendencias);
+            aptos.Count(r => r.Distribuivel && r.OperadorId is null), encerrar.Length, ordenados,
+            operadores, totais, apolices, planoRebalanceamento?.Resumo, revisao), aptos, encerrar, clientesAptos.Count,
+            totalRegistrosAptos, pendencias, alteracoes);
     }
 
     private static List<Registro> ResolverResponsaveis(List<Registro> registros, ILookup<long, Negocio> existentes,
         Dictionary<long, Cobradora> usuarios, List<ImportacaoNegociosLogDto> logs)
     {
-        var aptos = registros.Where(r => r.Existente is not null).ToList();
-        foreach (var grupo in registros.Where(r => r.Existente is null).GroupBy(r => r.Cliente.Id))
+        var reiniciados = registros.Where(r => r.Reiniciado).Select(r => r.Existente!.Id).ToHashSet();
+        var aptos = registros.Where(r => !r.Distribuivel).ToList();
+        foreach (var grupo in registros.Where(r => r.Distribuivel).GroupBy(r => r.Cliente.Id))
         {
-            var fixos = existentes[grupo.Key].Select(n => n.OperadorId).OfType<long>().Distinct().ToArray();
-            var indicados = grupo.Select(r => r.Indicado).OfType<long>().Distinct().ToArray();
+            var fixos = existentes[grupo.Key].Where(n => !reiniciados.Contains(n.Id))
+                .Select(n => n.OperadorId).OfType<long>().Distinct().ToArray();
+            var elegiveis = grupo.Where(r => !r.IndicacaoInvalida || fixos.Length > 0).ToArray();
+            foreach (var r in grupo.Where(r => r.IndicacaoInvalida && fixos.Length == 0))
+                logs.Add(Log(r.Linha, "nao_importado", "Cobradora informada não corresponde a um único usuário ativo.", r.Valor, r.Cliente.Id));
+            var indicados = elegiveis.Select(r => r.Indicado).OfType<long>().Distinct().ToArray();
             var preferidos = fixos.Length > 0 ? fixos : indicados;
             if (preferidos.Length > 1 || (preferidos is [var responsavel] &&
                 (!usuarios.TryGetValue(responsavel, out var u) || !u.Ativo)))
             {
-                logs.AddRange(grupo.Select(r => Log(r.Linha, "nao_importado",
+                logs.AddRange(elegiveis.Select(r => Log(r.Linha, "nao_importado",
                     "Segurado com responsáveis conflitantes ou responsável anterior inativo. Revise a atribuição.", r.Valor, r.Cliente.Id)));
                 continue;
             }
@@ -354,10 +391,10 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             if (preferidos is [var id])
             {
                 var origem = fixos.Length > 0 ? OrigemAtribuicao.Existente : OrigemAtribuicao.Planilha;
-                aptos.AddRange(grupo.Select(r => r with { OperadorId = id, Origem = origem }));
+                aptos.AddRange(elegiveis.Select(r => r with { OperadorId = id, Origem = origem }));
             }
             else
-                aptos.AddRange(grupo);
+                aptos.AddRange(elegiveis);
         }
         return aptos;
     }
@@ -366,8 +403,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
     {
         if (participantes.Length == 0) return registros;
 
-        var atribuidos = registros.Where(r => r.Existente is not null || r.OperadorId is not null).ToList();
-        var pendentes = registros.Where(r => r.Existente is null && r.OperadorId is null).GroupBy(r => r.Cliente.Id);
+        var atribuidos = registros.Where(r => !r.Distribuivel || r.OperadorId is not null).ToList();
+        var pendentes = registros.Where(r => r.Distribuivel && r.OperadorId is null).GroupBy(r => r.Cliente.Id);
         var cargas = participantes.ToDictionary(id => id, id => atribuidos.Where(r => r.OperadorId == id).Sum(r => r.Valor));
         foreach (var grupo in pendentes.OrderByDescending(g => g.Sum(r => r.Valor)).ThenBy(g => g.Key))
         {
@@ -390,7 +427,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 : "Sem responsável";
             return new ImportacaoDistribuicaoDto(id, nome, grupo.Select(r => r.Cliente.Id).Distinct().Count(),
                 grupo.Count(), grupo.Sum(r => r.Valor), grupo.Count(r => r.Origem == OrigemAtribuicao.Existente),
-                grupo.Count(r => r.Origem == OrigemAtribuicao.Planilha), grupo.Count(r => r.Origem == OrigemAtribuicao.Distribuicao));
+                grupo.Count(r => r.Origem == OrigemAtribuicao.Planilha), grupo.Count(r => r.Origem == OrigemAtribuicao.Distribuicao),
+                grupo.Count(r => r.Origem == OrigemAtribuicao.Rebalanceamento));
         }).OrderBy(g => g.Nome).ThenBy(g => g.CobradoraId).ToArray();
     }
 
@@ -544,10 +582,13 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         valor is null ? null : valor[..Math.Min(valor.Length, tamanho)];
 
     private sealed record PlanoImportacao(ImportacaoPlanilhaAnaliseDto Analise, Registro[] Registros, Vinculo[] Encerrar,
-        int TotalClientesAptos, int TotalRegistrosAptos, ImportacaoPendenciaLinha[] Pendencias);
+        int TotalClientesAptos, int TotalRegistrosAptos, ImportacaoPendenciaLinha[] Pendencias, AlteracaoResponsavel[] Alteracoes);
     private sealed record Registro(ImportacaoPlanilhaLinha Linha, Cliente Cliente, decimal Valor, Negocio? Existente,
-        long? Indicado, long? OperadorId, OrigemAtribuicao? Origem);
-    private enum OrigemAtribuicao { Existente, Planilha, Distribuicao }
+        long? Indicado, long? OperadorId, OrigemAtribuicao? Origem, bool Reiniciado, bool IndicacaoInvalida)
+    {
+        public bool Distribuivel => Existente is null || Reiniciado;
+    }
+    private enum OrigemAtribuicao { Existente, Planilha, Distribuicao, Rebalanceamento }
     private sealed record Cliente(long Id, string Nome, string Documento);
     private sealed record Cobradora(long Id, string Nome, string? Username, bool Ativo);
     private sealed record Negocio(long Id, Guid PublicId, long ClienteId, long? OperadorId, int Mes, int Ano,
