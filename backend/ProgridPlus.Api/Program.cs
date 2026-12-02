@@ -4,11 +4,13 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using ProgridPlus.Api.Assertiva;
+using ProgridPlus.Api.Comtele;
 using ProgridPlus.Api.Auth;
 using ProgridPlus.Api.Contatos;
 using ProgridPlus.Api.Data;
 using ProgridPlus.Api.Importacoes;
 using ProgridPlus.Api.Seguranca;
+using ProgridPlus.Api.Suporte;
 using ProgridPlus.Api.Voip;
 using ProgridPlus.Api.WhatsApp;
 
@@ -69,6 +71,12 @@ builder.Services.AddScoped<ImportacaoOperacoesServico>();
 // Integração WhatsApp/Sisnetsul. A chave é lida somente da configuração do processo.
 builder.Services.AddHttpClient<SisnetsulWhatsAppClient>();
 builder.Services.AddScoped<WhatsAppServico>();
+
+builder.Services.AddSingleton<ComteleSegredo>();
+builder.Services.AddScoped<ComteleServico>();
+builder.Services.AddHttpClient<ComteleClient>(client => client.Timeout = TimeSpan.FromSeconds(12))
+    .RedactLoggedHeaders(header => header.Equals("auth-key", StringComparison.OrdinalIgnoreCase))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<VoipSegredo>();
 builder.Services.AddSingleton<VoipClient>();
 builder.Services.AddScoped<VoipServico>();
@@ -87,6 +95,12 @@ builder.Services.AddHttpClient(AssertivaClient.NomeHttpClient, client =>
     })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
+builder.Services.Configure<SuporteOpcoes>(builder.Configuration.GetSection("Suporte"));
+builder.Services.AddHttpClient(SuporteWebhookServico.NomeHttpClient, client => client.Timeout = TimeSpan.FromSeconds(30))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
+builder.Services.AddHostedService<SuporteWebhookServico>();
+
 // Authentication via Keycloak JWT Bearer
 var authority = builder.Configuration.GetValue<string>("Authentication:Authority")
     ?? throw new InvalidOperationException("Missing Authentication:Authority");
@@ -110,6 +124,12 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
         options.Events = new JwtBearerEvents
         {
+            OnMessageReceived = ctx =>
+            {
+                if (ctx.HttpContext.GetEndpoint()?.Metadata.GetMetadata<SuporteAnonimoAttribute>() is not null)
+                    ctx.NoResult();
+                return Task.CompletedTask;
+            },
             OnAuthenticationFailed = ctx =>
             {
                 var logger = ctx.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
@@ -150,6 +170,10 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("DiscadorVoip", policy =>
         policy.RequireAuthenticatedUser()
               .AddRequirements(new CrmAcessoRequirement(exigirDiscadorVoip: true)));
+
+    options.AddPolicy("Comtele", policy =>
+        policy.RequireAuthenticatedUser()
+              .AddRequirements(new CrmAcessoRequirement(exigirComtele: true)));
 });
 
 var app = builder.Build();

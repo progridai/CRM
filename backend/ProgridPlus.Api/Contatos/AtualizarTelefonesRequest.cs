@@ -8,5 +8,6 @@ public sealed record TelefoneInput(
     long? Id,
     string Tipo,
     string Valor,
-    bool Principal
+    bool Principal,
+    string? Observacao = null
 );

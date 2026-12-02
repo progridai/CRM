@@ -12,6 +12,7 @@ export interface AuthUser {
   isAdmin: boolean;
   podeUsarAssertiva: boolean;
   podeUsarDiscadorVoip: boolean;
+  podeUsarComtele: boolean;
 }
 
 export interface AuthContextValue {
@@ -38,6 +39,7 @@ function extractUser(kc: ReturnType<typeof getKeycloakInstance>): AuthUser | nul
     isAdmin: false,
     podeUsarAssertiva: false,
     podeUsarDiscadorVoip: false,
+    podeUsarComtele: false,
   };
 }
 
@@ -79,6 +81,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 isAdmin: profile.acessoTotal === true,
                 podeUsarAssertiva: profile.podeUsarAssertiva === true,
                 podeUsarDiscadorVoip: profile.podeUsarDiscadorVoip === true,
+                podeUsarComtele: profile.podeUsarComtele === true,
               });
             }
           } catch (profileError) {
@@ -111,7 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (refreshed) {
           const refreshedUser = extractUser(kc);
           setUser((current) => refreshedUser
-            ? { ...refreshedUser, isAdmin: current?.isAdmin ?? false, podeUsarAssertiva: current?.podeUsarAssertiva ?? false, podeUsarDiscadorVoip: current?.podeUsarDiscadorVoip ?? false }
+            ? { ...refreshedUser, isAdmin: current?.isAdmin ?? false, podeUsarAssertiva: current?.podeUsarAssertiva ?? false, podeUsarDiscadorVoip: current?.podeUsarDiscadorVoip ?? false, podeUsarComtele: current?.podeUsarComtele ?? false }
             : null);
           setTokenProvider(async () => kc.token);
         }

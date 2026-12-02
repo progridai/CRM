@@ -22,6 +22,7 @@ export interface ContatoTelefoneDto {
   tipo: TipoTelefone;
   valor: string;
   principal: boolean;
+  observacao?: string | null;
 }
 
 export interface TelefoneInput {
@@ -29,6 +30,7 @@ export interface TelefoneInput {
   tipo: TipoTelefone;
   valor: string;
   principal: boolean;
+  observacao?: string | null;
 }
 
 export interface ContatosPaginadosDto {
@@ -58,6 +60,11 @@ export async function atualizarTelefones(
   telefones: TelefoneInput[],
 ): Promise<void> {
   await api.put(`/api/contatos/${pessoaId}/telefones`, { telefones });
+}
+
+export async function obterContatoPorCliente(clientePublicId: string, signal?: AbortSignal): Promise<ContatoDto> {
+  const { data } = await api.get<ContatoDto>(`/api/contatos/por-cliente/${encodeURIComponent(clientePublicId)}`, { signal });
+  return data;
 }
 
 export async function buscarContatos(

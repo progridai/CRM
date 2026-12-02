@@ -1,3 +1,11 @@
+export const formatarData = (data: string) =>
+  new Date(data.slice(0, 10)).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
+
+const dataHoraSaoPaulo = new Intl.DateTimeFormat('pt-BR', {
+  dateStyle: 'short', timeStyle: 'medium', timeZone: 'America/Sao_Paulo',
+});
+export const formatarDataHoraSaoPaulo = (data: string) => dataHoraSaoPaulo.format(new Date(data));
+
 export const formatCurrency = (value: number) => {
   return new Intl.NumberFormat('pt-BR', {
     style: 'currency',

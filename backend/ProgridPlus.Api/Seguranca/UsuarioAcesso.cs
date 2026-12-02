@@ -15,7 +15,9 @@ public sealed record UsuarioAcesso(
     bool AssertivaDisponivel,
     bool TemPermissaoAssertiva,
     bool DiscadorDisponivel,
-    bool TemPermissaoDiscador
+    bool TemPermissaoDiscador,
+    bool ComteleDisponivel,
+    bool TemPermissaoComtele
 )
 {
     /// <summary>
@@ -30,4 +32,7 @@ public sealed record UsuarioAcesso(
 
     public bool PodeUsarDiscadorVoip =>
         PodeAcessarCrm && DiscadorDisponivel && (AcessoTotal || TemPermissaoDiscador);
+
+    public bool PodeUsarComtele =>
+        PodeAcessarCrm && ComteleDisponivel && (AcessoTotal || TemPermissaoComtele);
 }

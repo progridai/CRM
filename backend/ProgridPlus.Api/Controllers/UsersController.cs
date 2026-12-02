@@ -69,7 +69,8 @@ public class UsersController : ControllerBase
             acessoTotal  = acesso.AcessoTotal,
             permissoes   = acesso.TemPermissaoCrm ? new[] { "crm.acessar" } : Array.Empty<string>(),
             podeUsarAssertiva = acesso.PodeUsarAssertiva,
-            podeUsarDiscadorVoip = acesso.PodeUsarDiscadorVoip
+            podeUsarDiscadorVoip = acesso.PodeUsarDiscadorVoip,
+            podeUsarComtele = acesso.PodeUsarComtele
         });
     }
 }

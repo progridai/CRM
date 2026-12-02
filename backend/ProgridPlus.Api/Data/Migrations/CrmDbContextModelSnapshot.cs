@@ -21,6 +21,207 @@ namespace ProgridPlus.Api.Data.Migrations
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("ProgridPlus.Api.Suporte.SuporteAnexo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<byte[]>("Conteudo")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("conteudo");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("criado_em");
+
+                    b.Property<Guid>("MensagemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("mensagem_id");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("nome");
+
+                    b.Property<long>("Tamanho")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tamanho");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("tipo");
+
+                    b.Property<string>("TokenPublico")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("token_publico");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MensagemId")
+                        .HasDatabaseName("idx_suporte_anexo_mensagem");
+
+                    b.HasIndex("TokenPublico")
+                        .IsUnique()
+                        .HasDatabaseName("idx_suporte_anexo_token_publico");
+
+                    b.ToTable("suporte_anexo", "crm");
+                });
+
+            modelBuilder.Entity("ProgridPlus.Api.Suporte.SuporteConversa", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("atualizado_em");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("criado_em");
+
+                    b.Property<string>("Modo")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("modo");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("status");
+
+                    b.Property<string>("UsuarioEmail")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("usuario_email");
+
+                    b.Property<string>("UsuarioId")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("usuario_id");
+
+                    b.Property<string>("UsuarioNome")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("usuario_nome");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId", "AtualizadoEm")
+                        .HasDatabaseName("idx_suporte_conversa_usuario")
+                        .IsDescending(false, true);
+
+                    b.ToTable("suporte_conversa", "crm", t =>
+                        {
+                            t.HasCheckConstraint("suporte_conversa_modo_check", "modo IN ('duvida', 'relato')");
+                            t.HasCheckConstraint("suporte_conversa_status_check", "status IN ('aberta', 'fechada')");
+                        });
+                });
+
+            modelBuilder.Entity("ProgridPlus.Api.Suporte.SuporteMensagem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Autor")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("autor");
+
+                    b.Property<string>("ContextoEnvio")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("contexto_envio");
+
+                    b.Property<Guid>("ConversaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversa_id");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("criado_em");
+
+                    b.Property<Guid?>("EmRespostaA")
+                        .HasColumnType("uuid")
+                        .HasColumnName("em_resposta_a");
+
+                    b.Property<string>("ErroEnvio")
+                        .HasColumnType("text")
+                        .HasColumnName("erro_envio");
+
+                    b.Property<string>("StatusEnvio")
+                        .HasColumnType("text")
+                        .HasColumnName("status_envio");
+
+                    b.Property<string>("Tela")
+                        .HasColumnType("text")
+                        .HasColumnName("tela");
+
+                    b.Property<string>("Texto")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("texto");
+
+                    b.Property<string>("TrelloCardUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("trello_card_url");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CriadoEm")
+                        .HasDatabaseName("idx_suporte_mensagem_pendente")
+                        .HasFilter("status_envio = 'pendente'");
+
+                    b.HasIndex("ConversaId", "CriadoEm")
+                        .HasDatabaseName("idx_suporte_mensagem_conversa");
+
+                    b.ToTable("suporte_mensagem", "crm", t =>
+                        {
+                            t.HasCheckConstraint("suporte_mensagem_autor_check", "autor IN ('usuario', 'assistente')");
+                            t.HasCheckConstraint("suporte_mensagem_status_envio_check", "status_envio IN ('pendente', 'enviado', 'erro')");
+                        });
+                });
+
+            modelBuilder.Entity("ProgridPlus.Api.Suporte.SuporteAnexo", b =>
+                {
+                    b.HasOne("ProgridPlus.Api.Suporte.SuporteMensagem", "Mensagem")
+                        .WithMany("Anexos")
+                        .HasForeignKey("MensagemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_suporte_anexo_mensagem");
+
+                    b.Navigation("Mensagem");
+                });
+
+            modelBuilder.Entity("ProgridPlus.Api.Suporte.SuporteMensagem", b =>
+                {
+                    b.HasOne("ProgridPlus.Api.Suporte.SuporteConversa", "Conversa")
+                        .WithMany("Mensagens")
+                        .HasForeignKey("ConversaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_suporte_mensagem_conversa");
+
+                    b.Navigation("Conversa");
+                });
+
+            modelBuilder.Entity("ProgridPlus.Api.Suporte.SuporteConversa", b =>
+                {
+                    b.Navigation("Mensagens");
+                });
+
+            modelBuilder.Entity("ProgridPlus.Api.Suporte.SuporteMensagem", b =>
+                {
+                    b.Navigation("Anexos");
+                });
 #pragma warning restore 612, 618
         }
     }

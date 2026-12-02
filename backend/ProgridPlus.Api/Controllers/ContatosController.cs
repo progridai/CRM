@@ -54,6 +54,13 @@ public class ContatosController : ControllerBase
         return Ok(resultado);
     }
 
+    [HttpGet("por-cliente/{clientePublicId:guid}")]
+    public async Task<ActionResult<ContatoDto>> ObterPorCliente(Guid clientePublicId, CancellationToken ct)
+    {
+        var contato = await _consulta.ObterPorClienteAsync(clientePublicId, ct);
+        return contato is null ? NotFound() : Ok(contato);
+    }
+
     [HttpPut("{pessoaId:long}/telefones")]
     public async Task<IActionResult> AtualizarTelefones(
         long pessoaId,

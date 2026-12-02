@@ -46,18 +46,21 @@ internal static partial class PlanilhaXlsxLeitor
                         continue;
                     }
 
-                    string Valor(string coluna) => colunas.TryGetValue(coluna, out var indice)
-                        ? FormatarCelula(excel.GetValue(indice))
+                    string Original(string coluna) => colunas.TryGetValue(coluna, out var indice)
+                        ? TextoCelula(excel.GetValue(indice))
                         : string.Empty;
                     if (colunas.Values.All(indice => string.IsNullOrWhiteSpace(FormatarCelula(excel.GetValue(indice)))))
                         continue;
                     if (linhas.Count >= MaximoLinhas)
                         throw new InvalidDataException("A planilha excede o limite de 20.000 linhas de dados.");
 
-                    TentarLerCompetencia(Valor("COMPETENCIA"), Valor("ANO"), out var mes, out var ano);
+                    var original = new ImportacaoLinhaOriginal(Original("ESTIPULANTE"), Original("REFERENCIA"),
+                        Original("NOME"), Original("CPF"), Original("COMPETENCIA"), Original("ANO"),
+                        Original("SITUACAO"), Original("PREMIO"), Original("COBRADOR"), Original("IDNEGOCIOCRM"));
+                    TentarLerCompetencia(original.CompetenciaTexto.Trim(), original.AnoTexto.Trim(), out var mes, out var ano);
                     linhas.Add(new ImportacaoPlanilhaLinha(linhas.Count + 1, excel.Name, numeroLinha,
-                        Valor("ESTIPULANTE"), Valor("REFERENCIA"), Valor("NOME"), Valor("CPF"), mes, ano,
-                        Valor("SITUACAO"), Valor("PREMIO"), Valor("COBRADOR"), Valor("IDNEGOCIOCRM")));
+                        original.Estipulante.Trim(), original.Matricula.Trim(), original.Nome.Trim(), original.Cpf.Trim(), mes, ano,
+                        original.Situacao.Trim(), original.Premio.Trim(), original.Cobrador.Trim(), original.NegocioPublicId.Trim(), original));
                 }
             } while (excel.NextResult());
 
@@ -87,7 +90,7 @@ internal static partial class PlanilhaXlsxLeitor
                 "COBRADORA" or "RESPONSAVEL" => "COBRADOR",
                 _ => nome,
             };
-            if (nome.Length > 0) colunas.TryAdd(nome, i);
+            if (nome is not ("" or "MOTIVO")) colunas.TryAdd(nome, i);
         }
 
         foreach (var nome in new[] { "APOLICE", "CONTRATO", "MATRICULA" })
@@ -101,11 +104,13 @@ internal static partial class PlanilhaXlsxLeitor
         return obrigatorios.All(colunas.ContainsKey) ? colunas : null;
     }
 
-    private static string FormatarCelula(object? valor) => valor switch
+    private static string FormatarCelula(object? valor) => TextoCelula(valor).Trim();
+
+    private static string TextoCelula(object? valor) => valor switch
     {
         DateTime data => data.ToString("MM/yyyy", CultureInfo.InvariantCulture),
-        IFormattable numero => numero.ToString(null, CultureInfo.InvariantCulture).Trim(),
-        _ => valor?.ToString()?.Trim() ?? string.Empty,
+        IFormattable numero => numero.ToString(null, CultureInfo.InvariantCulture),
+        _ => valor?.ToString() ?? string.Empty,
     };
 
     private static void TentarLerCompetencia(string texto, string anoTexto, out int mes, out int ano)

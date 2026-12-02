@@ -1,0 +1,258 @@
+export const rotulosCategorias = {
+  novidade: 'Novidade',
+  melhoria: 'Melhoria',
+  correcao: 'Correção',
+  outros: 'Outros',
+} as const;
+
+export type CategoriaVersao = keyof typeof rotulosCategorias;
+
+export interface ImagemVersao {
+  src: string;
+  legenda?: string;
+}
+
+export interface ItemVersao {
+  categoria: CategoriaVersao;
+  /** Título curto, opcional. Sem ele, a nota usa só o texto. */
+  titulo?: string;
+  texto: string;
+  imagens?: ImagemVersao[];
+}
+
+export interface Versao {
+  versao?: string;
+  /** Data de lançamento no formato ISO YYYY-MM-DD. */
+  data: string;
+  titulo?: string;
+  itens: ItemVersao[];
+}
+
+// Insira cada nova entrada no topo. A tela segue a ordem do arquivo, da mais nova à mais antiga.
+// Use data ISO YYYY-MM-DD e informe versao apenas se houver um número oficial.
+// Categorias dos itens: novidade, melhoria, correcao e outros.
+// Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
+export const historicoVersoes: Versao[] = [
+  {
+    data: '2026-12-02',
+    itens: [
+      {
+        categoria: 'novidade',
+        titulo: 'Chat de suporte',
+        texto: 'No alto da tela, ao lado do ícone de histórico, tem o botão Suporte. Ele abre uma janelinha no canto da tela, que fica aberta enquanto você usa o CRM. Escolha Tirar uma dúvida ou Relatar um problema ou sugerir melhoria. Você pode anexar imagens e PDF, colar um print com Ctrl+V ou usar o botão Capturar tela para mandar uma foto da tela do CRM.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Histórico de versões',
+        texto: 'No alto da tela, ao lado do botão Escuro, tem um ícone de histórico. Clique nele para ver o que mudou em cada versão.',
+        imagens: [{
+          src: '/versoes/2026-12-02/historico-de-versoes.png',
+          legenda: 'Página de histórico de versões, aberta pelo ícone ao lado do botão Escuro',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'E-mail do cliente',
+        texto: 'O e-mail agora aparece na Visão geral da ficha. Se tiver e-mail, clique para abrir uma mensagem. Se não tiver, aparece um traço.',
+        imagens: [{
+          src: '/versoes/2026-12-02/email-na-ficha.png',
+          legenda: 'E-mail do cliente na Visão geral da ficha',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Incluir e editar telefones',
+        texto: 'Na Visão geral, ao lado do telefone principal, clique na engrenagem para incluir ou alterar os telefones do cliente.',
+        imagens: [{
+          src: '/versoes/2026-12-02/gerenciar-telefones.png',
+          legenda: 'Engrenagem ao lado do telefone e janela para gerenciar os números',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Observação no telefone',
+        texto: 'Ao incluir ou editar um telefone, você pode escrever uma observação, por exemplo para lembrar de quem é aquele número.',
+        imagens: [{
+          src: '/versoes/2026-12-02/observacao-telefone.png',
+          legenda: 'Campo Observação em cada telefone do cliente',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Atividade para todos os negócios',
+        texto: 'Quando o cliente tem vários negócios juntos no quadro, você pode lançar a mesma atividade para todos de uma vez. Também dá para escolher só um, se preferir.',
+        imagens: [{
+          src: '/versoes/2026-12-02/atividade-todos-negocios.png',
+          legenda: 'Cadastro de atividade com a opção Todos os negócios',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Data fim da cobrança',
+        texto: 'Na Visão geral da ficha aparece a data fim da cobrança. Em Negócios, use o filtro Fim da cobrança para ver só uma data, ou os que ainda não têm data.',
+        imagens: [{
+          src: '/versoes/2026-12-02/filtro-fim-cobranca.png',
+          legenda: 'Filtro Fim da cobrança na tela de Negócios',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Escolher quais clientes importar',
+        texto: 'Para administradores. Na importação, no passo Analisar, você pode marcar só os clientes que quiser importar.',
+        imagens: [{
+          src: '/versoes/2026-12-02/selecao-clientes-importacao.png',
+          legenda: 'Passo Analisar da importação, com a lista para marcar os clientes',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Data fim da cobrança na importação',
+        texto: 'Para administradores. Depois da distribuição, a importação pede a data fim da cobrança de cada apólice. Sem essa data, não dá para continuar.',
+        imagens: [{
+          src: '/versoes/2026-12-02/data-fim-importacao.png',
+          legenda: 'Passo Fim da cobrança na importação, com a data de cada apólice',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Planilha de pendências',
+        texto: 'Para administradores. Se a importação tiver registros com problema, o sistema gera uma planilha de pendências. É só clicar em Baixar planilha de pendências.',
+        imagens: [{
+          src: '/versoes/2026-12-02/planilha-pendencias.png',
+          legenda: 'Tela de importação concluída, com o botão para baixar a planilha de pendências',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Trocar o cobrador responsável',
+        texto: 'Para administradores. Na ficha, ao lado do responsável atual, clique no lápis para trocar o cobrador do negócio.',
+        imagens: [{
+          src: '/versoes/2026-12-02/alterar-cobrador.png',
+          legenda: 'Lápis ao lado do responsável atual, na Visão geral da ficha',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Envio de SMS',
+        texto: 'Quem tiver permissão vê o menu SMS e a aba SMS na ficha do cliente, para enviar mensagem e ver o histórico. Também é possível enviar para vários clientes de uma vez.',
+        imagens: [{
+          src: '/versoes/2026-12-02/sms-na-ficha.png',
+          legenda: 'Aba SMS na ficha, com envio e histórico do cliente',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Ligar pelo Discador VoIP',
+        texto: 'Na ficha, abra a aba Discador VoIP, informe o ramal e o telefone e clique em Ligar agora. Se der erro, você pode ver os detalhes e copiar para pedir ajuda. No final da aba, clique em Ver histórico de ligações para ver as chamadas já feitas para aquele cliente.',
+        imagens: [{
+          src: '/versoes/2026-12-02/historico-ligacoes-voip.png',
+          legenda: 'Aba Discador VoIP, com Ligar agora e o histórico de ligações',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Busca na Assertiva',
+        texto: 'Na ficha, a aba Assertiva mostra telefones e e-mails encontrados. Se quiser colocar um telefone no cadastro, clique em Adicionar ao cadastro — o sistema pede confirmação, um de cada vez. Essa busca também pode ser feita pela tela de Contatos.',
+        imagens: [{
+          src: '/versoes/2026-12-02/assertiva-na-ficha.png',
+          legenda: 'Aba Assertiva na ficha, com telefones, e-mails e o botão Adicionar ao cadastro',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Limpar e rebalancear a carga',
+        texto: 'Para administradores. Na importação, o modo Limpar e importar novamente redistribui os negócios em que ainda não houve atendimento. Na etapa Distribuição, use Rebalancear para passar clientes de uma cobradora para outra.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Valores na ficha',
+        texto: 'A ficha mostra o valor daquele negócio. Se o cliente tiver mais de um negócio no mês, aparece também o total em aberto. A ficha sempre abre na Visão geral.',
+        imagens: [{
+          src: '/versoes/2026-12-02/valores-na-ficha.png',
+          legenda: 'Cabeçalho da ficha com o valor do negócio e o total em aberto do cliente',
+        }],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Nova organização da ficha',
+        texto: 'As abas ficaram mais fáceis de usar. Os botões Ver Cadastro, WhatsApp e Discador VoIP ficam logo abaixo do valor.',
+        imagens: [{
+          src: '/versoes/2026-12-02/layout-da-ficha.png',
+          legenda: 'Ficha com as abas em formato de pílula e os botões abaixo do valor',
+        }],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Prévia da distribuição',
+        texto: 'Para administradores. Na importação, a prévia da distribuição mostra quem já tinha responsável e o que foi distribuído entre as cobradoras.',
+      },
+      {
+        categoria: 'correcao',
+        titulo: 'WhatsApp e a fila do negócio',
+        texto: 'Ao enviar WhatsApp, o negócio só muda de fila se estiver em Nova Posição. Nesse caso, ele vai para Contato em Andamento. Se já estiver em outra fila, permanece onde está.',
+      },
+    ],
+  },
+  {
+    data: '2026-11-26',
+    itens: [
+      { categoria: 'novidade', texto: 'Listagem de negócios do cliente com totalizador' },
+      {
+        categoria: 'novidade',
+        texto: 'Atalho para ver o cadastro do cliente',
+        imagens: [{
+          src: '/versoes/2026-11-26/listagem-negocios-e-ver-cadastro.png',
+          legenda: 'Aba Negócios da ficha, com totalizador e atalho Ver Cadastro',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        texto: 'Ordenação por prioridade na lista de negócios',
+        imagens: [{
+          src: '/versoes/2026-11-26/ordenacao-por-prioridade.png',
+          legenda: 'Menu Ordenar com a opção Prioridade',
+        }],
+      },
+      {
+        categoria: 'melhoria',
+        texto: 'Melhorias na ordenação dos negócios agrupados',
+        imagens: [{
+          src: '/versoes/2026-11-26/ordenacao-negocios-agrupados.png',
+          legenda: 'Card agrupado com competências ordenadas',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        texto: 'Filtro de origem permite selecionar mais de uma origem',
+        imagens: [{
+          src: '/versoes/2026-11-26/filtro-origens-multipla-selecao.png',
+          legenda: 'Filtro Origens com seleção de várias origens',
+        }],
+      },
+      {
+        categoria: 'melhoria',
+        texto: 'Rolagem com a roda do mouse no Kanban: ao rolar para baixo é possível ver todas as filas',
+        imagens: [{
+          src: '/versoes/2026-11-26/kanban-rolagem-filas.png',
+          legenda: 'Kanban com rolagem para ver todas as filas',
+        }],
+      },
+      { categoria: 'outros', texto: 'Ajuste no cadastro da Helena' },
+      { categoria: 'outros', texto: 'Cadastro da usuária Ymalaia com senha temporária' },
+      { categoria: 'outros', texto: 'Cadastro da usuária Elisandra com senha temporária' },
+    ],
+  },
+];
+
+export function obterVersaoAtual(): Versao | null {
+  return historicoVersoes[0] ?? null;
+}
+
+const formatosData = {
+  longo: new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeZone: 'UTC' }),
+  curto: new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeZone: 'UTC' }),
+};
+
+export function formatarDataVersao(data: string, formato: keyof typeof formatosData = 'longo'): string {
+  return formatosData[formato].format(new Date(data));
+}

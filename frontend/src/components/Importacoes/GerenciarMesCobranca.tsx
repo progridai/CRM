@@ -62,6 +62,10 @@ export function GerenciarMesCobranca() {
               <dt className="text-[11px] text-slate-500 dark:text-slate-400">Valor dos negócios</dt>
               <dd className="mt-1 font-display text-xl font-bold text-slate-900 dark:text-slate-100">{formatCurrency(resumo.valorTotal)}</dd>
             </div>
+            <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3.5 dark:border-slate-800 dark:bg-slate-950/40">
+              <dt className="text-[11px] text-slate-500 dark:text-slate-400">Lotes de pendências abertos</dt>
+              <dd className="mt-1 font-display text-xl font-bold text-slate-900 dark:text-slate-100">{resumo.pendenciasAbertas}</dd>
+            </div>
           </dl>
         ) : erro ? (
           <p className="mt-4 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-300">

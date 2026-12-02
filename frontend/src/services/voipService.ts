@@ -27,6 +27,20 @@ export interface VoipErroContexto {
   destino?: string;
 }
 
+export type VoipChamadaStatus = 'aceito' | 'erro' | 'resultado_incerto';
+
+export interface VoipHistorico {
+  id: string;
+  dataHora: string;
+  cobrador: string;
+  ramal: string;
+  destino: string;
+  status: VoipChamadaStatus;
+  httpStatus: number | null;
+  codigoErro: string | null;
+  mensagemErro: string | null;
+}
+
 interface VoipErroDetalheApi {
   horarioUtc?: string | null;
   endpoint?: string | null;
@@ -49,8 +63,16 @@ export async function salvarConfiguracaoVoip(payload: SalvarVoipPayload) {
   return data;
 }
 
-export async function ligarVoip(ramal: string, destino: string) {
-  const { data } = await api.post<{ mensagem: string }>('/api/voip/ligar', { ramal, destino });
+export async function ligarVoip(ramal: string, destino: string, negocio: string) {
+  const { data } = await api.post<{ mensagem: string }>('/api/voip/ligar', { ramal, destino, negocio });
+  return data;
+}
+
+export async function obterHistoricoVoip(clienteId: string, pagina: number, signal: AbortSignal) {
+  const { data } = await api.get<VoipHistorico[]>(`/api/voip/clientes/${clienteId}/historico`, {
+    params: { pagina },
+    signal,
+  });
   return data;
 }
 

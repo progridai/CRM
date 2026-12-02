@@ -20,6 +20,10 @@ public sealed class VoipController(VoipServico servico, ILogger<VoipController> 
     public Task<IActionResult> SalvarConfiguracao(SalvarVoipRequest request, CancellationToken ct) =>
         ExecutarAsync(async () => Ok(await servico.SalvarAsync(request, UsuarioId, ct)));
 
+    [HttpGet("clientes/{clienteId:guid}/historico")]
+    public Task<IActionResult> Historico(Guid clienteId, [FromQuery] int pagina = 1, CancellationToken ct = default) =>
+        ExecutarAsync(async () => Ok(await servico.HistoricoAsync(clienteId, pagina, ct)));
+
     [HttpPost("ligar")]
     public async Task<IActionResult> Ligar(LigarVoipRequest request, CancellationToken ct)
     {
@@ -29,7 +33,7 @@ public sealed class VoipController(VoipServico servico, ILogger<VoipController> 
         {
             ramal = ApenasDigitos(request.Ramal, 12);
             destino = ApenasDigitos(request.Destino, 15);
-            return Ok(await servico.LigarAsync(request, ct));
+            return Ok(await servico.LigarAsync(request, UsuarioId, ct));
         }
         catch (VoipFalha ex)
         {

@@ -46,11 +46,13 @@ export interface NegocioDto {
   origem?: string;
   notas?: string;
   dataVencimento?: string;
+  dataFimCobranca: string | null;
   recuperadoEm?: string;
   etapaCodigo: string;
   nomeCliente: string;
   documento?: string;
   telefonePrincipal?: string;
+  emailPrincipal?: string | null;
   operadorId?: number;
   nomeOperador?: string;
   atividadesCount: number;
@@ -94,6 +96,10 @@ export async function criarNegocio(
 
 export async function moverEtapa(negocioPublicId: string, novaEtapaPublicId: string): Promise<void> {
   await api.patch(`/api/negocios/${negocioPublicId}/etapa`, { novaEtapaPublicId });
+}
+
+export async function alterarOperador(negocioPublicId: string, operadorId: number): Promise<void> {
+  await api.patch(`/api/negocios/${negocioPublicId}/operador`, { operadorId });
 }
 
 export interface AtividadeDto {

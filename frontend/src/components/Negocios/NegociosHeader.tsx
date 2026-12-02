@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { ArrowUpDown, Search, Kanban, List, Plus } from 'lucide-react';
 import { NegociosOriginFilter } from './NegociosOriginFilter';
 import type { NegociosSort, ViewMode } from '../../types';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, formatarData } from '../../utils';
 import type { NegocioDto } from '../../services/negociosService';
 import {
   computeIndicators,
@@ -45,6 +45,11 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
 
   const mesesCobranca = useMemo(
     () => [...new Set(todosNegocios.flatMap((negocio) => negocio.mesesCobranca))].sort().reverse(),
+    [todosNegocios],
+  );
+
+  const datasFimCobranca = useMemo(
+    () => [...new Set(todosNegocios.map(negocio => negocio.dataFimCobranca).filter(data => data != null))].sort().reverse(),
     [todosNegocios],
   );
 
@@ -104,6 +109,20 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
               {competenceOptions.map((periodo) => (
                 <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>
               ))}
+            </select>
+          </label>
+
+          <label className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+            <span className="text-xs text-slate-400 whitespace-nowrap">Fim da cobrança</span>
+            <select
+              aria-label="Filtrar por fim da cobrança"
+              value={filters.fimCobranca}
+              onChange={(event) => onFiltersChange({ ...filters, fimCobranca: event.target.value })}
+              className="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent outline-none cursor-pointer"
+            >
+              <option value="Todas">Todas</option>
+              <option value="Sem data">Sem data</option>
+              {datasFimCobranca.map(data => <option key={data} value={data}>{formatarData(data)}</option>)}
             </select>
           </label>
 

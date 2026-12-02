@@ -1,14 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { Search, LogOut, Moon, Sun, ChevronDown } from 'lucide-react';
+import { Search, LogOut, Moon, Sun, ChevronDown, History, Headset } from 'lucide-react';
+import { NavLink } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { CommandPalette } from './CommandPalette';
 
 interface HeaderProps {
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
+  suporteAberto: boolean;
+  onAbrirSuporte: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode }) => {
+export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode, suporteAberto, onAbrirSuporte }) => {
   const { user, logout } = useAuth();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
@@ -38,18 +41,18 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode }) 
                  bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl
                  border-b border-slate-200/80 dark:border-slate-800
                  shadow-[0_1px_8px_rgba(0,0,0,0.02)] z-30
-                 flex items-center justify-between px-6
+                 flex items-center justify-between gap-1 px-2 sm:gap-2 sm:px-6
                  transition-colors duration-200"
     >
       {/* ── Barra de Busca Global ── */}
-      <div className="flex items-center w-80 sm:w-96 md:w-[440px]">
+      <div className="flex w-80 min-w-0 items-center sm:w-96 md:w-[440px]">
         <button
           type="button"
           onClick={() => {
             setShowProfileMenu(false);
             setIsCommandPaletteOpen(true);
           }}
-          className="group flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-1.5 text-left
+          className="group flex w-full cursor-pointer items-center gap-2 overflow-hidden rounded-lg px-2 py-1.5 text-left sm:px-3
                         bg-slate-100/90 hover:bg-slate-200/70 dark:bg-slate-800/80 dark:hover:bg-slate-800
                         border border-slate-200/60 dark:border-slate-700
                         text-slate-500 dark:text-slate-400 transition-all">
@@ -61,7 +64,33 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode }) 
       </div>
 
       {/* ── Ações à Direita ── */}
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <NavLink
+          to="/versoes"
+          end
+          title="Histórico de versões"
+          aria-label="Histórico de versões"
+          className={({ isActive }) =>
+            `flex size-7 items-center justify-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 ${
+              isActive
+                ? 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300'
+                : 'border-slate-200/90 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+            }`
+          }
+        >
+          <History aria-hidden="true" className="size-3.5" />
+        </NavLink>
+
+        <button
+          type="button"
+          title="Suporte"
+          aria-label="Suporte"
+          aria-expanded={suporteAberto}
+          onClick={onAbrirSuporte}
+          className="flex size-7 items-center justify-center rounded-full border border-slate-200/90 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+        >
+          <Headset aria-hidden="true" className="size-3.5" />
+        </button>
 
         {/* Toggle Dark / Light */}
         <button

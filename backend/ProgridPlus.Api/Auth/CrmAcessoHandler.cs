@@ -11,11 +11,13 @@ namespace ProgridPlus.Api.Auth;
 public sealed class CrmAcessoRequirement(
     bool exigirAcessoTotal = false,
     bool exigirAssertiva = false,
-    bool exigirDiscadorVoip = false) : IAuthorizationRequirement
+    bool exigirDiscadorVoip = false,
+    bool exigirComtele = false) : IAuthorizationRequirement
 {
     public bool ExigirAcessoTotal { get; } = exigirAcessoTotal;
     public bool ExigirAssertiva { get; } = exigirAssertiva;
     public bool ExigirDiscadorVoip { get; } = exigirDiscadorVoip;
+    public bool ExigirComtele { get; } = exigirComtele;
 }
 
 /// <summary>
@@ -110,6 +112,13 @@ public sealed class CrmAcessoHandler(
         if (requirement.ExigirDiscadorVoip && !acesso.PodeUsarDiscadorVoip)
         {
             logger.LogWarning("CrmAcessoHandler: acesso ao Discador VoIP negado para o usuário {UsuarioId}.", acesso.UsuarioId);
+            context.Fail();
+            return;
+        }
+
+        if (requirement.ExigirComtele && !acesso.PodeUsarComtele)
+        {
+            logger.LogWarning("CrmAcessoHandler: acesso à Comtele negado para o usuário {UsuarioId}.", acesso.UsuarioId);
             context.Fail();
             return;
         }

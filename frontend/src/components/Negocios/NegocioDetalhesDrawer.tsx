@@ -1,15 +1,19 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Phone, FileText, MessageCircle, Plus, MessageSquare, Loader2, CreditCard, Trash2, ChevronRight, UserRound, ExternalLink } from 'lucide-react';
+import { X, Phone, FileText, MessageCircle, Plus, MessageSquare, Loader2, CreditCard, Trash2, ChevronRight, UserRound, ExternalLink, Settings } from 'lucide-react';
 import { getWebApoliceClienteUrl } from '../../config/webApolice';
 import { listarImportacoesNegocio, type NegocioDto, type EtapaDto, type NegocioImportacaoDto } from '../../services/negociosService';
+import { obterContatoPorCliente, type ContatoDto } from '../../services/contatosService';
+import { GerenciarTelefonesModal } from '../Contatos/GerenciarTelefonesModal';
 import { DealHistoryTimeline } from './DealHistoryTimeline';
 import { NegociosDoCliente } from './NegociosDoCliente';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
-import { formatCurrency, getNameInitial } from '../../utils';
+import { formatCurrency, formatarData } from '../../utils';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { useAuth } from '../../auth/AuthProvider';
+import { SmsFicha } from '../Sms/SmsFicha';
 import { AssertivaFicha } from '../Assertiva/AssertivaFicha';
 import { DiscadorVoipChamada } from './DiscadorVoipChamada';
+import { ResponsavelAtualNegocio } from './ResponsavelAtualNegocio';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
@@ -19,9 +23,11 @@ interface NegocioDetalhesDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onAtividadeRegistrada?: () => void;
+  onTelefonesAtualizados: () => Promise<void> | void;
+  onResponsavelAtualizado: () => Promise<void> | void;
 }
 
-type AbaFicha = 'geral' | 'negocios' | 'atividades' | 'historico' | 'assertiva' | 'voip';
+type AbaFicha = 'geral' | 'negocios' | 'atividades' | 'historico' | 'assertiva' | 'voip' | 'sms';
 
 function AbaPill({
   active,
@@ -62,6 +68,81 @@ function AbaPill({
   );
 }
 
+function TelefonePrincipal({ clientePublicId, telefone, onSaved }: {
+  clientePublicId: string;
+  telefone?: string;
+  onSaved: () => Promise<void> | void;
+}) {
+  const { getWhatsAppLink } = useWhatsAppLink();
+  const [contato, setContato] = useState<ContatoDto | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [erro, setErro] = useState(false);
+  const consulta = useRef<AbortController | null>(null);
+  const botao = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => () => consulta.current?.abort(), []);
+
+  const abrirEditor = async () => {
+    if (consulta.current) return;
+    const requisicao = new AbortController();
+    consulta.current = requisicao;
+    setCarregando(true);
+    setErro(false);
+    try {
+      const dados = await obterContatoPorCliente(clientePublicId, requisicao.signal);
+      if (!requisicao.signal.aborted) setContato(dados);
+    } catch {
+      if (!requisicao.signal.aborted) setErro(true);
+    } finally {
+      if (!requisicao.signal.aborted) {
+        consulta.current = null;
+        setCarregando(false);
+      }
+    }
+  };
+
+  return (
+    <div className="flex flex-col">
+      <span className="text-[11px] text-slate-500 dark:text-slate-400">Telefone Principal</span>
+      <div className="flex items-center gap-1.5 mt-0.5">
+        {telefone?.trim() ? (
+          <a
+            href={getWhatsAppLink(telefone)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors flex items-center gap-1"
+          >
+            {telefone}
+          </a>
+        ) : (
+          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">Telefone não informado</span>
+        )}
+        <button
+          ref={botao}
+          type="button"
+          onClick={() => void abrirEditor()}
+          disabled={carregando}
+          aria-label="Gerenciar telefones"
+          title="Gerenciar telefones"
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+        >
+          {carregando ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <Settings aria-hidden="true" className="size-3.5" />}
+        </button>
+      </div>
+      {carregando && <span role="status" className="sr-only">Carregando telefones…</span>}
+      {erro && <p role="alert" className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">Não foi possível carregar os telefones. Tente novamente.</p>}
+      <GerenciarTelefonesModal
+        contato={contato}
+        onClose={() => {
+          setContato(null);
+          botao.current?.focus();
+        }}
+        onSaved={onSaved}
+      />
+    </div>
+  );
+}
+
 export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   negocio,
   negociosCliente,
@@ -69,15 +150,19 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   etapas,
   isOpen,
   onClose,
-  onAtividadeRegistrada
+  onAtividadeRegistrada,
+  onTelefonesAtualizados,
+  onResponsavelAtualizado,
 }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
   const { user } = useAuth();
   const clienteId = negocio?.clientePublicId;
   const exibirAssertiva = !!clienteId && user?.podeUsarAssertiva === true;
+  const exibirSms = !!clienteId && user?.podeUsarComtele === true;
   const exibirDiscador = user?.podeUsarDiscadorVoip === true;
   const [aba, setActiveTab] = useState<AbaFicha>('geral');
-  const activeTab = (aba === 'assertiva' && !exibirAssertiva) || (aba === 'voip' && !exibirDiscador) ? 'geral' : aba;
+  const activeTab = (aba === 'assertiva' && !exibirAssertiva) || (aba === 'voip' && !exibirDiscador)
+    || (aba === 'sms' && !exibirSms) ? 'geral' : aba;
   const [showAddActivityForm, setShowAddActivityForm] = useState(false);
   const [mesEscolhido, setMesEscolhido] = useState<{ contexto: string; mes: string }>();
   const focarDiscador = useRef(false);
@@ -201,7 +286,11 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const etapasPorCodigo = new Map(etapas.map(etapa => [etapa.codigo, etapa]));
   const etapaAtual = etapasPorCodigo.get(negocio.etapaCodigo);
-  const nomeOperador = negocio.nomeOperador?.trim() || 'Sem responsável';
+  const email = negocio.emailPrincipal?.trim();
+  const separadorEmail = email?.lastIndexOf('@') ?? -1;
+  const linkEmail = email && separadorEmail > 0 && separadorEmail < email.length - 1
+    ? `mailto:${encodeURIComponent(email.slice(0, separadorEmail))}@${encodeURIComponent(email.slice(separadorEmail + 1))}`
+    : null;
   const meses = [...negocio.mesesCobranca].sort().reverse();
   const contextoMes = `${negocio.publicId}|${mesCobrancaDaTela}`;
   const mesPadrao = meses.includes(mesCobrancaDaTela) ? mesCobrancaDaTela : meses[0];
@@ -328,6 +417,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
             {exibirAssertiva && (
               <AbaPill active={activeTab === 'assertiva'} label="Assertiva" onClick={() => setActiveTab('assertiva')} />
             )}
+            {exibirSms && (
+              <AbaPill active={activeTab === 'sms'} label="SMS" onClick={() => setActiveTab('sms')} />
+            )}
             {exibirDiscador && (
               <AbaPill active={activeTab === 'voip'} label="Discador VoIP" onClick={() => setActiveTab('voip')} />
             )}
@@ -338,6 +430,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
         {/* Drawer Scrollable Body */}
         <div ref={corpoRef} className="flex-1 overflow-y-auto p-6 flex flex-col gap-6 custom-scrollbar">
           {activeTab === 'assertiva' && clienteId && <AssertivaFicha key={clienteId} clienteId={clienteId} />}
+          {activeTab === 'sms' && clienteId && (
+            <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} />
+          )}
 
           {activeTab === 'voip' && (
             <DiscadorVoipChamada key={negocio.publicId} negocio={negocio} usuarioId={user?.id} />
@@ -365,24 +460,12 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
               <div className="grid grid-cols-2 gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800">
                 
-                {/* Telefone Principal */}
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Telefone Principal</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    {negocio.telefonePrincipal && negocio.telefonePrincipal.trim() ? (
-                      <a 
-                        href={getWhatsAppLink(negocio.telefonePrincipal)}
-                        target="_blank" 
-                        rel="noopener noreferrer"
-                        className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors flex items-center gap-1"
-                      >
-                        {negocio.telefonePrincipal}
-                      </a>
-                    ) : (
-                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">Telefone não informado</span>
-                    )}
-                  </div>
-                </div>
+                <TelefonePrincipal
+                  key={negocio.clientePublicId}
+                  clientePublicId={negocio.clientePublicId}
+                  telefone={negocio.telefonePrincipal}
+                  onSaved={onTelefonesAtualizados}
+                />
 
                 {/* Documento */}
                 <div className="flex flex-col">
@@ -392,6 +475,20 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                       {negocio.documento || '—'}
                     </span>
                   </div>
+                </div>
+
+                <div className="col-span-2 flex flex-col">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">E-mail</span>
+                  {linkEmail ? (
+                    <a
+                      href={linkEmail}
+                      className="mt-0.5 self-start max-w-full wrap-anywhere text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors"
+                    >
+                      {email}
+                    </a>
+                  ) : (
+                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">—</span>
+                  )}
                 </div>
 
                 {/* Matrícula */}
@@ -428,29 +525,29 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </span>
                 </div>
 
-                {/* Data de Vencimento */}
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="text-xs font-medium text-slate-800 dark:text-slate-200">
-                      {negocio.dataVencimento ? new Date(negocio.dataVencimento).toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '—'}
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
+                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                      {negocio.dataVencimento ? formatarData(negocio.dataVencimento) : '—'}
+                    </span>
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data fim da cobrança</span>
+                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                      {negocio.dataFimCobranca ? formatarData(negocio.dataFimCobranca) : '—'}
                     </span>
                   </div>
                 </div>
 
-                {/* Responsável Atual */}
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Responsável Atual</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <div
-                      className="w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold border shrink-0 bg-indigo-100 text-indigo-700 border-indigo-200"
-                      title={`Responsável: ${nomeOperador}`}
-                    >
-                      {getNameInitial(negocio.nomeOperador)}
-                    </div>
-                    <span className="text-xs font-medium text-slate-800 dark:text-slate-200">{nomeOperador}</span>
-                  </div>
-                </div>
+                <ResponsavelAtualNegocio
+                  key={negocio.publicId}
+                  negocio={negocio}
+                  podeAlterar={user?.isAdmin === true}
+                  onAtualizado={async () => {
+                    await Promise.all([onResponsavelAtualizado(), loadHistorico()]);
+                  }}
+                />
 
                 {/* Origem */}
                 <div className="col-span-2 flex min-w-0 flex-col">
