@@ -512,7 +512,11 @@ public sealed partial class WhatsAppServico
                 WHERE n.id = ANY(@NegocioIds)
                   AND n.ativo = true
                   AND n.deleted_at IS NULL
-                  AND n.etapa_id <> @EtapaDestinoId
+                  AND n.etapa_id = (
+                      SELECT id
+                      FROM crm.negocio_etapa
+                      WHERE codigo = 'nova_posicao'
+                  )
                 FOR UPDATE
             ),
             negocios_atualizados AS (
