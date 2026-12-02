@@ -47,13 +47,19 @@ function PrintAmpliado({ imagem, alt, fechar }: { imagem: ImagemVersao; alt: str
   );
 }
 
-function NotaVersao({ texto, imagens }: ItemVersao) {
+function NotaVersao({ titulo, texto, imagens }: ItemVersao) {
   const [imagemAberta, setImagemAberta] = useState<ImagemVersao | null>(null);
-  const descricao = texto.length > 72 ? `${texto.slice(0, 69).trimEnd()}…` : texto;
+  const resumo = titulo || texto;
+  const descricao = resumo.length > 72 ? `${resumo.slice(0, 69).trimEnd()}…` : resumo;
 
   return (
     <li>
-      {texto}
+      {titulo ? (
+        <div className="space-y-1">
+          <p className="font-semibold text-slate-800 dark:text-slate-200">{titulo}</p>
+          <p>{texto}</p>
+        </div>
+      ) : texto}
       {imagens && imagens.length > 0 && (
         <div className="mt-2 mb-3 flex flex-wrap gap-2">
           {imagens.map((imagem, indice) => {
@@ -111,7 +117,7 @@ function VersaoCard({ versao, data, titulo, itens }: Versao) {
             <h3 className={`w-fit rounded-full px-2.5 py-1 text-xs font-semibold ${coresSelo}`}>
               {rotulo}
             </h3>
-            <ul className="list-disc space-y-1 pl-5 text-sm wrap-break-word text-slate-700 dark:text-slate-300">
+            <ul className="list-disc space-y-3 pl-5 text-sm wrap-break-word text-slate-700 dark:text-slate-300">
               {itensDaCategoria.map((item, indice) => <NotaVersao key={indice} {...item} />)}
             </ul>
           </div>
