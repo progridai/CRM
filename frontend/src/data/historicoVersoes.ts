@@ -98,6 +98,11 @@ export const historicoVersoes: Versao[] = [
           },
         ],
       },
+      {
+        titulo: 'Importação mais clara',
+        texto: 'Na análise da importação, cada problema agora aparece separado, dizendo qual coluna precisa de ajuste. Linhas rejeitadas ficam em vermelho. A matrícula deixou de ser obrigatória: quando estiver vazia, a linha é importada e aparece um aviso em amarelo.',
+        categoria: 'melhoria',
+      },
     ],
   },
   {

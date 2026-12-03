@@ -381,10 +381,11 @@ export function ImportarDadosPage() {
         </div>}
 
         {etapa === 'analisar' && analiseCompleta && <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
             {[['Registros encontrados', analiseCompleta.totalLinhas], ['Prêmios encontrados', formatCurrency(analiseCompleta.valorEncontrado)],
               ['Valor apto selecionado', formatCurrency(totaisSelecao.valor)], ['Novos selecionados', totaisSelecao.novos],
-              ['Existentes selecionados', totaisSelecao.existentes], ['Rejeitados no arquivo', analiseCompleta.rejeitados]].map(([label, valor]) =>
+              ['Existentes selecionados', totaisSelecao.existentes], ['Rejeitados no arquivo', analiseCompleta.rejeitados],
+              ['Com alerta', analiseCompleta.logs.filter(log => log.alertas?.length).length]].map(([label, valor]) =>
               <div key={label} className="rounded-xl bg-slate-50 p-3 dark:bg-slate-950"><p className="text-xs text-slate-500">{label}</p><strong>{valor}</strong></div>)}
           </div>
           {bloqueiaSelecaoParcial && <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{mensagemSelecaoParcial}</p>}
