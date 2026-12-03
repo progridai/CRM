@@ -48,7 +48,7 @@ public sealed class WhatsAppController(
 
         try
         {
-            return Ok(await whatsAppServico.PrepararPreviewAsync(request.NegocioIds, ct));
+            return Ok(await whatsAppServico.PrepararPreviewAsync(request, ct));
         }
         catch (ArgumentException ex)
         {

@@ -3,10 +3,13 @@ import { Download } from 'lucide-react';
 import type { ImportacaoNegociosLogDto } from '../../services/importacoesService';
 
 const rotulos = { sucesso: 'Novo', vinculado: 'Existente', nao_importado: 'Rejeitado' };
+const erro = 'bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200';
+const aviso = 'bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200';
+const badge = 'w-fit rounded px-1.5 font-semibold';
 const botao = 'inline-flex min-h-9 items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800';
 const campo = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950';
-const alturaLinha = 44;
-const alturaJanela = 308;
+const alturaLinha = 56;
+const alturaJanela = 392;
 const margemLinhas = 4;
 
 interface SelecaoClientes {
@@ -26,8 +29,9 @@ function baixarLog(logs: ImportacaoNegociosLogDto[]) {
     return '"' + seguro.replaceAll('"', '""') + '"';
   };
   const linhas = [
-    ['Status', 'Aba', 'Linha', 'Cliente', 'CPF', 'Referência', 'Valor', 'Motivo'],
-    ...logs.map(log => [rotulos[log.status], log.aba, log.linha, log.nome, log.cpf, log.referencia, log.valor, log.mensagem]),
+    ['Status', 'Aba', 'Linha', 'Cliente', 'CPF', 'Referência', 'Competência', 'Valor', 'Motivo'],
+    ...logs.map(log => [log.alertas?.length ? `${rotulos[log.status]} (alerta)` : rotulos[log.status],
+      log.aba, log.linha, log.nome, log.cpf, log.referencia, competenciaExibida(log), log.valor, motivoExibido(log)]),
   ];
   const url = URL.createObjectURL(new Blob(['\uFEFF', linhas.map(linha => linha.map(celula).join(';')).join('\r\n')],
     { type: 'text/csv;charset=utf-8' }));
@@ -42,12 +46,17 @@ const normalizarNome = (nome: string) => nome.normalize('NFD').replace(/\p{M}/gu
 const chaveCompetencia = (competencia: ImportacaoNegociosLogDto['competencia']) => competencia
   ? `${competencia.ano}-${String(competencia.mes).padStart(2, '0')}` : '';
 const rotuloCompetencia = (chave: string) => chave.split('-').reverse().join('/');
+const competenciaExibida = (log: ImportacaoNegociosLogDto) =>
+  rotuloCompetencia(chaveCompetencia(log.competencia)) || log.competenciaTexto?.trim() || '—';
+const motivoExibido = (log: ImportacaoNegociosLogDto) => [...(log.alertas ?? []), log.mensagem].join(' ');
 
 export function LogImportacao({ logs, selecao }: { logs: ImportacaoNegociosLogDto[]; selecao?: SelecaoClientes }) {
   const janela = useRef<HTMLDivElement>(null);
+  const dialogo = useRef<HTMLDialogElement>(null);
   const [busca, setBusca] = useState('');
   const [competencia, setCompetencia] = useState('');
   const [primeiraLinha, setPrimeiraLinha] = useState(0);
+  const [detalhe, setDetalhe] = useState<ImportacaoNegociosLogDto | null>(null);
   const competencias = useMemo(() => [...new Set(logs.map(log => chaveCompetencia(log.competencia)).filter(Boolean))].sort().reverse(), [logs]);
   const filtrados = useMemo(() => {
     const termo = busca.trim();
@@ -108,16 +117,20 @@ export function LogImportacao({ logs, selecao }: { logs: ImportacaoNegociosLogDt
             <th scope="col" className="w-28 p-2">Linha</th>
             <th scope="col" className="w-1/4 p-2">Cliente</th>
             <th scope="col" className="w-24 p-2">Competência</th>
-            <th scope="col" className="w-20 p-2">Situação</th>
+            <th scope="col" className="w-28 p-2">Situação</th>
             <th scope="col" className="p-2">Motivo</th>
           </tr>
         </thead>
         <tbody>
           {inicio > 0 && <tr aria-hidden="true"><td colSpan={colunas} style={{ height: inicio * alturaLinha }} /></tr>}
           {filtrados.slice(inicio, fim).map((log, indice) => {
-            const chave = log.status !== 'nao_importado' ? log.clienteChave : null;
+            const rejeitado = log.status === 'nao_importado';
+            const comAlerta = Boolean(log.alertas?.length);
+            const chave = rejeitado ? null : log.clienteChave;
             const marcado = Boolean(chave && selecao?.chaves.has(chave));
             const cliente = log.nome || log.cpf || '—';
+            const periodo = competenciaExibida(log);
+            const motivo = motivoExibido(log);
             return <tr key={log.ordem} aria-rowindex={inicio + indice + 2} style={{ height: alturaLinha }}
               className="[&>td]:border-t [&>td]:border-slate-100 [&>td]:px-2 dark:[&>td]:border-slate-800">
               {selecao && <td>
@@ -129,9 +142,18 @@ export function LogImportacao({ logs, selecao }: { logs: ImportacaoNegociosLogDt
               <td><span className="block truncate" title={cliente}>{cliente}</span>
                 {log.nome && log.cpf && <span className="block text-[10px] text-slate-500 dark:text-slate-400">{log.cpf}</span>}
               </td>
-              <td>{rotuloCompetencia(chaveCompetencia(log.competencia)) || '—'}</td>
-              <td>{rotulos[log.status]}</td>
-              <td className="truncate" title={log.mensagem}>{log.mensagem}</td>
+              <td className="truncate" title={periodo}>{periodo}</td>
+              <td><div className="flex flex-col items-start gap-0.5">
+                <span className={rejeitado ? `${badge} ${erro}` : ''}>{rotulos[log.status]}</span>
+                {comAlerta && <span className={`${badge} ${aviso}`}>Alerta</span>}
+              </div></td>
+              <td className={rejeitado ? erro : comAlerta ? aviso : ''}>
+                <button type="button" className="block w-full truncate text-left hover:underline focus-visible:underline" title={motivo}
+                  aria-label={`Ver motivo da linha ${log.linha}: ${motivo}`} onClick={() => {
+                    setDetalhe(log);
+                    dialogo.current?.showModal();
+                  }}>{motivo}</button>
+              </td>
             </tr>;
           })}
           {fim < filtrados.length && <tr aria-hidden="true"><td colSpan={colunas} style={{ height: (filtrados.length - fim) * alturaLinha }} /></tr>}
@@ -139,5 +161,12 @@ export function LogImportacao({ logs, selecao }: { logs: ImportacaoNegociosLogDt
         </tbody>
       </table>
     </div>
+    <dialog ref={dialogo} aria-labelledby="motivo-importacao-titulo"
+      className="m-auto w-[min(32rem,calc(100%-2rem))] rounded-xl border border-slate-200 bg-white p-4 text-slate-900 backdrop:bg-black/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+      <h2 id="motivo-importacao-titulo" className="font-semibold">Motivo da linha {detalhe?.linha}</h2>
+      {detalhe && <p className={`mt-2 whitespace-pre-wrap break-words rounded p-2 text-sm ${detalhe.status === 'nao_importado'
+        ? erro : detalhe.alertas?.length ? aviso : ''}`}>{motivoExibido(detalhe)}</p>}
+      <form method="dialog" className="mt-3"><button className={botao}>Fechar</button></form>
+    </dialog>
   </div>;
 }
