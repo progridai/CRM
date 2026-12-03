@@ -155,6 +155,10 @@ namespace ProgridPlus.Api.Data.Migrations
                         .HasColumnType("text")
                         .HasColumnName("erro_envio");
 
+                    b.Property<DateTime?>("LidaEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lida_em");
+
                     b.Property<string>("StatusEnvio")
                         .HasColumnType("text")
                         .HasColumnName("status_envio");
@@ -181,6 +185,10 @@ namespace ProgridPlus.Api.Data.Migrations
 
                     b.HasIndex("ConversaId", "CriadoEm")
                         .HasDatabaseName("idx_suporte_mensagem_conversa");
+
+                    b.HasIndex("ConversaId", "CriadoEm", "Id")
+                        .HasDatabaseName("idx_suporte_mensagem_nao_lida")
+                        .HasFilter("autor = 'assistente' AND lida_em IS NULL");
 
                     b.ToTable("suporte_mensagem", "crm", t =>
                         {

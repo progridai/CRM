@@ -71,6 +71,11 @@ export const historicoVersoes: Versao[] = [
     data: '2026-12-03',
     itens: [
       {
+        categoria: 'novidade',
+        titulo: 'Avisos do suporte na tela',
+        texto: 'Quando você entra no CRM e tem um aviso ou uma resposta nova do suporte, o chat abre sozinho e mostra a mensagem em destaque.',
+      },
+      {
         categoria: 'melhoria',
         titulo: 'Mudar a etapa pela ficha do negócio',
         texto: 'Agora você pode mudar a etapa do negócio direto na ficha. Em Dados Operacionais, escolha a nova etapa no campo Mudar Etapa do Pipeline. A mudança aparece no Kanban e no histórico do negócio.',

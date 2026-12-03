@@ -1,10 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Outlet } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar';
 import { Header } from '../components/Header';
 import { useAuth } from '../auth/AuthProvider';
 import { SuporteChat } from '../components/Suporte/SuporteChat';
 import type { ExibicaoSuporte } from '../components/Suporte/SuporteChat';
+import { useAvisosSuporte } from '../components/Suporte/useAvisosSuporte';
+import { useSuporteChat } from '../components/Suporte/useSuporteChat';
+import type { MensagemNaoLidaSuporte } from '../services/suporteService';
 import { WhatsAppLinkProvider } from '../providers/WhatsAppLinkProvider';
 
 /**
@@ -13,7 +16,38 @@ import { WhatsAppLinkProvider } from '../providers/WhatsAppLinkProvider';
  */
 export const AppLayout: React.FC = () => {
   const { user } = useAuth();
+  return user?.id ? <LayoutAutenticado key={user.id} usuarioId={user.id} /> : null;
+};
+
+function LayoutAutenticado({ usuarioId }: { usuarioId: string }) {
   const [exibicaoSuporte, setExibicaoSuporte] = useState<ExibicaoSuporte>('fechado');
+  const [mensagemEmFoco, setMensagemEmFoco] = useState<{ id: string; conversaId: string }>();
+  const avisosAbertosAutomaticamente = useRef(new Set<string>());
+  const chat = useSuporteChat(usuarioId, exibicaoSuporte !== 'fechado');
+
+  function exibirSuporte(exibicao: ExibicaoSuporte) {
+    if (exibicao !== 'aberto') setMensagemEmFoco(undefined);
+    setExibicaoSuporte(exibicao);
+  }
+
+  function abrirAviso(aviso: MensagemNaoLidaSuporte) {
+    chat.selecionarConversa({ id: aviso.conversaId, modo: aviso.modo });
+    setMensagemEmFoco({ id: aviso.id, conversaId: aviso.conversaId });
+    exibirSuporte('aberto');
+  }
+
+  const avisos = useAvisosSuporte((naoLidas) => {
+    const primeira = naoLidas[0];
+    if (exibicaoSuporte === 'fechado') {
+      if (primeira && !chat.operacao && !avisosAbertosAutomaticamente.current.has(primeira.id)) {
+        avisosAbertosAutomaticamente.current.add(primeira.id);
+        abrirAviso(primeira);
+      }
+    } else if (naoLidas.some((aviso) => aviso.conversaId === chat.sessao?.id &&
+      !chat.mensagens.some((mensagem) => mensagem.id === aviso.id))) {
+      chat.atualizar();
+    }
+  });
 
   // Dark mode — persiste no localStorage
   const [isDarkMode, setIsDarkMode] = useState(() => {
@@ -42,7 +76,7 @@ export const AppLayout: React.FC = () => {
           <Header
             isDarkMode={isDarkMode}
             suporteAberto={exibicaoSuporte === 'aberto'}
-            onAbrirSuporte={() => setExibicaoSuporte('aberto')}
+            onAbrirSuporte={() => exibirSuporte('aberto')}
             onToggleDarkMode={() => setIsDarkMode((prev) => !prev)}
           />
 
@@ -53,10 +87,15 @@ export const AppLayout: React.FC = () => {
             </div>
           </main>
         </div>
-        {user?.id && (
-          <SuporteChat key={user.id} usuarioId={user.id} exibicao={exibicaoSuporte} exibir={setExibicaoSuporte} />
-        )}
+        <SuporteChat
+          chat={chat}
+          exibicao={exibicaoSuporte}
+          exibir={exibirSuporte}
+          avisos={avisos}
+          mensagemEmFoco={mensagemEmFoco?.conversaId === chat.sessao?.id ? mensagemEmFoco : undefined}
+          abrirAviso={abrirAviso}
+        />
       </div>
     </WhatsAppLinkProvider>
   );
-};
+}
