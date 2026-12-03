@@ -67,6 +67,20 @@ export async function obterContatoPorCliente(clientePublicId: string, signal?: A
   return data;
 }
 
+export interface ContatoEmailDto {
+  emailCrm: string | null;
+  emailPrincipal: string | null;
+}
+
+export async function obterEmailCliente(clienteId: string, signal: AbortSignal): Promise<ContatoEmailDto> {
+  const { data } = await api.get<ContatoEmailDto>(`/api/contatos/${encodeURIComponent(clienteId)}/email`, { signal });
+  return data;
+}
+
+export async function atualizarEmailCliente(clienteId: string, email: string): Promise<void> {
+  await api.put(`/api/contatos/${encodeURIComponent(clienteId)}/email`, { email });
+}
+
 export async function buscarContatos(
   termo: string,
   limite = 8,

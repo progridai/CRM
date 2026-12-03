@@ -117,11 +117,14 @@ public sealed class AssertivaServico(
             var dados = Desserializar(ultima.Resultado);
             var oficiais = dados.Telefones.Count == 0 ? new HashSet<string>() :
                 await LerNumerosOficiaisAsync(db, cadastro.PessoaId, ct);
+            var emailPrincipal = dados.Emails.Count == 0 ? null :
+                (await ContatoEmailComando.LerAsync(db, cadastro.PessoaId, ct)).EmailPrincipal;
             var dias = Math.Max(0, (int)(agora - ultima.Concluido).TotalDays);
             resultado = new(ultima.Id, ultima.Concluido, ultima.Usuario, dias,
                 ultima.Concluido > agora.AddDays(-prazo), ultima.Resultado is null,
                 dados.Telefones.Select(t => new AssertivaTelefoneDto(t.Numero, t.Tipo, oficiais.Contains(t.Numero))).ToArray(),
-                dados.Emails, ultima.Status);
+                dados.Emails.Select(email => new AssertivaEmailDto(email, ContatoEmailComando.MesmoEmail(email, emailPrincipal))).ToArray(),
+                emailPrincipal, ultima.Status);
         }
 
         return new(config?.Ativa == true, Cpf(cadastro) is not null, prazo, tentativa?.Id, resultado, tentativa);
@@ -249,14 +252,9 @@ public sealed class AssertivaServico(
         var cadastro = await ObterClienteAsync(db, clientePublicId, ct);
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
-        var dadosJson = await db.ExecuteScalarAsync<string?>(new CommandDefinition("""
-            SELECT c.resultado::text FROM crm.assertiva_consulta c
-            CROSS JOIN crm.assertiva_configuracao cfg
-            WHERE c.id = @ConsultaId AND c.cliente_id = @Id AND c.status = 'sucesso'
-                AND c.concluido_em >= now() - make_interval(days => cfg.retencao_dias);
-            """, new { request.ConsultaId, cadastro.Id }, tx, cancellationToken: ct));
+        var dados = await LerResultadoSalvoAsync(db, tx, cadastro.Id, request.ConsultaId, ct);
         var numero = AssertivaClient.NormalizarTelefone(request.Numero ?? "");
-        var telefone = Desserializar(dadosJson).Telefones.SingleOrDefault(t => t.Numero == numero)
+        var telefone = dados.Telefones.SingleOrDefault(t => t.Numero == numero)
             ?? throw new AssertivaFalha(404, "telefone_ausente", "Telefone não disponível no resultado salvo.");
 
         var novoId = await telefones.AdicionarAssertivaAsync(db, tx, cadastro.PessoaId, telefone.Numero, telefone.Tipo, ct);
@@ -270,6 +268,54 @@ public sealed class AssertivaServico(
 
         await tx.CommitAsync(ct);
     }
+
+    public async Task AdicionarEmailAsync(Guid clientePublicId, AdicionarEmailAssertivaRequest request,
+        long usuario, CancellationToken ct)
+    {
+        string email;
+        try
+        {
+            email = ContatoEmailComando.Normalizar(request.Email) ?? throw new FormatException("Informe um e-mail válido.");
+        }
+        catch (FormatException ex)
+        {
+            throw new AssertivaFalha(400, "email_invalido", ex.Message);
+        }
+
+        await using var db = Conectar();
+        var cadastro = await ObterClienteAsync(db, clientePublicId, ct);
+        await db.OpenAsync(ct);
+        await using var tx = await db.BeginTransactionAsync(ct);
+        await ContatoEmailComando.BloquearAsync(db, tx, cadastro.PessoaId, ct);
+
+        var dados = await LerResultadoSalvoAsync(db, tx, cadastro.Id, request.ConsultaId, ct);
+        var emailSalvo = dados.Emails.FirstOrDefault(item => ContatoEmailComando.MesmoEmail(item, email))
+            ?? throw new AssertivaFalha(404, "email_ausente", "E-mail não disponível no resultado salvo.");
+        var atual = (await ContatoEmailComando.LerAsync(db, cadastro.PessoaId, ct, tx)).EmailPrincipal;
+        if (DeveGravarEmail(emailSalvo, atual, request.EmailAtualConfirmado))
+            await ContatoEmailComando.GravarAsync(db, tx, cadastro.PessoaId, emailSalvo.Trim(), usuario, request.ConsultaId, ct);
+
+        await tx.CommitAsync(ct);
+    }
+
+    internal static bool DeveGravarEmail(string emailSalvo, string? atual, string? confirmado)
+    {
+        if (ContatoEmailComando.MesmoEmail(emailSalvo, atual)) return false;
+
+        if (!ContatoEmailComando.MesmoEmail(atual, confirmado))
+            throw new AssertivaFalha(409, "email_alterado", "Confira o e-mail atual do cadastro antes de salvar.");
+
+        return true;
+    }
+
+    private static async Task<AssertivaContatos> LerResultadoSalvoAsync(NpgsqlConnection db, NpgsqlTransaction tx,
+        long clienteId, Guid consultaId, CancellationToken ct) =>
+        Desserializar(await db.ExecuteScalarAsync<string?>(new CommandDefinition("""
+            SELECT c.resultado::text FROM crm.assertiva_consulta c
+            CROSS JOIN crm.assertiva_configuracao cfg
+            WHERE c.id = @consultaId AND c.cliente_id = @clienteId AND c.status = 'sucesso'
+                AND c.concluido_em >= now() - make_interval(days => cfg.retencao_dias);
+            """, new { consultaId, clienteId }, tx, cancellationToken: ct)));
 
     internal async Task AplicarRetencaoAsync(CancellationToken ct)
     {
