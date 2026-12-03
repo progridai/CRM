@@ -35,6 +35,40 @@ export interface Versao {
 export const historicoVersoes: Versao[] = [
   {
     data: '2026-12-03',
+    titulo: 'Cadastro de cliente e telefone na tela Contatos',
+    itens: [
+      {
+        categoria: 'novidade',
+        titulo: 'Novo cliente na tela Contatos',
+        texto: 'Na tela Contatos, o botão Novo cliente abre um formulário para cadastrar a pessoa com CPF ou CNPJ, nome, data de nascimento, telefone e e-mail. Assim não é preciso sair do CRM para incluir um cliente novo.',
+        imagens: [
+          { src: '/versoes/2026-12-03/novo-cliente-botao.webp', legenda: 'Botão Novo cliente no alto da tela Contatos' },
+          { src: '/versoes/2026-12-03/novo-cliente-formulario.png', legenda: 'Formulário para cadastrar o cliente' },
+        ],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Cadastrar cliente na importação',
+        texto: 'Na importação, se o CPF da planilha ainda não estiver cadastrado, a linha rejeitada ganha o botão Cadastrar cliente. O formulário já vem com o CPF e o nome da planilha. Depois de salvar, a planilha é conferida de novo e a linha fica liberada, se os outros dados estiverem certos.',
+        imagens: [
+          { src: '/versoes/2026-12-03/importacao-cadastrar-cliente.webp', legenda: 'Botão Cadastrar cliente na linha rejeitada, no passo Analisar' },
+          { src: '/versoes/2026-12-03/importacao-modal-cadastro.webp', legenda: 'Formulário aberto pela importação, com CPF e nome já preenchidos' },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Telefone na tela Contatos',
+        texto: 'Na tela Contatos, o telefone ficou verde e clicável, como na ficha do negócio, e abre no WhatsApp da Sisnetsul. Ao lado, a engrenagem abre o gerenciador de telefones. Se o cliente ainda não tem número, aparece o botão Adicionar. O botão WhatsApp da coluna de ações foi retirado para as linhas ficarem mais finas.',
+        imagens: [
+          { src: '/versoes/2026-12-03/contatos-telefone-verde.webp', legenda: 'Telefone verde com engrenagem, e Adicionar quando não há número' },
+          { src: '/versoes/2026-12-03/contatos-gerenciar-telefones.webp', legenda: 'Gerenciador de telefones aberto pela engrenagem' },
+        ],
+      },
+    ],
+  },
+
+  {
+    data: '2026-12-03',
     itens: [
       {
         categoria: 'melhoria',
@@ -102,24 +136,6 @@ export const historicoVersoes: Versao[] = [
         titulo: 'Importação mais clara',
         texto: 'Na análise da importação, cada problema agora aparece separado, dizendo qual coluna precisa de ajuste. Linhas rejeitadas ficam em vermelho. A matrícula deixou de ser obrigatória: quando estiver vazia, a linha é importada e aparece um aviso em amarelo.',
         categoria: 'melhoria',
-      },
-      {
-        categoria: 'melhoria',
-        titulo: 'Telefone na tela Contatos',
-        texto: 'Na tela Contatos, o telefone ficou verde e clicável, como na ficha do negócio, e abre no WhatsApp da Sisnetsul. Ao lado, a engrenagem abre o gerenciador de telefones. Se o cliente ainda não tem número, aparece o botão Adicionar. O botão WhatsApp da coluna de ações foi retirado para as linhas ficarem mais finas.',
-        imagens: [
-          { src: '/versoes/2026-12-03/contatos-telefone-verde.png', legenda: 'Telefone verde com engrenagem, e Adicionar quando não há número' },
-          { src: '/versoes/2026-12-03/contatos-gerenciar-telefones.png', legenda: 'Gerenciador de telefones aberto pela engrenagem' },
-        ],
-      },
-      {
-        categoria: 'novidade',
-        titulo: 'Cadastro rápido de cliente',
-        texto: 'Agora dá para cadastrar um cliente novo direto no CRM, pelo botão Novo cliente na tela Contatos. Na importação, quando o CPF ainda não está cadastrado, aparece o botão Cadastrar cliente, que abre o formulário com CPF e nome já preenchidos. Ao salvar, a planilha é conferida de novo e a linha fica liberada, se os outros dados estiverem certos.',
-        imagens: [
-          { src: '/versoes/2026-12-03/cadastro-novo-cliente.png', legenda: 'Formulário de novo cliente' },
-          { src: '/versoes/2026-12-03/importacao-cadastrar-cliente.png', legenda: 'Botão Cadastrar cliente na análise da importação' },
-        ],
       },
     ],
   },
