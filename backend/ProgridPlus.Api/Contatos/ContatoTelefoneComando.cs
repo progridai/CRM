@@ -182,11 +182,11 @@ public sealed partial class ContatoTelefoneComando
         return id;
     }
 
-    private static Task BloquearInclusoesAsync(NpgsqlConnection db, NpgsqlTransaction tx, CancellationToken ct) =>
+    internal static Task BloquearInclusoesAsync(NpgsqlConnection db, NpgsqlTransaction tx, CancellationToken ct) =>
         db.ExecuteAsync(new CommandDefinition(
             "LOCK TABLE core.pessoa_contato IN SHARE ROW EXCLUSIVE MODE;", transaction: tx, cancellationToken: ct));
 
-    private static Task<long> ProximoIdAsync(NpgsqlConnection db, NpgsqlTransaction tx, CancellationToken ct) =>
+    internal static Task<long> ProximoIdAsync(NpgsqlConnection db, NpgsqlTransaction tx, CancellationToken ct) =>
         db.ExecuteScalarAsync<long>(new CommandDefinition(
             "SELECT COALESCE(MAX(id), 0) + 1 FROM core.pessoa_contato;", transaction: tx, cancellationToken: ct));
 

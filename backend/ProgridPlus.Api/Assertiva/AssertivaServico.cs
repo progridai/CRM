@@ -10,7 +10,8 @@ internal sealed record AssertivaConfiguracao(
     string ClientId, string SecretProtegido, bool Ativa, int Finalidade, int PrazoDias, int RetencaoDias, Guid Revisao);
 
 public sealed class AssertivaServico(
-    IConfiguration configuration, AssertivaClient client, AssertivaSegredo segredo, ContatoTelefoneComando telefones)
+    IConfiguration configuration, AssertivaClient client, AssertivaSegredo segredo, ContatoTelefoneComando telefones,
+    ILogger<AssertivaServico> logger)
 {
     private const int PrazoPadrao = 90;
     private const int RetencaoPadrao = 365;
@@ -118,7 +119,7 @@ public sealed class AssertivaServico(
             var oficiais = dados.Telefones.Count == 0 ? new HashSet<string>() :
                 await LerNumerosOficiaisAsync(db, cadastro.PessoaId, ct);
             var emailPrincipal = dados.Emails.Count == 0 ? null :
-                (await ContatoEmailComando.LerAsync(db, cadastro.PessoaId, ct)).EmailPrincipal;
+                await ContatoEmailComando.LerAsync(db, cadastro.PessoaId, ct);
             var dias = Math.Max(0, (int)(agora - ultima.Concluido).TotalDays);
             resultado = new(ultima.Id, ultima.Concluido, ultima.Usuario, dias,
                 ultima.Concluido > agora.AddDays(-prazo), ultima.Resultado is null,
@@ -283,19 +284,35 @@ public sealed class AssertivaServico(
         }
 
         await using var db = Conectar();
-        var cadastro = await ObterClienteAsync(db, clientePublicId, ct);
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
-        await ContatoEmailComando.BloquearAsync(db, tx, cadastro.PessoaId, ct);
+        long pessoaId;
+        bool gravar;
+        try
+        {
+            var cadastro = await ObterClienteAsync(db, clientePublicId, ct, tx);
+            pessoaId = cadastro.PessoaId;
+            var dados = await LerResultadoSalvoAsync(db, tx, cadastro.Id, request.ConsultaId, ct);
+            var emailSalvo = dados.Emails.FirstOrDefault(item => ContatoEmailComando.MesmoEmail(item, email))
+                ?? throw new AssertivaFalha(404, "email_ausente", "E-mail não disponível no resultado salvo.");
 
-        var dados = await LerResultadoSalvoAsync(db, tx, cadastro.Id, request.ConsultaId, ct);
-        var emailSalvo = dados.Emails.FirstOrDefault(item => ContatoEmailComando.MesmoEmail(item, email))
-            ?? throw new AssertivaFalha(404, "email_ausente", "E-mail não disponível no resultado salvo.");
-        var atual = (await ContatoEmailComando.LerAsync(db, cadastro.PessoaId, ct, tx)).EmailPrincipal;
-        if (DeveGravarEmail(emailSalvo, atual, request.EmailAtualConfirmado))
-            await ContatoEmailComando.GravarAsync(db, tx, cadastro.PessoaId, emailSalvo.Trim(), usuario, request.ConsultaId, ct);
+            await ContatoTelefoneComando.BloquearInclusoesAsync(db, tx, ct);
+            var atual = await ContatoEmailComando.LerAsync(db, pessoaId, ct, tx);
+            gravar = DeveGravarEmail(emailSalvo, atual, request.EmailAtualConfirmado);
+            if (gravar)
+                await ContatoEmailComando.GravarAsync(db, tx, pessoaId, emailSalvo.Trim(), ct);
 
-        await tx.CommitAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+
+        if (gravar)
+            logger.LogInformation("E-mail da Assertiva definido como principal no contato {PessoaId} pelo usuário {UsuarioId}.",
+                pessoaId, usuario);
     }
 
     internal static bool DeveGravarEmail(string emailSalvo, string? atual, string? confirmado)
@@ -329,13 +346,14 @@ public sealed class AssertivaServico(
             """, cancellationToken: ct));
     }
 
-    private static async Task<Cliente> ObterClienteAsync(NpgsqlConnection db, Guid clientePublicId, CancellationToken ct) =>
+    private static async Task<Cliente> ObterClienteAsync(NpgsqlConnection db, Guid clientePublicId, CancellationToken ct,
+        NpgsqlTransaction? tx = null) =>
         await db.QuerySingleOrDefaultAsync<Cliente>(new CommandDefinition("""
             SELECT cl.id, p.id AS PessoaId,
                 COALESCE(NULLIF(p.documento_principal_limpo, ''), p.documento_principal) AS Documento
             FROM cadastro.cliente cl JOIN core.pessoa p ON p.id = cl.pessoa_id
             WHERE cl.public_id = @clientePublicId AND p.deleted_at IS NULL;
-            """, new { clientePublicId }, cancellationToken: ct))
+            """, new { clientePublicId }, tx, cancellationToken: ct))
         ?? throw new AssertivaFalha(404, "cliente_ausente", "Cliente não encontrado no cadastro oficial.");
 
     private static Task<AssertivaConfiguracao?> LerConfiguracaoAsync(NpgsqlConnection db, CancellationToken ct) =>

@@ -98,7 +98,6 @@ public sealed class NegociosConsulta
         INNER JOIN crm.negocio_etapa e ON e.id = n.etapa_id
         INNER JOIN cadastro.cliente cl ON cl.id = n.cliente_id
         INNER JOIN core.pessoa p ON p.id = cl.pessoa_id
-        LEFT JOIN crm.pessoa_email_principal email_crm ON email_crm.pessoa_id = p.id
         LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
         LEFT JOIN ultima_recuperacao ur ON ur.negocio_id = n.id
         WHERE n.ativo = true AND n.deleted_at IS NULL

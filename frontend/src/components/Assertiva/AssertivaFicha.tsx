@@ -104,7 +104,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
     setAviso('');
     try {
       await adicionarEmailAssertiva(clienteId, resultado.id, email, emailAtualConfirmado);
-      setAviso('E-mail disponível no cadastro do CRM.');
+      setAviso('E-mail disponível no cadastro do cliente.');
       await Promise.all([recarregar(), onEmailAdicionado?.()]);
     } catch (error) {
       setErro(erroAssertiva(error, 'Falha ao adicionar o e-mail.'));
@@ -226,7 +226,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
               </ul>
               {emailPendente && resultado.emailPrincipal && (
                 <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800">
-                  <p className="wrap-anywhere">Substituir <strong>{resultado.emailPrincipal}</strong> por <strong>{emailPendente}</strong> no CRM?</p>
+                  <p className="wrap-anywhere">Substituir o e-mail principal <strong>{resultado.emailPrincipal}</strong> por <strong>{emailPendente}</strong>?</p>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" className={botao} disabled={ocupado}
                       onClick={() => void adicionarEmail(emailPendente, resultado.emailPrincipal)}>Confirmar substituição</button>
