@@ -39,13 +39,17 @@ public sealed record AtualizarWhatsAppConfiguracaoRequest(
 public sealed record CriarDisparoWhatsAppRequest(
     string Titulo,
     IReadOnlyList<Guid> NegocioIds,
-    string? Tipo = null);
+    string? Tipo = null,
+    string? Parcela = null,
+    string? Seguro = null);
 
 public sealed record WhatsAppPreviewDestinatarioDto(
     Guid NegocioPublicId,
     string Nome,
     string Numero,
-    string Mensagem);
+    string Mensagem,
+    string Parcela,
+    string Seguro);
 
 public sealed record WhatsAppPreviewExcluidoDto(
     Guid NegocioPublicId,
@@ -58,7 +62,8 @@ public sealed record WhatsAppPreviewDto(
     int Aptos,
     int Excluidos,
     IReadOnlyList<WhatsAppPreviewDestinatarioDto> Destinatarios,
-    IReadOnlyList<WhatsAppPreviewExcluidoDto> ItensExcluidos);
+    IReadOnlyList<WhatsAppPreviewExcluidoDto> ItensExcluidos,
+    string MensagemTemplate);
 
 public sealed record WhatsAppDisparoResumoDto(
     Guid PublicId,

@@ -19,6 +19,10 @@ interface WhatsAppDisparoModalProps {
 const getErrorMessage = (error: any) =>
   error?.response?.data?.message ?? error?.message ?? 'Não foi possível preparar o disparo.';
 
+const textoOpcional = (texto: string) => texto.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '') || undefined;
+
+const classeCampo = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
+
 export const WhatsAppDisparoModal: React.FC<WhatsAppDisparoModalProps> = ({
   isOpen,
   negocioIds,
@@ -28,23 +32,34 @@ export const WhatsAppDisparoModal: React.FC<WhatsAppDisparoModalProps> = ({
   onCompleted,
 }) => {
   const [titulo, setTitulo] = useState(tituloInicial);
+  const [parcela, setParcela] = useState('');
+  const [seguro, setSeguro] = useState('');
   const [preview, setPreview] = useState<WhatsAppPreviewDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<WhatsAppDisparoResumoDto | null>(null);
+  const individual = tipo === 'individual' || negocioIds.length === 1;
 
   useEffect(() => {
     if (!isOpen || negocioIds.length === 0) return;
     let active = true;
     setTitulo(tituloInicial);
+    setParcela('');
+    setSeguro('');
     setPreview(null);
     setResultado(null);
     setError(null);
     setLoading(true);
     prepararDisparoWhatsApp({ titulo: tituloInicial, negocioIds, tipo })
       .then((data) => {
-        if (active) setPreview(data);
+        if (!active) return;
+        setPreview(data);
+        const primeiro = data.destinatarios[0];
+        if (individual && primeiro) {
+          setParcela(primeiro.parcela);
+          setSeguro(primeiro.seguro);
+        }
       })
       .catch((requestError) => {
         if (active) setError(getErrorMessage(requestError));
@@ -53,16 +68,31 @@ export const WhatsAppDisparoModal: React.FC<WhatsAppDisparoModalProps> = ({
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [isOpen, negocioIds, tipo, tituloInicial]);
+  }, [isOpen, negocioIds, tipo, tituloInicial, individual]);
 
   if (!isOpen) return null;
+
+  const primeiro = preview?.destinatarios[0];
+  const parcelaEditada = textoOpcional(parcela);
+  const seguroEditado = textoOpcional(seguro);
+  const parcelaSobrescrita = individual && parcela === primeiro?.parcela ? undefined : parcelaEditada;
+  const seguroSobrescrito = individual && seguro === primeiro?.seguro ? undefined : seguroEditado;
+  const mensagem = preview && primeiro && preview.mensagemTemplate.replace(/\{\{([123]|nome)\}\}/gi, (_, variavel: string) => {
+    switch (variavel) {
+      case '2': return parcelaSobrescrita ?? primeiro.parcela;
+      case '3': return seguroSobrescrito ?? primeiro.seguro;
+      default: return primeiro.nome;
+    }
+  });
 
   const enviar = async () => {
     if (!titulo.trim() || !preview?.aptos) return;
     setSending(true);
     setError(null);
     try {
-      const data = await criarDisparoWhatsApp({ titulo: titulo.trim(), negocioIds, tipo });
+      const data = await criarDisparoWhatsApp({
+        titulo: titulo.trim(), negocioIds, tipo, parcela: parcelaSobrescrita, seguro: seguroSobrescrito,
+      });
       setResultado(data);
       onCompleted?.(data);
     } catch (requestError) {
@@ -113,7 +143,7 @@ export const WhatsAppDisparoModal: React.FC<WhatsAppDisparoModalProps> = ({
             <div className="space-y-4">
               <label className="block">
                 <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Título da campanha</span>
-                <input value={titulo} onChange={(event) => setTitulo(event.target.value)} maxLength={200} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
+                <input value={titulo} onChange={(event) => setTitulo(event.target.value)} maxLength={200} className={classeCampo} />
               </label>
 
               {preview && (
@@ -124,11 +154,28 @@ export const WhatsAppDisparoModal: React.FC<WhatsAppDisparoModalProps> = ({
                     <div className="rounded-xl border border-amber-200 p-3 dark:border-amber-900"><p className="text-[10px] font-bold uppercase text-amber-600">Excluídos</p><p className="mt-1 text-xl font-extrabold text-amber-600">{preview.excluidos}</p></div>
                   </div>
 
-                  {preview.destinatarios[0] && (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/50">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Prévia da primeira mensagem</p>
-                      <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-700 dark:text-slate-300">{preview.destinatarios[0].mensagem}</p>
-                    </div>
+                  {primeiro && (
+                    <>
+                      <div>
+                        <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+                          <label className="block">
+                            <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Parcela / competência</span>
+                            <input value={parcela} onChange={(event) => setParcela(event.target.value)} maxLength={7} placeholder="12/2026" disabled={sending} className={classeCampo} />
+                          </label>
+                          <label className="block">
+                            <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Seguro / estipulante</span>
+                            <input value={seguro} onChange={(event) => setSeguro(event.target.value)} maxLength={150} disabled={sending} className={classeCampo} />
+                          </label>
+                        </div>
+                        {!individual && (
+                          <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Deixe cada campo em branco para usar a competência ou o estipulante de cada negócio. Um valor preenchido vale para todos os destinatários.</p>
+                        )}
+                      </div>
+                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Prévia da primeira mensagem</p>
+                        <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-700 dark:text-slate-300">{mensagem}</p>
+                      </div>
+                    </>
                   )}
 
                   <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
