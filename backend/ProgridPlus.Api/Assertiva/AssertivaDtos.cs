@@ -8,13 +8,15 @@ public sealed record SalvarAssertivaRequest(
 
 public sealed record ConsultarAssertivaRequest(Guid OperacaoId, Guid? UltimaTentativaId, bool ConfirmouAntecipacao);
 public sealed record AdicionarTelefoneAssertivaRequest(Guid ConsultaId, string Numero);
+public sealed record AdicionarEmailAssertivaRequest(Guid ConsultaId, string? Email, string? EmailAtualConfirmado);
 
 public sealed record AssertivaTelefone(string Numero, string Tipo);
 public sealed record AssertivaContatos(IReadOnlyList<AssertivaTelefone> Telefones, IReadOnlyList<string> Emails);
 public sealed record AssertivaTelefoneDto(string Numero, string Tipo, bool NoCadastro);
+public sealed record AssertivaEmailDto(string Email, bool NoCadastro);
 public sealed record AssertivaResultadoDto(
     Guid Id, DateTime Data, string Usuario, int DiasDecorridos, bool Recente, bool ResultadoExpirado,
-    IReadOnlyList<AssertivaTelefoneDto> Telefones, IReadOnlyList<string> Emails, string Status);
+    IReadOnlyList<AssertivaTelefoneDto> Telefones, IReadOnlyList<AssertivaEmailDto> Emails, string? EmailPrincipal, string Status);
 
 public sealed record AssertivaFichaDto(
     bool Configurada, bool TemCpf, int PrazoDias, Guid? UltimaTentativaId,

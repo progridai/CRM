@@ -34,6 +34,78 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-03',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Mudar a etapa pela ficha do negócio',
+        texto: 'Agora você pode mudar a etapa do negócio direto na ficha. Em Dados Operacionais, escolha a nova etapa no campo Mudar Etapa do Pipeline. A mudança aparece no Kanban e no histórico do negócio.',
+        imagens: [{
+          src: '/versoes/2026-12-03/ficha-etapa-e-email.png',
+          legenda: 'Ficha do negócio com a engrenagem do e-mail e o campo Mudar Etapa do Pipeline',
+        }],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Filtro por estipulante',
+        texto: 'No WhatsApp e no envio em massa de SMS, clique em Todos os estipulantes para escolher quais negócios quer ver antes de disparar.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-03/filtro-estipulante-whatsapp.png',
+            legenda: 'Filtro Todos os estipulantes na tela de WhatsApp',
+          },
+          {
+            src: '/versoes/2026-12-03/filtro-estipulante-sms.png',
+            legenda: 'Filtro Todos os estipulantes no envio em massa de SMS',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Estipulante na mensagem do WhatsApp',
+        texto: 'Na mensagem inicial do WhatsApp, o nome do seguro passou a ser o estipulante de cada negócio, e não mais um texto fixo. Antes de enviar, dá para conferir e, se precisar, alterar a parcela e o estipulante. No envio em massa, se esses campos forem deixados em branco, cada cliente recebe os dados do próprio negócio.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-03/mensagem-whatsapp-individual.png',
+            legenda: 'Envio individual, com os campos de parcela e estipulante preenchidos com os dados do negócio',
+          },
+          {
+            src: '/versoes/2026-12-03/mensagem-whatsapp-massa.png',
+            legenda: 'Envio em massa, com os campos opcionais para parcela e estipulante',
+          },
+        ],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'E-mail do cliente na ficha',
+        texto: 'Na Visão geral, ao lado do e-mail, clique na engrenagem para incluir ou alterar o e-mail do cliente. Na aba Assertiva, cada e-mail encontrado ganhou o botão Adicionar ao cadastro, no mesmo estilo dos telefones. Se o cliente já tiver outro e-mail, o sistema pede confirmação antes de substituir.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-03/engrenagem-email.png',
+            legenda: 'Engrenagem ao lado do e-mail, na Visão geral da ficha',
+          },
+          {
+            src: '/versoes/2026-12-03/dialogo-email.png',
+            legenda: 'Janela para incluir ou alterar o e-mail do cliente',
+          },
+          {
+            src: '/versoes/2026-12-03/assertiva-adicionar-email.png',
+            legenda: 'Aba Assertiva, com o botão Adicionar ao cadastro nos e-mails encontrados',
+          },
+          {
+            src: '/versoes/2026-12-03/assertiva-confirmar-email.png',
+            legenda: 'Confirmação antes de substituir o e-mail já cadastrado',
+          },
+        ],
+      },
+      {
+        titulo: 'Importação mais clara',
+        texto: 'Na análise da importação, cada problema agora aparece separado, dizendo qual coluna precisa de ajuste. Linhas rejeitadas ficam em vermelho. A matrícula deixou de ser obrigatória: quando estiver vazia, a linha é importada e aparece um aviso em amarelo.',
+        categoria: 'melhoria',
+      },
+    ],
+  },
+  {
     data: '2026-12-02',
     itens: [
       {

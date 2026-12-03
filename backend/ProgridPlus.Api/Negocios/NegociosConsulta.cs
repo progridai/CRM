@@ -1,5 +1,6 @@
 using Dapper;
 using Npgsql;
+using ProgridPlus.Api.Contatos;
 
 namespace ProgridPlus.Api.Negocios;
 
@@ -26,7 +27,7 @@ public sealed class NegociosConsulta
         ORDER BY ordem ASC;
         """;
 
-    private const string QueryNegocios = """
+    private const string QueryNegocios = $"""
         WITH ultima_recuperacao AS (
             SELECT
                 h.negocio_id,
@@ -87,16 +88,7 @@ public sealed class NegociosConsulta
                   pc.id
                 LIMIT 1
             ) AS TelefonePrincipal,
-            (
-                SELECT BTRIM(pc.valor)
-                FROM core.pessoa_contato pc
-                WHERE pc.pessoa_id = cl.pessoa_id
-                  AND UPPER(pc.tipo_contato) = 'EMAIL'
-                  AND pc.ativo = true
-                  AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
-                ORDER BY pc.principal DESC NULLS LAST, pc.id
-                LIMIT 1
-            ) AS EmailPrincipal,
+            {ContatoEmailComando.EmailEfetivo} AS EmailPrincipal,
             (
                 SELECT COUNT(*)
                 FROM crm.atividade a

@@ -13,6 +13,8 @@ export interface ImportacaoNegociosLogDto {
   referencia?: string;
   valor?: number;
   competencia: { mes: number; ano: number } | null;
+  competenciaTexto: string;
+  alertas: string[];
   clienteChave: string | null;
 }
 

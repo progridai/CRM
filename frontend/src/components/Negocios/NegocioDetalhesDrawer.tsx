@@ -4,6 +4,7 @@ import { getWebApoliceClienteUrl } from '../../config/webApolice';
 import { listarImportacoesNegocio, type NegocioDto, type EtapaDto, type NegocioImportacaoDto } from '../../services/negociosService';
 import { obterContatoPorCliente, type ContatoDto } from '../../services/contatosService';
 import { GerenciarTelefonesModal } from '../Contatos/GerenciarTelefonesModal';
+import { EmailPrincipal } from '../Contatos/EmailPrincipal';
 import { DealHistoryTimeline } from './DealHistoryTimeline';
 import { NegociosDoCliente } from './NegociosDoCliente';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
@@ -22,6 +23,7 @@ interface NegocioDetalhesDrawerProps {
   etapas: EtapaDto[];
   isOpen: boolean;
   onClose: () => void;
+  onUpdateEtapa: (negocioPublicId: string, etapaCodigo: string) => Promise<boolean>;
   onAtividadeRegistrada?: () => void;
   onTelefonesAtualizados: () => Promise<void> | void;
   onResponsavelAtualizado: () => Promise<void> | void;
@@ -150,6 +152,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   etapas,
   isOpen,
   onClose,
+  onUpdateEtapa,
   onAtividadeRegistrada,
   onTelefonesAtualizados,
   onResponsavelAtualizado,
@@ -204,6 +207,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const [historico, setHistorico] = useState<any[]>([]);
   const [loadingHistorico, setLoadingHistorico] = useState(false);
+  const consultaHistorico = useRef(0);
+  const [salvandoEtapa, setSalvandoEtapa] = useState(false);
+  const [erroEtapa, setErroEtapa] = useState(false);
   const [cargas, setCargas] = useState<{ negocioId: string; itens?: NegocioImportacaoDto[] }>();
   const negocioId = negocio?.publicId;
 
@@ -223,15 +229,34 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const loadHistorico = async () => {
     if (!negocio) return;
+    const consulta = ++consultaHistorico.current;
     setLoadingHistorico(true);
     try {
       const { listarHistorico } = await import('../../services/negociosService');
       const data = await listarHistorico(negocio.publicId);
-      setHistorico(data);
+      if (consulta === consultaHistorico.current) setHistorico(data);
     } catch (err) {
       console.error(err);
     } finally {
-      setLoadingHistorico(false);
+      if (consulta === consultaHistorico.current) setLoadingHistorico(false);
+    }
+  };
+
+  const alterarEtapa = async (etapaCodigo: string) => {
+    if (!negocio || salvandoEtapa || etapaCodigo === negocio.etapaCodigo) return;
+
+    setSalvandoEtapa(true);
+    setErroEtapa(false);
+    try {
+      if (await onUpdateEtapa(negocio.publicId, etapaCodigo)) {
+        void loadHistorico();
+      } else {
+        setErroEtapa(true);
+      }
+    } catch {
+      setErroEtapa(true);
+    } finally {
+      setSalvandoEtapa(false);
     }
   };
 
@@ -286,11 +311,6 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const etapasPorCodigo = new Map(etapas.map(etapa => [etapa.codigo, etapa]));
   const etapaAtual = etapasPorCodigo.get(negocio.etapaCodigo);
-  const email = negocio.emailPrincipal?.trim();
-  const separadorEmail = email?.lastIndexOf('@') ?? -1;
-  const linkEmail = email && separadorEmail > 0 && separadorEmail < email.length - 1
-    ? `mailto:${encodeURIComponent(email.slice(0, separadorEmail))}@${encodeURIComponent(email.slice(separadorEmail + 1))}`
-    : null;
   const meses = [...negocio.mesesCobranca].sort().reverse();
   const contextoMes = `${negocio.publicId}|${mesCobrancaDaTela}`;
   const mesPadrao = meses.includes(mesCobrancaDaTela) ? mesCobrancaDaTela : meses[0];
@@ -429,7 +449,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
         {/* Content */}
         {/* Drawer Scrollable Body */}
         <div ref={corpoRef} className="flex-1 overflow-y-auto p-6 flex flex-col gap-6 custom-scrollbar">
-          {activeTab === 'assertiva' && clienteId && <AssertivaFicha key={clienteId} clienteId={clienteId} />}
+          {activeTab === 'assertiva' && clienteId && (
+            <AssertivaFicha key={clienteId} clienteId={clienteId} onEmailAdicionado={onTelefonesAtualizados} />
+          )}
           {activeTab === 'sms' && clienteId && (
             <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} />
           )}
@@ -477,19 +499,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </div>
                 </div>
 
-                <div className="col-span-2 flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">E-mail</span>
-                  {linkEmail ? (
-                    <a
-                      href={linkEmail}
-                      className="mt-0.5 self-start max-w-full wrap-anywhere text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors"
-                    >
-                      {email}
-                    </a>
-                  ) : (
-                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">—</span>
-                  )}
-                </div>
+                <EmailPrincipal key={negocio.clientePublicId} clienteId={negocio.clientePublicId}
+                  email={negocio.emailPrincipal} onSaved={onTelefonesAtualizados} />
 
                 {/* Matrícula */}
                 <div className="flex flex-col">
@@ -558,16 +569,21 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 </div>
 
                 {/* Mudar Etapa do Pipeline */}
-                <div className="flex flex-col col-span-2 mt-2">
+                <label className="flex flex-col col-span-2 mt-2">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">Mudar Etapa do Pipeline</span>
                   <select
+                    aria-label="Alterar etapa do pipeline"
                     value={negocio.etapaCodigo}
-                    disabled
-                    className="w-full h-9 px-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 outline-none cursor-not-allowed opacity-80"
+                    onChange={(event) => void alterarEtapa(event.target.value)}
+                    disabled={salvandoEtapa || etapas.length === 0}
+                    className="w-full h-9 px-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-80"
                   >
-                    <option value={negocio.etapaCodigo}>{etapaAtual?.nome || '—'}</option>
+                    {!etapaAtual && <option value={negocio.etapaCodigo} disabled>Etapa atual indisponível</option>}
+                    {etapas.map(etapa => <option key={etapa.publicId} value={etapa.codigo}>{etapa.nome}</option>)}
                   </select>
-                </div>
+                  {salvandoEtapa && <span role="status" className="mt-1 text-xs text-slate-500 dark:text-slate-400">Salvando etapa…</span>}
+                  {erroEtapa && <span role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">Não foi possível mover o negócio.</span>}
+                </label>
 
                 {/* Observações do negócio */}
                 <div className="col-span-2 mt-1 flex flex-col gap-1.5 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">

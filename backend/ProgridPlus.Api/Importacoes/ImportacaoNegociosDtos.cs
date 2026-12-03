@@ -64,7 +64,9 @@ public sealed record ImportacaoNegociosLogDto(
     string? Referencia,
     decimal? Valor,
     PeriodoCompetenciaDto? Competencia,
-    string? ClienteChave);
+    string? ClienteChave,
+    string CompetenciaTexto,
+    IReadOnlyList<string> Alertas);
 
 public sealed record ImportacaoOperacaoDto(
     Guid PublicId,

@@ -30,7 +30,7 @@ export const NegociosPage: React.FC = () => {
   const consultaAtual = useRef<AbortController | null>(null);
   const [erro, setErro]         = useState<string | null>(null);
   const [modalAberto, setModalAberto] = useState(false);
-  const [selectedNegocio, setSelectedNegocio] = useState<NegocioDto | null>(null);
+  const [negocioAberto, setSelectedNegocio] = useState<NegocioDto | null>(null);
   const [quickActivitiesOpen, setQuickActivitiesOpen] = useState(false);
   const [whatsAppNegocioIds, setWhatsAppNegocioIds] = useState<string[]>([]);
   const [filters, setFilters] = useState<NegociosFilters>(() => ({
@@ -40,6 +40,9 @@ export const NegociosPage: React.FC = () => {
 
   const filtrosAplicados = useDeferredValue(filters);
   const negociosFiltrados = useMemo(() => filterNegocios(negocios, filtrosAplicados), [negocios, filtrosAplicados]);
+  const selectedNegocio = negocioAberto
+    ? negocios.find(negocio => negocio.publicId === negocioAberto.publicId) ?? negocioAberto
+    : null;
   const clienteSelecionadoId = selectedNegocio?.clientePublicId;
   const negociosCliente = useMemo(() => clienteSelecionadoId
     ? negocios.filter(negocio => negocio.clientePublicId === clienteSelecionadoId)
@@ -110,11 +113,11 @@ export const NegociosPage: React.FC = () => {
 
   const handleDropCards = useCallback(async (negocioPublicIds: string[], novaEtapaCodigo: string) => {
     const novaEtapa = etapas.find(e => e.codigo === novaEtapaCodigo);
-    if (!novaEtapa) return;
+    if (!novaEtapa) return false;
 
     const ids = new Set(negocioPublicIds);
     const movimentos = negocios.filter(n => ids.has(n.publicId) && n.etapaCodigo !== novaEtapaCodigo);
-    if (!movimentos.length) return;
+    if (!movimentos.length) return false;
 
     const etapasAnteriores = new Map(movimentos.map(n => [n.publicId, n.etapaCodigo]));
     setNegocios(prev => prev.map(n => etapasAnteriores.has(n.publicId) ? { ...n, etapaCodigo: novaEtapaCodigo } : n));
@@ -127,6 +130,7 @@ export const NegociosPage: React.FC = () => {
     }
     if (falharam.size < movimentos.length) await carregarDados();
     if (falharam.size) setErro(`Não foi possível mover ${falharam.size} negócio(s).`);
+    return falharam.size === 0;
   }, [negocios, etapas, carregarDados]);
 
   return (
@@ -202,6 +206,7 @@ export const NegociosPage: React.FC = () => {
           mesCobrancaDaTela={filtrosAplicados.mesCobranca}
           etapas={etapas}
           onClose={() => setSelectedNegocio(null)}
+          onUpdateEtapa={(id, etapa) => handleDropCards([id], etapa)}
           onAtividadeRegistrada={carregarDados}
           onTelefonesAtualizados={carregarDados}
           onResponsavelAtualizado={carregarDados}

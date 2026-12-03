@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { isAxiosError } from 'axios';
+import { Loader2, RefreshCw } from 'lucide-react';
 import {
-  adicionarTelefoneAssertiva, consultarAssertiva, erroAssertiva, obterFichaAssertiva, obterHistoricoAssertiva,
+  adicionarEmailAssertiva, adicionarTelefoneAssertiva, consultarAssertiva, erroAssertiva, obterFichaAssertiva, obterHistoricoAssertiva,
   type AssertivaFicha as Ficha, type AssertivaHistorico, type AssertivaTelefone,
 } from '../../services/assertivaService';
 
@@ -17,7 +18,11 @@ const dataHora = (data: string) => new Date(data).toLocaleString('pt-BR');
 const tempo = (dias: number) => dias === 0 ? 'há menos de um dia' : dias === 1 ? 'há 1 dia' : `há ${dias} dias`;
 const formatarTelefone = (numero: string) => `(${numero.slice(0, 2)}) ${numero.slice(2, -4)}-${numero.slice(-4)}`;
 
-export function AssertivaFicha({ clienteId, onTelefoneAdicionado }: { clienteId: string; onTelefoneAdicionado?: () => void }) {
+export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicionado }: {
+  clienteId: string;
+  onTelefoneAdicionado?: () => void;
+  onEmailAdicionado?: () => Promise<void> | void;
+}) {
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState(false);
@@ -26,6 +31,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado }: { clienteId:
   const [revisando, setRevisando] = useState(false);
   const [confirmado, setConfirmado] = useState(false);
   const [telefone, setTelefone] = useState<AssertivaTelefone | null>(null);
+  const [emailPendente, setEmailPendente] = useState<string | null>(null);
   const [historico, setHistorico] = useState(false);
   const resultado = ficha?.ultimaConsulta;
 
@@ -43,6 +49,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado }: { clienteId:
   }, [clienteId]);
 
   async function recarregar() {
+    setEmailPendente(null);
     try {
       setFicha(await obterFichaAssertiva(clienteId));
     } catch (error) {
@@ -55,6 +62,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado }: { clienteId:
     if (!ficha || ocupado || (resultado?.recente && !confirmado)) return;
 
     setOcupado(true);
+    setEmailPendente(null);
     setRevisando(false);
     setConfirmado(false);
     setErro('');
@@ -88,7 +96,27 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado }: { clienteId:
     }
   }
 
-  if (carregando) return <p role="status" className="text-sm text-slate-500">Carregando dados salvos…</p>;
+  async function adicionarEmail(email: string, emailAtualConfirmado: string | null) {
+    if (!resultado || ocupado) return;
+
+    setOcupado(true);
+    setErro('');
+    setAviso('');
+    try {
+      await adicionarEmailAssertiva(clienteId, resultado.id, email, emailAtualConfirmado);
+      setAviso('E-mail disponível no cadastro do cliente.');
+      await Promise.all([recarregar(), onEmailAdicionado?.()]);
+    } catch (error) {
+      setErro(erroAssertiva(error, 'Falha ao adicionar o e-mail.'));
+      if (isAxiosError(error) && error.response?.status === 409) await recarregar();
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  if (carregando) return <p role="status" className="flex items-center gap-2 text-sm text-slate-500">
+    <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> Carregando dados salvos…
+  </p>;
 
   return (
     <div className="space-y-4 text-sm">
@@ -146,7 +174,9 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado }: { clienteId:
                 </div>
               )
             )}
-            {ocupado && <p role="status" className="text-xs text-slate-500">Processando…</p>}
+            {ocupado && <p role="status" className="flex items-center gap-2 text-xs text-slate-500">
+              <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> Processando…
+            </p>}
             {ficha.ultimaTentativa?.status === 'pendente' && (
               <button type="button" className={`${botao} inline-flex items-center gap-2`} disabled={ocupado} onClick={() => void recarregar()}>
                 <RefreshCw className="h-3.5 w-3.5" /> Recarregar dados salvos
@@ -181,7 +211,29 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado }: { clienteId:
           {!!resultado?.emails.length && (
             <section className={painel}>
               <h3 className="font-semibold">E-mails</h3>
-              <ul className="space-y-1 break-all">{resultado.emails.map((email) => <li key={email}>{email}</li>)}</ul>
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {resultado.emails.map((item) => (
+                  <li key={item.email} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                    <span className="min-w-0 wrap-anywhere">{item.email}</span>
+                    {item.noCadastro ? <button type="button" disabled className="text-xs text-emerald-700 dark:text-emerald-400">Já cadastrado</button> : (
+                      <button type="button" className={botao} disabled={ocupado} onClick={() => {
+                        if (resultado.emailPrincipal) setEmailPendente(item.email);
+                        else void adicionarEmail(item.email, null);
+                      }}>Adicionar ao cadastro</button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {emailPendente && resultado.emailPrincipal && (
+                <div className="space-y-2 rounded-lg bg-slate-50 p-3 dark:bg-slate-800">
+                  <p className="wrap-anywhere">Substituir o e-mail principal <strong>{resultado.emailPrincipal}</strong> por <strong>{emailPendente}</strong>?</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className={botao} disabled={ocupado}
+                      onClick={() => void adicionarEmail(emailPendente, resultado.emailPrincipal)}>Confirmar substituição</button>
+                    <button type="button" className={botao} disabled={ocupado} onClick={() => setEmailPendente(null)}>Cancelar</button>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 

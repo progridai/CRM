@@ -169,7 +169,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                     Cliente = registro.Cliente.Id,
                     Etapa = etapa,
                     Operador = registro.OperadorId,
-                    Referencia = linha.Matricula,
+                    Referencia = linha.Matricula.Length == 0 ? null : linha.Matricula,
                     registro.Valor,
                     Ano = linha.CompetenciaAno,
                     Mes = linha.CompetenciaMes,
@@ -241,50 +241,44 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         var candidatos = new List<Registro>();
         var logs = new List<ImportacaoNegociosLogDto>();
         var valorEncontrado = 0m;
+        var repetidasSemMatricula = IdentificarLinhasRepetidasSemMatricula(planilha.Linhas);
         foreach (var linha in planilha.Linhas)
         {
             var cpf = NormalizarCpf(linha.Cpf);
-            var valor = LerPremio(linha.Premio);
-            valorEncontrado += valor ?? 0m;
             var localizados = cpf is null ? [] : clientes[cpf].ToArray();
-            string? erro = null;
+            var erros = ValidarCampos(linha, cpf, localizados.Length, repetidasSemMatricula.Contains(linha.Ordem), out var valor);
+            valorEncontrado += valor ?? 0m;
             Negocio? existente = null;
             long? indicado = null;
             var reiniciado = false;
             var indicacaoInvalida = false;
-            if (cpf is null || localizados.Length != 1)
-                erro = "CPF inválido, não cadastrado ou associado a mais de um cliente no WebApólice.";
-            else if (linha.Matricula.Length is 0 or > 50 || linha.Estipulante.Length is 0 or > 150)
-                erro = "Estipulante ou referência do contrato/matrícula ausente ou inválida.";
-            else if (linha.CompetenciaMes == 0)
-                erro = "Competência inválida. Informe mês e ano da parcela.";
-            else if (valor is null)
-                erro = "Prêmio inválido. Informe o valor individual positivo da dívida.";
-            else
+            if (erros.Count == 0)
             {
                 var negocios = existentePorCliente[localizados[0].Id];
                 var mesmoPeriodo = negocios.Where(n => n.Mes == linha.CompetenciaMes && n.Ano == linha.CompetenciaAno
                     && ChaveTexto(n.Origem) == ChaveTexto(linha.Estipulante)).ToArray();
                 var correspondencias = mesmoPeriodo.Where(n => ChaveTexto(n.Referencia) == ChaveTexto(linha.Matricula)).ToArray();
-                if (linha.NegocioPublicId.Length > 0)
+                if (linha.Matricula.Length == 0 && correspondencias.Length > 1)
+                    erros.Add("Mais de um negócio já cadastrado tem o mesmo CPF, ESTIPULANTE e COMPETENCIA sem referência. Preencha a coluna MATRICULA para identificar o contrato.");
+                else if (linha.NegocioPublicId.Length > 0)
                 {
-                    if (!Guid.TryParse(linha.NegocioPublicId, out var id) ||
-                        (existente = correspondencias.SingleOrDefault(n => n.PublicId == id)) is null)
-                        erro = "ID Negócio CRM incompatível com o CPF, a referência ou a competência.";
+                    var id = Guid.Parse(linha.NegocioPublicId);
+                    if ((existente = correspondencias.SingleOrDefault(n => n.PublicId == id)) is null)
+                        erros.Add("ID NEGÓCIO CRM incompatível com as colunas CPF, ESTIPULANTE, COMPETENCIA ou matrícula/referência. Confira a identificação do contrato.");
                 }
                 else if (correspondencias.Length > 1)
-                    erro = "Mais de um negócio corresponde a este segurado, estipulante, referência e competência.";
-                else if (correspondencias.Length == 0 && linha.Matricula.All(char.IsAsciiDigit) &&
+                    erros.Add("Mais de um negócio já cadastrado tem o mesmo CPF, ESTIPULANTE, COMPETENCIA e matrícula/referência. Informe a coluna ID NEGÓCIO CRM para identificar o negócio.");
+                else if (correspondencias.Length == 0 && linha.Matricula.Length > 0 && linha.Matricula.All(char.IsAsciiDigit) &&
                     mesmoPeriodo.Any(n => n.Referencia is { Length: > 0 } referencia && referencia.All(char.IsAsciiDigit)
                         && referencia.TrimStart('0') == linha.Matricula.TrimStart('0')))
-                    erro = "A referência difere de uma parcela cadastrada apenas por zeros à esquerda. Confira a identificação.";
+                    erros.Add("A matrícula/referência da planilha difere da cadastrada apenas pelos zeros à esquerda. Confira a coluna MATRICULA, APOLICE, CONTRATO ou REFERENCIA.");
                 else
                     existente = correspondencias.SingleOrDefault();
 
-                if (erro is null && existente is not null && existente.Valor != valor)
-                    erro = "O prêmio diverge do valor cadastrado para a mesma parcela. Confira antes de importar.";
+                if (existente is not null && existente.Valor != valor)
+                    erros.Add($"Prêmio (coluna PREMIO: {ValorExibido(linha.Premio)}) diferente do valor cadastrado para a parcela ({existente.Valor.ToString("N2", CultureInfo.GetCultureInfo("pt-BR"))}). Confira o valor antes de importar.");
                 reiniciado = existente is not null && resetaveis.Contains(existente.Id);
-                if (erro is null && (existente is null || reiniciado) && linha.Cobrador.Length > 0)
+                if (erros.Count == 0 && (existente is null || reiniciado) && linha.Cobrador.Length > 0)
                 {
                     var cobradoras = ativos.Where(u => NormalizarNome(u.Nome) == NormalizarNome(linha.Cobrador)
                         || NormalizarNome(u.Username) == NormalizarNome(linha.Cobrador)).ToArray();
@@ -293,12 +287,12 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                     {
                         indicacaoInvalida = modo == "limpar";
                         if (!indicacaoInvalida && !negocios.Any(n => n.OperadorId.HasValue))
-                            erro = "Cobradora informada não corresponde a um único usuário ativo.";
+                            erros.Add(CobradorInvalido);
                     }
                 }
             }
-            if (erro is not null)
-                logs.Add(Log(linha, "nao_importado", erro, valor, localizados.Length == 1 ? localizados[0].Id : null));
+            if (erros.Count > 0)
+                logs.Add(Log(linha, "nao_importado", string.Join("; ", erros), valor, localizados.Length == 1 ? localizados[0].Id : null));
             else
                 candidatos.Add(new Registro(linha, localizados[0], valor!.Value, existente, indicado,
                     reiniciado ? null : existente?.OperadorId,
@@ -313,7 +307,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 registros.Add(grupo.First());
             else
                 logs.AddRange(grupo.Select(r => Log(r.Linha, "nao_importado",
-                    "A planilha repete este segurado, estipulante, referência e competência. Resolva a ambiguidade na origem.", r.Valor, r.Cliente.Id)));
+                    "A planilha repete a mesma combinação de CPF, ESTIPULANTE, COMPETENCIA e matrícula/referência. Remova a repetição ou corrija os dados do contrato.", r.Valor, r.Cliente.Id)));
         }
 
         var registrosAptos = ResolverResponsaveis(registros, existentePorCliente, usuarios, logs);
@@ -377,14 +371,19 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 .Select(n => n.OperadorId).OfType<long>().Distinct().ToArray();
             var elegiveis = grupo.Where(r => !r.IndicacaoInvalida || fixos.Length > 0).ToArray();
             foreach (var r in grupo.Where(r => r.IndicacaoInvalida && fixos.Length == 0))
-                logs.Add(Log(r.Linha, "nao_importado", "Cobradora informada não corresponde a um único usuário ativo.", r.Valor, r.Cliente.Id));
+                logs.Add(Log(r.Linha, "nao_importado", CobradorInvalido, r.Valor, r.Cliente.Id));
             var indicados = elegiveis.Select(r => r.Indicado).OfType<long>().Distinct().ToArray();
             var preferidos = fixos.Length > 0 ? fixos : indicados;
-            if (preferidos.Length > 1 || (preferidos is [var responsavel] &&
-                (!usuarios.TryGetValue(responsavel, out var u) || !u.Ativo)))
+            var problemaResponsavel = preferidos.Length > 1
+                ? fixos.Length > 0
+                    ? "O cliente da coluna CPF tem mais de uma cobradora no CRM. Revise os responsáveis no cadastro."
+                    : "Linhas do mesmo CPF indicam cobradoras diferentes na coluna COBRADOR. Informe uma única cobradora para esse cliente."
+                : preferidos is [var responsavel] && (!usuarios.TryGetValue(responsavel, out var u) || !u.Ativo)
+                    ? "A cobradora cadastrada para o cliente da coluna CPF está inativa ou indisponível. Revise o responsável no CRM."
+                    : null;
+            if (problemaResponsavel is not null)
             {
-                logs.AddRange(elegiveis.Select(r => Log(r.Linha, "nao_importado",
-                    "Segurado com responsáveis conflitantes ou responsável anterior inativo. Revise a atribuição.", r.Valor, r.Cliente.Id)));
+                logs.AddRange(elegiveis.Select(r => Log(r.Linha, "nao_importado", problemaResponsavel, r.Valor, r.Cliente.Id)));
                 continue;
             }
 
@@ -547,24 +546,14 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         return datas;
     }
 
-    private static ImportacaoNegociosLogDto Log(ImportacaoPlanilhaLinha linha, string status, string mensagem, decimal? valor, long? clienteId)
+    internal static ImportacaoNegociosLogDto Log(ImportacaoPlanilhaLinha linha, string status, string mensagem, decimal? valor, long? clienteId)
     {
         var cpf = NormalizarCpf(linha.Cpf);
         return new ImportacaoNegociosLogDto(linha.Ordem, linha.Aba, linha.Linha, status, mensagem,
             linha.Nome, cpf is null ? null : $"***.***.{cpf[6..9]}-{cpf[9..]}", linha.Matricula, valor,
             linha.CompetenciaMes == 0 ? null : new PeriodoCompetenciaDto(linha.CompetenciaMes, linha.CompetenciaAno),
-            clienteId?.ToString(CultureInfo.InvariantCulture));
-    }
-
-    private static decimal? LerPremio(string raw)
-    {
-        var limpo = raw.Replace("R$", string.Empty, StringComparison.OrdinalIgnoreCase).Trim();
-        var cultura = limpo.LastIndexOf(',') > limpo.LastIndexOf('.')
-            ? CultureInfo.GetCultureInfo("pt-BR") : CultureInfo.InvariantCulture;
-        if (!decimal.TryParse(limpo, NumberStyles.Number | NumberStyles.AllowExponent, cultura, out var valor)
-            || valor is < 0.005m or > 999_999_999_999.99m)
-            return null;
-        return decimal.Round(valor, 2, MidpointRounding.AwayFromZero);
+            clienteId?.ToString(CultureInfo.InvariantCulture), linha.Original.CompetenciaTexto,
+            status != "nao_importado" && linha.Matricula.Length == 0 ? [AlertaMatricula] : []);
     }
 
     private static string? NormalizarCpf(string raw)

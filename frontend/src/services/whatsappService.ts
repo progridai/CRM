@@ -43,6 +43,8 @@ export interface CriarDisparoWhatsAppPayload {
   titulo: string;
   negocioIds: string[];
   tipo?: 'individual' | 'massa';
+  parcela?: string;
+  seguro?: string;
 }
 
 export interface WhatsAppPreviewDestinatarioDto {
@@ -50,6 +52,8 @@ export interface WhatsAppPreviewDestinatarioDto {
   nome: string;
   numero: string;
   mensagem: string;
+  parcela: string;
+  seguro: string;
 }
 
 export interface WhatsAppPreviewExcluidoDto {
@@ -65,6 +69,7 @@ export interface WhatsAppPreviewDto {
   excluidos: number;
   destinatarios: WhatsAppPreviewDestinatarioDto[];
   itensExcluidos: WhatsAppPreviewExcluidoDto[];
+  mensagemTemplate: string;
 }
 
 export interface WhatsAppDisparoResumoDto {

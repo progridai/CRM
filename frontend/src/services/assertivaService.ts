@@ -21,6 +21,11 @@ export interface AssertivaTelefone {
   noCadastro: boolean;
 }
 
+export interface AssertivaEmail {
+  email: string;
+  noCadastro: boolean;
+}
+
 export interface AssertivaHistorico {
   id: string;
   data: string;
@@ -41,7 +46,8 @@ export interface AssertivaResultado {
   recente: boolean;
   resultadoExpirado: boolean;
   telefones: AssertivaTelefone[];
-  emails: string[];
+  emails: AssertivaEmail[];
+  emailPrincipal: string | null;
 }
 
 export interface AssertivaFicha {
@@ -91,6 +97,10 @@ export async function obterHistoricoAssertiva(clienteId: string, pagina: number,
 
 export async function adicionarTelefoneAssertiva(clienteId: string, consultaId: string, numero: string) {
   await api.post(`/api/contatos/${clienteId}/telefones/assertiva`, { consultaId, numero });
+}
+
+export async function adicionarEmailAssertiva(clienteId: string, consultaId: string, email: string, emailAtualConfirmado: string | null) {
+  await api.post(`/api/contatos/${clienteId}/email/assertiva`, { consultaId, email, emailAtualConfirmado });
 }
 
 export function erroAssertiva(error: unknown, fallback: string): string {
