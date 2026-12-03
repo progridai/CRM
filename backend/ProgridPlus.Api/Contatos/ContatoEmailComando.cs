@@ -100,7 +100,8 @@ public sealed class ContatoEmailComando(IConfiguration configuration, ILogger<Co
             FOR UPDATE;
             """, new { pessoaId }, tx, cancellationToken: ct));
         var existente = EncontrarEmailAtivo(ativos, email);
-        var id = existente?.Id ?? await ContatoTelefoneComando.ProximoIdAsync(db, tx, ct);
+        var reserva = existente is null ? await ContatoTelefoneComando.ProximoIdAsync(db, tx, ct) : null;
+        var id = existente?.Id ?? reserva!.Id;
         var valorNormalizado = email.ToLowerInvariant();
 
         await db.ExecuteAsync(new CommandDefinition($"""
@@ -115,6 +116,7 @@ public sealed class ContatoEmailComando(IConfiguration configuration, ILogger<Co
                 INSERT INTO core.pessoa_contato (id, pessoa_id, tipo_contato, valor, valor_normalizado, principal, observacao, ativo, created_at)
                 VALUES (@id, @pessoaId, 'EMAIL', @email, @valorNormalizado, true, NULL, true, now());
                 """, new { id, pessoaId, email, valorNormalizado }, tx, cancellationToken: ct));
+            await reserva!.AvancarAsync(db, tx, id, ct);
             return;
         }
 

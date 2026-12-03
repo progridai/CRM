@@ -24,6 +24,7 @@ public sealed class SuporteController(CrmDbContext db, IOptions<SuporteOpcoes> o
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
     public sealed record CriarConversaBody(string Modo);
+    public sealed record MarcarLidasBody(Guid[] Ids);
     public sealed record RespostaBody(Guid ConversaId, Guid? EmRespostaA, string Texto, string? TrelloCardUrl);
 
     public sealed class MensagemForm
@@ -78,6 +79,25 @@ public sealed class SuporteController(CrmDbContext db, IOptions<SuporteOpcoes> o
         return Ok(await db.Set<SuporteMensagem>().Where(m => m.ConversaId == id)
             .OrderBy(m => m.CriadoEm).ThenBy(m => m.Id)
             .Select(SuporteMensagemDto.Projetar).ToListAsync(ct));
+    }
+
+    [HttpGet("nao-lidas")]
+    public async Task<IActionResult> ListarNaoLidas(CancellationToken ct) =>
+        Ok(await SuporteLeitura.ListarAsync(MinhasConversas, ct));
+
+    [HttpPost("mensagens/marcar-lidas")]
+    public async Task<IActionResult> MarcarLidas(MarcarLidasBody body, CancellationToken ct)
+    {
+        if (body.Ids.Length > 100)
+            return BadRequest(new { mensagem = "Informe até 100 mensagens." });
+
+        if (body.Ids.Length > 0)
+        {
+            var agora = DateTime.UtcNow;
+            await SuporteLeitura.ParaMarcar(MinhasConversas, body.Ids)
+                .ExecuteUpdateAsync(set => set.SetProperty(m => m.LidaEm, agora), ct);
+        }
+        return NoContent();
     }
 
     [HttpPost("conversas/{id:guid}/mensagens")]

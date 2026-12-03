@@ -18,10 +18,24 @@ export interface MensagemSuporte {
   trelloCardUrl: string | null;
   statusEnvio: 'pendente' | 'enviado' | 'erro' | null;
   emRespostaA: string | null;
+  lidaEm: string | null;
   anexos: AnexoSuporte[];
 }
 
+export type MensagemNaoLidaSuporte = Pick<MensagemSuporte,
+  'id' | 'texto' | 'criadoEm' | 'trelloCardUrl' | 'emRespostaA' | 'anexos'
+> & { conversaId: string; modo: ModoSuporte };
+
 const base = '/api/suporte';
+
+export async function listarNaoLidasSuporte(signal: AbortSignal) {
+  const { data } = await api.get<MensagemNaoLidaSuporte[]>(`${base}/nao-lidas`, { signal, timeout: 10_000 });
+  return data;
+}
+
+export async function marcarLidasSuporte(ids: string[], signal: AbortSignal) {
+  await api.post(`${base}/mensagens/marcar-lidas`, { ids }, { signal, timeout: 10_000 });
+}
 
 export async function consultarStatusSuporte(signal: AbortSignal) {
   const { data } = await api.get<{ disponivel: boolean }>(`${base}/status`, { signal, timeout: 10_000 });

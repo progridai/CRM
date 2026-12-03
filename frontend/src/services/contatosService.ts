@@ -1,5 +1,27 @@
 import { api } from './api';
 
+export interface CriarClienteRequest {
+  tipoPessoa: 'F' | 'J';
+  documento: string;
+  nome: string;
+  dataNascimento: string;
+  sexo?: 1 | 2;
+  telefone?: string;
+  email?: string;
+}
+
+export interface ClienteCriadoDto {
+  clientePublicId: string;
+  pessoaId: number;
+  nome: string;
+  documento: string;
+}
+
+export async function criarCliente(cliente: CriarClienteRequest): Promise<ClienteCriadoDto> {
+  const { data } = await api.post<ClienteCriadoDto>('/api/contatos', cliente);
+  return data;
+}
+
 export interface ContatoDto {
   pessoaId: number;
   clientePublicId: string;

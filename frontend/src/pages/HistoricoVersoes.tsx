@@ -150,7 +150,7 @@ export function HistoricoVersoesPage() {
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">As atualizações aparecerão aqui.</p>
         </div>
       ) : (
-        historicoVersoes.map((versao) => <VersaoCard key={versao.versao ?? versao.data} {...versao} />)
+        historicoVersoes.map((versao, indice) => <VersaoCard key={versao.versao ?? `${versao.data}-${versao.titulo ?? indice}`} {...versao} />)
       )}
     </div>
   );
