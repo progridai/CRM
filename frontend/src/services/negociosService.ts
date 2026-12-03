@@ -102,6 +102,10 @@ export async function alterarOperador(negocioPublicId: string, operadorId: numbe
   await api.patch(`/api/negocios/${negocioPublicId}/operador`, { operadorId });
 }
 
+export async function alterarValor(negocioPublicId: string, valor: number): Promise<void> {
+  await api.patch(`/api/negocios/${negocioPublicId}/valor`, { valor });
+}
+
 export interface AtividadeDto {
   publicId: string;
   tipo: string;

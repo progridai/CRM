@@ -3,22 +3,10 @@ import { X, Briefcase, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import type { ContatoDto } from '../../services/contatosService';
 import { listarUsuarios, obterPerfilLogado, type UsuarioBasicoDto, type UsuarioDto } from '../../services/usuariosService';
 import { criarNegocio, type EtapaDto } from '../../services/negociosService';
+import { formatarMoedaInput, parseMoeda } from '../../utils';
 import { ContatoAutocomplete } from './ContatoAutocomplete';
 
 // ─── Utilitários ─────────────────────────────────────────────────────────────
-
-function formatarMoedaInput(valor: string): string {
-  // Remove tudo que não é dígito
-  const soDigitos = valor.replace(/\D/g, '');
-  if (!soDigitos) return '';
-  const numero = parseInt(soDigitos, 10) / 100;
-  return numero.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function parseMoeda(valor: string): number {
-  const limpo = valor.replace(/\./g, '').replace(',', '.');
-  return parseFloat(limpo) || 0;
-}
 
 function getMesAtualFormatado(): string {
   const hoje = new Date();

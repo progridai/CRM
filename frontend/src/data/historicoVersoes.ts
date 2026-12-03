@@ -35,6 +35,21 @@ export interface Versao {
 export const historicoVersoes: Versao[] = [
   {
     data: '2026-12-03',
+    itens: [
+      {
+        categoria: 'novidade',
+        titulo: 'Editar o valor do negócio',
+        texto: 'Se você é administrador, clique no lápis ao lado do valor na ficha do negócio para alterar e salvar. O histórico mostra o valor anterior, o novo valor e quem fez a alteração.',
+        imagens: [
+          { src: '/versoes/2026-12-03/ficha-valor-lapis.png', legenda: 'Lápis ao lado do valor na ficha do negócio' },
+          { src: '/versoes/2026-12-03/ficha-valor-edicao.png', legenda: 'Campo para informar o novo valor, com os botões Cancelar e Confirmar' },
+          { src: '/versoes/2026-12-03/ficha-valor-historico.png', legenda: 'Histórico do negócio com o valor anterior, o novo valor e quem alterou' },
+        ],
+      },
+    ],
+  },
+  {
+    data: '2026-12-03',
     titulo: 'Cadastro de cliente e telefone na tela Contatos',
     itens: [
       {

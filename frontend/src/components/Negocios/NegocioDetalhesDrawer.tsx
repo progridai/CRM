@@ -14,6 +14,7 @@ import { SmsFicha } from '../Sms/SmsFicha';
 import { AssertivaFicha } from '../Assertiva/AssertivaFicha';
 import { DiscadorVoipChamada } from './DiscadorVoipChamada';
 import { ResponsavelAtualNegocio } from './ResponsavelAtualNegocio';
+import { ValorDoNegocio } from './ValorDoNegocio';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
@@ -206,6 +207,10 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
     return () => { ativo = false; };
   }, [isOpen, activeTab, negocioId]);
 
+  const recarregarNegocioEHistorico = async () => {
+    await Promise.all([onResponsavelAtualizado(), loadHistorico()]);
+  };
+
   const handleRegistrarAtividade = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!negocio || !novaAtividadeTitulo.trim()) return;
@@ -280,14 +285,12 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
           <div className="flex flex-col items-start gap-3">
             <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
-              <div>
-                <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Valor deste negócio
-                </span>
-                <span className="font-display text-3xl font-bold tracking-tight text-[#5A52FF] dark:text-indigo-400">
-                  {formatCurrency(negocio.valor)}
-                </span>
-              </div>
+              <ValorDoNegocio
+                key={negocio.publicId}
+                negocio={negocio}
+                podeAlterar={user?.isAdmin === true}
+                onAtualizado={recarregarNegocioEHistorico}
+              />
               {negociosDoPeriodo.length > 1 && (
                 <div>
                   <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -479,9 +482,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   key={negocio.publicId}
                   negocio={negocio}
                   podeAlterar={user?.isAdmin === true}
-                  onAtualizado={async () => {
-                    await Promise.all([onResponsavelAtualizado(), loadHistorico()]);
-                  }}
+                  onAtualizado={recarregarNegocioEHistorico}
                 />
 
                 {/* Origem */}
