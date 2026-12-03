@@ -52,6 +52,14 @@ public sealed class AssertivaController(AssertivaServico servico) : ControllerBa
             return NoContent();
         });
 
+    [HttpPost("/api/contatos/{clienteId:guid}/email/assertiva")]
+    public Task<IActionResult> AdicionarEmail(Guid clienteId, AdicionarEmailAssertivaRequest request, CancellationToken ct) =>
+        ExecutarAsync(async () =>
+        {
+            await servico.AdicionarEmailAsync(clienteId, request, UsuarioId, ct);
+            return NoContent();
+        });
+
     private long UsuarioId => HttpContext.Items["UsuarioId"] is long id ? id
         : throw new AssertivaFalha(401, "usuario_ausente", "Usuário não identificado.");
 

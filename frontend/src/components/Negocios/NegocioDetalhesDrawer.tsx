@@ -4,6 +4,7 @@ import { getWebApoliceClienteUrl } from '../../config/webApolice';
 import { listarImportacoesNegocio, type NegocioDto, type EtapaDto, type NegocioImportacaoDto } from '../../services/negociosService';
 import { obterContatoPorCliente, type ContatoDto } from '../../services/contatosService';
 import { GerenciarTelefonesModal } from '../Contatos/GerenciarTelefonesModal';
+import { EmailPrincipal } from '../Contatos/EmailPrincipal';
 import { DealHistoryTimeline } from './DealHistoryTimeline';
 import { NegociosDoCliente } from './NegociosDoCliente';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
@@ -286,11 +287,6 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const etapasPorCodigo = new Map(etapas.map(etapa => [etapa.codigo, etapa]));
   const etapaAtual = etapasPorCodigo.get(negocio.etapaCodigo);
-  const email = negocio.emailPrincipal?.trim();
-  const separadorEmail = email?.lastIndexOf('@') ?? -1;
-  const linkEmail = email && separadorEmail > 0 && separadorEmail < email.length - 1
-    ? `mailto:${encodeURIComponent(email.slice(0, separadorEmail))}@${encodeURIComponent(email.slice(separadorEmail + 1))}`
-    : null;
   const meses = [...negocio.mesesCobranca].sort().reverse();
   const contextoMes = `${negocio.publicId}|${mesCobrancaDaTela}`;
   const mesPadrao = meses.includes(mesCobrancaDaTela) ? mesCobrancaDaTela : meses[0];
@@ -429,7 +425,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
         {/* Content */}
         {/* Drawer Scrollable Body */}
         <div ref={corpoRef} className="flex-1 overflow-y-auto p-6 flex flex-col gap-6 custom-scrollbar">
-          {activeTab === 'assertiva' && clienteId && <AssertivaFicha key={clienteId} clienteId={clienteId} />}
+          {activeTab === 'assertiva' && clienteId && (
+            <AssertivaFicha key={clienteId} clienteId={clienteId} onEmailAdicionado={onTelefonesAtualizados} />
+          )}
           {activeTab === 'sms' && clienteId && (
             <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} />
           )}
@@ -477,19 +475,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </div>
                 </div>
 
-                <div className="col-span-2 flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">E-mail</span>
-                  {linkEmail ? (
-                    <a
-                      href={linkEmail}
-                      className="mt-0.5 self-start max-w-full wrap-anywhere text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors"
-                    >
-                      {email}
-                    </a>
-                  ) : (
-                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">—</span>
-                  )}
-                </div>
+                <EmailPrincipal key={negocio.clientePublicId} clienteId={negocio.clientePublicId}
+                  email={negocio.emailPrincipal} onSaved={onTelefonesAtualizados} />
 
                 {/* Matrícula */}
                 <div className="flex flex-col">

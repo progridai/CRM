@@ -14,15 +14,18 @@ public class ContatosController : ControllerBase
 {
     private readonly ContatosConsulta _consulta;
     private readonly ContatoTelefoneComando _telefoneComando;
+    private readonly ContatoEmailComando _emailComando;
     private readonly ILogger<ContatosController> _logger;
 
     public ContatosController(
         ContatosConsulta consulta,
         ContatoTelefoneComando telefoneComando,
+        ContatoEmailComando emailComando,
         ILogger<ContatosController> logger)
     {
         _consulta = consulta;
         _telefoneComando = telefoneComando;
+        _emailComando = emailComando;
         _logger = logger;
     }
 
@@ -87,6 +90,31 @@ public class ContatosController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return NotFound(new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("{clienteId:guid}/email")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<ContatoEmailDto>> ObterEmail(Guid clienteId, CancellationToken ct)
+    {
+        var email = await _emailComando.ObterAsync(clienteId, ct);
+        return email is null ? NotFound(new { message = "Cliente não encontrado." }) : Ok(email);
+    }
+
+    [HttpPut("{clienteId:guid}/email")]
+    public async Task<ActionResult<ContatoEmailDto>> AtualizarEmail(Guid clienteId, AtualizarEmailRequest request, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return Unauthorized(new { message = "Usuário não identificado." });
+
+        try
+        {
+            var email = await _emailComando.AtualizarAsync(clienteId, request.Email, usuarioId, ct);
+            return email is null ? NotFound(new { message = "Cliente não encontrado." }) : Ok(email);
+        }
+        catch (FormatException ex)
+        {
+            return BadRequest(new { message = ex.Message });
         }
     }
 }

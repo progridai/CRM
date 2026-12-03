@@ -56,6 +56,7 @@ builder.Services.AddScoped<SegurancaConsulta>();
 // Contatos: leitura e manutenção dos telefones compartilhados com o WebApólice.
 builder.Services.AddScoped<ContatosConsulta>();
 builder.Services.AddScoped<ContatoTelefoneComando>();
+builder.Services.AddScoped<ContatoEmailComando>();
 
 // NegociosConsulta: executa queries de leitura no schema crm.
 builder.Services.AddScoped<ProgridPlus.Api.Negocios.NegociosConsulta>();
