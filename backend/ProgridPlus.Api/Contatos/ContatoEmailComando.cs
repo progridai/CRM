@@ -8,11 +8,13 @@ namespace ProgridPlus.Api.Contatos;
 public sealed record ContatoEmailDto(string? EmailCrm, string? EmailPrincipal);
 public sealed record AtualizarEmailRequest([property: JsonRequired] string? Email);
 
-public sealed class ContatoEmailComando(IConfiguration configuration)
+public sealed class ContatoEmailComando(IConfiguration configuration, ILogger<ContatoEmailComando> logger)
 {
-    // As duas consultas usam o mesmo e-mail principal, inclusive na ausência de um valor no CRM.
+    private const string EmailAtivo = "UPPER(tipo_contato) = 'EMAIL' AND ativo = true";
+
+    // A ficha do negócio, a edição e a Assertiva leem o mesmo e-mail compartilhado.
     internal const string EmailEfetivo = """
-        COALESCE(email_crm.email, (
+        (
             SELECT BTRIM(pc.valor)
             FROM core.pessoa_contato pc
             WHERE pc.pessoa_id = p.id
@@ -21,13 +23,7 @@ public sealed class ContatoEmailComando(IConfiguration configuration)
               AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
             ORDER BY pc.principal DESC NULLS LAST, pc.id
             LIMIT 1
-        ))
-        """;
-
-    private const string ConsultaEmail = $"""
-        SELECT email_crm.email AS EmailCrm, {EmailEfetivo} AS EmailPrincipal
-        FROM core.pessoa p
-        LEFT JOIN crm.pessoa_email_principal email_crm ON email_crm.pessoa_id = p.id
+        )
         """;
 
     private const string ClienteAtivo = """
@@ -40,52 +36,100 @@ public sealed class ContatoEmailComando(IConfiguration configuration)
     public async Task<ContatoEmailDto?> ObterAsync(Guid clientePublicId, CancellationToken ct)
     {
         await using var db = Conectar();
-        return await db.QuerySingleOrDefaultAsync<ContatoEmailDto>(new CommandDefinition(
-            $"{ConsultaEmail} {ClienteAtivo};", new { clientePublicId }, cancellationToken: ct));
+        return await db.QuerySingleOrDefaultAsync<ContatoEmailDto>(new CommandDefinition($"""
+            SELECT email AS EmailCrm, email AS EmailPrincipal
+            FROM (SELECT {EmailEfetivo} AS email FROM core.pessoa p {ClienteAtivo}) contato;
+            """, new { clientePublicId }, cancellationToken: ct));
     }
 
     public async Task<ContatoEmailDto?> AtualizarAsync(Guid clientePublicId, string? email, long usuario, CancellationToken ct)
     {
         email = Normalizar(email);
         await using var db = Conectar();
-        var pessoaId = await ObterPessoaIdAsync(db, clientePublicId, ct);
-        if (pessoaId is null) return null;
-
         await db.OpenAsync(ct);
         await using var tx = await db.BeginTransactionAsync(ct);
-        await BloquearAsync(db, tx, pessoaId.Value, ct);
-        await GravarAsync(db, tx, pessoaId.Value, email, usuario, consultaId: null, ct);
-        var atual = await LerAsync(db, pessoaId.Value, ct, tx);
-        await tx.CommitAsync(ct);
-        return atual;
+        long? pessoaId;
+        string? atual;
+        try
+        {
+            pessoaId = await db.QuerySingleOrDefaultAsync<long?>(new CommandDefinition(
+                $"SELECT p.id FROM core.pessoa p {ClienteAtivo};", new { clientePublicId }, tx, cancellationToken: ct));
+            if (pessoaId is null) return null;
+
+            // Serializa também a remoção com inclusões concorrentes, mesmo se ainda não houver e-mail.
+            await ContatoTelefoneComando.BloquearInclusoesAsync(db, tx, ct);
+            await GravarAsync(db, tx, pessoaId.Value, email, ct);
+            atual = await LerAsync(db, pessoaId.Value, ct, tx);
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(CancellationToken.None);
+            throw;
+        }
+
+        logger.LogInformation("E-mail do contato {PessoaId} atualizado pelo usuário {UsuarioId}.", pessoaId, usuario);
+        return new(atual, atual);
     }
 
-    internal static Task<ContatoEmailDto> LerAsync(NpgsqlConnection db, long pessoaId, CancellationToken ct,
+    internal static Task<string?> LerAsync(NpgsqlConnection db, long pessoaId, CancellationToken ct,
         NpgsqlTransaction? tx = null) =>
-        db.QuerySingleAsync<ContatoEmailDto>(new CommandDefinition($"{ConsultaEmail} WHERE p.id = @pessoaId;",
-            new { pessoaId }, tx, cancellationToken: ct));
-
-    internal static Task BloquearAsync(NpgsqlConnection db, NpgsqlTransaction tx, long pessoaId, CancellationToken ct) =>
-        db.ExecuteAsync(new CommandDefinition("""
-            SELECT pg_advisory_xact_lock(hashtextextended('crm.pessoa_email_principal:' || CAST(@pessoaId AS text), 0));
+        db.ExecuteScalarAsync<string?>(new CommandDefinition($"""
+            SELECT {EmailEfetivo} FROM core.pessoa p WHERE p.id = @pessoaId;
             """, new { pessoaId }, tx, cancellationToken: ct));
 
-    internal static Task GravarAsync(NpgsqlConnection db, NpgsqlTransaction tx, long pessoaId, string? email,
-        long usuario, Guid? consultaId, CancellationToken ct) =>
-        email is null
-            ? db.ExecuteAsync(new CommandDefinition("""
-                UPDATE crm.pessoa_email_principal
-                SET email = NULL, atualizado_em = now(), atualizado_por = @usuario, consulta_assertiva_id = NULL
-                WHERE pessoa_id = @pessoaId AND email IS NOT NULL;
-                """, new { pessoaId, usuario }, tx, cancellationToken: ct))
-            : db.ExecuteAsync(new CommandDefinition("""
-                INSERT INTO crm.pessoa_email_principal (pessoa_id, email, atualizado_por, consulta_assertiva_id)
-                VALUES (@pessoaId, @email, @usuario, @consultaId)
-                ON CONFLICT (pessoa_id) DO UPDATE
-                SET email = excluded.email, atualizado_em = now(), atualizado_por = excluded.atualizado_por,
-                    consulta_assertiva_id = excluded.consulta_assertiva_id
-                WHERE pessoa_email_principal.email IS DISTINCT FROM excluded.email;
-                """, new { pessoaId, email, usuario, consultaId }, tx, cancellationToken: ct));
+    // O chamador mantém o mesmo lock de tabela usado pela inclusão dos telefones.
+    internal static async Task GravarAsync(NpgsqlConnection db, NpgsqlTransaction tx, long pessoaId, string? email,
+        CancellationToken ct)
+    {
+        if (email is null)
+        {
+            await db.ExecuteAsync(new CommandDefinition($"""
+                UPDATE core.pessoa_contato
+                SET ativo = false, principal = false
+                WHERE pessoa_id = @pessoaId AND {EmailAtivo};
+                """, new { pessoaId }, tx, cancellationToken: ct));
+            return;
+        }
+
+        var ativos = await db.QueryAsync<EmailExistente>(new CommandDefinition($"""
+            SELECT id, valor, valor_normalizado AS ValorNormalizado, observacao
+            FROM core.pessoa_contato
+            WHERE pessoa_id = @pessoaId AND {EmailAtivo}
+            ORDER BY principal DESC NULLS LAST, id
+            FOR UPDATE;
+            """, new { pessoaId }, tx, cancellationToken: ct));
+        var existente = EncontrarEmailAtivo(ativos, email);
+        var id = existente?.Id ?? await ContatoTelefoneComando.ProximoIdAsync(db, tx, ct);
+        var valorNormalizado = email.ToLowerInvariant();
+
+        await db.ExecuteAsync(new CommandDefinition($"""
+            UPDATE core.pessoa_contato
+            SET principal = false
+            WHERE pessoa_id = @pessoaId AND {EmailAtivo} AND id <> @id AND principal IS DISTINCT FROM false;
+            """, new { pessoaId, id }, tx, cancellationToken: ct));
+
+        if (existente is null)
+        {
+            await db.ExecuteAsync(new CommandDefinition("""
+                INSERT INTO core.pessoa_contato (id, pessoa_id, tipo_contato, valor, valor_normalizado, principal, observacao, ativo, created_at)
+                VALUES (@id, @pessoaId, 'EMAIL', @email, @valorNormalizado, true, NULL, true, now());
+                """, new { id, pessoaId, email, valorNormalizado }, tx, cancellationToken: ct));
+            return;
+        }
+
+        await db.ExecuteAsync(new CommandDefinition($"""
+            UPDATE core.pessoa_contato
+            SET tipo_contato = 'EMAIL', valor = @email, valor_normalizado = @valorNormalizado,
+                principal = true, observacao = @Observacao, ativo = true
+            WHERE id = @id AND pessoa_id = @pessoaId AND {EmailAtivo};
+            """, new { id, pessoaId, email, valorNormalizado, existente.Observacao }, tx, cancellationToken: ct));
+    }
+
+    internal static EmailExistente? EncontrarEmailAtivo(IEnumerable<EmailExistente> ativos, string email) =>
+        ativos.FirstOrDefault(item => MesmoEmail(string.IsNullOrWhiteSpace(item.Valor) ? item.ValorNormalizado : item.Valor, email));
+
+    internal sealed record EmailExistente(long Id, string? Valor, string? ValorNormalizado, string? Observacao);
 
     internal static string? Normalizar(string? email)
     {
@@ -101,8 +145,4 @@ public sealed class ContatoEmailComando(IConfiguration configuration)
 
     internal static bool MesmoEmail(string? primeiro, string? segundo) =>
         string.Equals(primeiro?.Trim(), segundo?.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    private static Task<long?> ObterPessoaIdAsync(NpgsqlConnection db, Guid clientePublicId, CancellationToken ct) =>
-        db.QuerySingleOrDefaultAsync<long?>(new CommandDefinition($"SELECT p.id FROM core.pessoa p {ClienteAtivo};",
-            new { clientePublicId }, cancellationToken: ct));
 }

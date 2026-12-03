@@ -26,8 +26,25 @@ public class ContatoEmailTests
     public void RemocaoExigeCampoEmailExplicito()
     {
         var opcoes = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        Assert.Null(JsonSerializer.Deserialize<AtualizarEmailRequest>("""{"email":null}""", opcoes)!.Email);
+        foreach (var corpo in new[] { """{"email":null}""", """{"email":""}""" })
+        {
+            var request = JsonSerializer.Deserialize<AtualizarEmailRequest>(corpo, opcoes)!;
+            Assert.Null(ContatoEmailComando.Normalizar(request.Email));
+        }
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<AtualizarEmailRequest>("{}", opcoes));
+    }
+
+    [Theory]
+    [InlineData("  Cliente@exemplo.com  ", null, true)]
+    [InlineData(null, "CLIENTE@exemplo.com", true)]
+    [InlineData("outro@exemplo.com", "CLIENTE@exemplo.com", false)]
+    public void ReaproveitaEmailAtivoIgualUsandoValorNormalizadoQuandoValorEstaVazio(
+        string? valor, string? valorNormalizado, bool reaproveita)
+    {
+        var registro = new ContatoEmailComando.EmailExistente(42, valor, valorNormalizado, "Cadastro original");
+
+        Assert.Same(reaproveita ? registro : null,
+            ContatoEmailComando.EncontrarEmailAtivo([registro], "cliente@exemplo.com"));
     }
 
     [Theory]
@@ -47,5 +64,13 @@ public class ContatoEmailTests
             AssertivaServico.DeveGravarEmail("novo@exemplo.com", "atual@exemplo.com", confirmado));
         Assert.Equal(409, erro.Status);
         Assert.Equal("email_alterado", erro.Codigo);
+    }
+
+    [Fact]
+    public void InclusaoRecusaConfirmacaoFeitaAntesDaRemocaoDoEmailAtual()
+    {
+        var erro = Assert.Throws<AssertivaFalha>(() =>
+            AssertivaServico.DeveGravarEmail("novo@exemplo.com", null, "antigo@exemplo.com"));
+        Assert.Equal(409, erro.Status);
     }
 }
