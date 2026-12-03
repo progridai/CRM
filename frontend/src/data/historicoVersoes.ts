@@ -103,6 +103,15 @@ export const historicoVersoes: Versao[] = [
         texto: 'Na análise da importação, cada problema agora aparece separado, dizendo qual coluna precisa de ajuste. Linhas rejeitadas ficam em vermelho. A matrícula deixou de ser obrigatória: quando estiver vazia, a linha é importada e aparece um aviso em amarelo.',
         categoria: 'melhoria',
       },
+      {
+        categoria: 'novidade',
+        titulo: 'Cadastro rápido de cliente',
+        texto: 'Agora dá para cadastrar um cliente novo direto no CRM, pelo botão Novo cliente na tela Contatos. Na importação, quando o CPF ainda não está cadastrado, aparece o botão Cadastrar cliente, que abre o formulário com CPF e nome já preenchidos. Ao salvar, a planilha é conferida de novo e a linha fica liberada, se os outros dados estiverem certos.',
+        imagens: [
+          { src: '/versoes/2026-12-03/cadastro-novo-cliente.png', legenda: 'Formulário de novo cliente' },
+          { src: '/versoes/2026-12-03/importacao-cadastrar-cliente.png', legenda: 'Botão Cadastrar cliente na análise da importação' },
+        ],
+      },
     ],
   },
   {

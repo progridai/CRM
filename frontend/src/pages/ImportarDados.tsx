@@ -4,6 +4,7 @@ import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Database, FileSpreads
 import { GerenciarMesCobranca } from '../components/Importacoes/GerenciarMesCobranca';
 import { HistoricoImportacoes } from '../components/Importacoes/HistoricoImportacoes';
 import { LogImportacao } from '../components/Importacoes/LogImportacao';
+import { NovoClienteModal } from '../components/Contatos/NovoClienteModal';
 import { BaixarPendencia } from '../components/Importacoes/BaixarPendencia';
 import { useAuth } from '../auth/AuthProvider';
 import {
@@ -100,6 +101,8 @@ export function ImportarDadosPage() {
   const [processando, setProcessando] = useState(false);
   const [progresso, setProgresso] = useState(0);
   const [erro, setErro] = useState('');
+  const [clienteParaCadastro, setClienteParaCadastro] = useState<{ documento: string; nome: string } | null>(null);
+  const [statusCadastro, setStatusCadastro] = useState<'pendente' | 'reanalisado' | null>(null);
   const [historicoRefreshKey, setHistoricoRefreshKey] = useState(0);
   const [anoCobranca, mesCobranca] = periodo.split('-').map(Number);
   const periodoValido = anoCobranca >= 2000 && anoCobranca <= 2100 && mesCobranca >= 1 && mesCobranca <= 12;
@@ -169,6 +172,7 @@ export function ImportarDadosPage() {
     if (!file) return;
     setArquivo(null);
     setAnaliseCompleta(null);
+    setStatusCadastro(null);
     setAnalise(null);
     setDistribuicaoAtual(false);
     setRebalanceamento(null);
@@ -207,7 +211,7 @@ export function ImportarDadosPage() {
     });
   }
 
-  async function executar(destino: 'analisar' | 'distribuicao' | 'fimCobranca' | 'importar') {
+  async function executar(destino: 'analisar' | 'distribuicao' | 'fimCobranca' | 'importar', preservarSelecao = false) {
     if (!arquivo || !periodoValido || processando) return;
     if (destino !== 'analisar' && !selecaoPodeAvancar) return;
     if ((etapa === 'distribuicao' || destino === 'importar') && !rebalanceamentoValido) return;
@@ -228,8 +232,12 @@ export function ImportarDadosPage() {
         const nova = await analisarPlanilhaNegocios(dados);
         if (destino === 'analisar') {
           setAnaliseCompleta(nova);
-          setClientesSelecionados(new Set(nova.logs.flatMap(log =>
-            log.status !== 'nao_importado' && log.clienteChave ? [log.clienteChave] : [])));
+          const novosAptos = nova.logs.flatMap(log => log.status !== 'nao_importado' && log.clienteChave ? [log.clienteChave] : []);
+          const reanaliseCadastro = preservarSelecao || statusCadastro === 'pendente';
+          setClientesSelecionados(new Set(reanaliseCadastro
+            ? novosAptos.filter(chave => clientesSelecionados.has(chave) || !clientesAptos.has(chave))
+            : novosAptos));
+          if (reanaliseCadastro) setStatusCadastro('reanalisado');
           setAnalise(null);
           setDistribuicaoAtual(false);
           setEtapa(destino);
@@ -276,6 +284,7 @@ export function ImportarDadosPage() {
     setRebalanceamento(null);
     setDistribuicaoAtual(false);
     setResultado(null);
+    setStatusCadastro(null);
     setErro('');
   }
 
@@ -381,6 +390,12 @@ export function ImportarDadosPage() {
         </div>}
 
         {etapa === 'analisar' && analiseCompleta && <div className="space-y-4">
+          {statusCadastro && <div role="status" className="flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+            {statusCadastro === 'reanalisado' ? 'Cliente cadastrado. A análise da planilha foi atualizada.'
+              : processando ? 'Cliente cadastrado. Atualizando a análise da planilha…' : 'Cliente cadastrado. Atualize a análise para conferir as linhas.'}
+            {statusCadastro === 'pendente' && !processando && <button type="button" className={botao}
+              onClick={() => void executar('analisar', true)}>Reanalisar planilha</button>}
+          </div>}
           <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
             {[['Registros encontrados', analiseCompleta.totalLinhas], ['Prêmios encontrados', formatCurrency(analiseCompleta.valorEncontrado)],
               ['Valor apto selecionado', formatCurrency(totaisSelecao.valor)], ['Novos selecionados', totaisSelecao.novos],
@@ -393,7 +408,7 @@ export function ImportarDadosPage() {
           {!bloqueiaRejeitados && analiseCompleta.rejeitados > 0 && clientesAptos.size > 0 && <p className="text-sm text-amber-700 dark:text-amber-300">
             Ao confirmar, todas as {analiseCompleta.rejeitados} linhas rejeitadas do arquivo serão reunidas em uma planilha de pendências.
           </p>}
-          <LogImportacao logs={analiseCompleta.logs} selecao={{
+          <LogImportacao logs={analiseCompleta.logs} onCadastrarCliente={setClienteParaCadastro} selecao={{
             chaves: clientesSelecionados,
             totalClientes: clientesAptos.size,
             totalRegistros: registrosAptos.length,
@@ -487,7 +502,7 @@ export function ImportarDadosPage() {
           {processando && <span role="status" className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="size-4 animate-spin" />{progresso < 100 ? 'Enviando Excel…' : 'Processando…'}</span>}
           <button type="button" className={principal} disabled={processando || (etapa === 'configuracao' && !configuracaoPodeAvancar) ||
             (etapa === 'distribuicao' && (!rebalanceamentoValido || !distribuicaoAtual)) ||
-            (etapa === 'enviar' && !arquivo) || (etapa === 'analisar' && !selecaoPodeAvancar) ||
+            (etapa === 'enviar' && !arquivo) || (etapa === 'analisar' && (!selecaoPodeAvancar || statusCadastro === 'pendente')) ||
             ((etapa === 'fimCobranca' || etapa === 'confirmar') && (!datasPreenchidas || !selecaoPodeAvancar))}
             onClick={() => {
               setErro('');
@@ -505,5 +520,10 @@ export function ImportarDadosPage() {
         </div>
       </section>}
     </>}
+    {clienteParaCadastro && <NovoClienteModal documentoInicial={clienteParaCadastro.documento} nomeInicial={clienteParaCadastro.nome}
+      onClose={() => setClienteParaCadastro(null)} onCreated={() => {
+        setStatusCadastro('pendente');
+        void executar('analisar', true);
+      }} />}
   </div>;
 }

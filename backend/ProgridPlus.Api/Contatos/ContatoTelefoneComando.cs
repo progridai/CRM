@@ -60,8 +60,7 @@ public sealed partial class ContatoTelefoneComando
             if (!pessoaExiste)
                 throw new InvalidOperationException("Contato não encontrado.");
 
-            // A tabela compartilhada não possui sequence/default para o ID. O lock só é
-            // necessário ao incluir novos registros e torna MAX(id)+1 seguro entre sistemas.
+            // Serializa inclusões com os INSERTs por identity do cadastro compartilhado.
             if (telefones.Any(t => t.Id is null))
                 await BloquearInclusoesAsync(connection, transaction, ct);
 
@@ -140,12 +139,14 @@ public sealed partial class ContatoTelefoneComando
                     cancellationToken: ct));
             }
 
-            var proximoId = 0L;
-            if (telefones.Any(t => t.Id is null))
-                proximoId = await ProximoIdAsync(connection, transaction, ct);
-
-            foreach (var telefone in telefones.Where(t => t.Id is null))
-                await InserirAsync(connection, transaction, pessoaId, proximoId++, telefone, ct);
+            var novos = telefones.Where(t => t.Id is null).ToArray();
+            if (novos.Length > 0)
+            {
+                var reserva = await ProximoIdAsync(connection, transaction, ct);
+                for (var i = 0; i < novos.Length; i++)
+                    await InserirAsync(connection, transaction, pessoaId, reserva.Id + i, novos[i], ct);
+                await reserva.AvancarAsync(connection, transaction, reserva.Id + novos.Length - 1, ct);
+            }
 
             await transaction.CommitAsync(ct);
             _logger.LogInformation(
@@ -177,26 +178,32 @@ public sealed partial class ContatoTelefoneComando
 
         var telefone = Normalizar([new TelefoneInput(null, tipo, numero, true)]).Single()
             with { Principal = existentes.Count == 0 };
-        var id = await ProximoIdAsync(connection, transaction, ct);
-        await InserirAsync(connection, transaction, pessoaId, id, telefone, ct);
-        return id;
+        var reserva = await ProximoIdAsync(connection, transaction, ct);
+        await InserirAsync(connection, transaction, pessoaId, reserva.Id, telefone, ct);
+        await reserva.AvancarAsync(connection, transaction, reserva.Id, ct);
+        return reserva.Id;
     }
 
     internal static Task BloquearInclusoesAsync(NpgsqlConnection db, NpgsqlTransaction tx, CancellationToken ct) =>
-        db.ExecuteAsync(new CommandDefinition(
-            "LOCK TABLE core.pessoa_contato IN SHARE ROW EXCLUSIVE MODE;", transaction: tx, cancellationToken: ct));
+        IdentificadorCompartilhado.BloquearAsync(db, tx, IdentificadorCompartilhado.Contato, ct);
 
-    internal static Task<long> ProximoIdAsync(NpgsqlConnection db, NpgsqlTransaction tx, CancellationToken ct) =>
-        db.ExecuteScalarAsync<long>(new CommandDefinition(
-            "SELECT COALESCE(MAX(id), 0) + 1 FROM core.pessoa_contato;", transaction: tx, cancellationToken: ct));
+    internal static Task<IdentificadorCompartilhado.Reserva> ProximoIdAsync(NpgsqlConnection db, NpgsqlTransaction tx, CancellationToken ct) =>
+        IdentificadorCompartilhado.ProximoAsync(db, tx, IdentificadorCompartilhado.Contato, ct);
 
-    private static Task InserirAsync(NpgsqlConnection db, NpgsqlTransaction tx, long pessoaId, long id,
+    internal static Task InserirAsync(NpgsqlConnection db, NpgsqlTransaction tx, long pessoaId, long id,
         TelefoneNormalizado telefone, CancellationToken ct) =>
         db.ExecuteAsync(new CommandDefinition("""
             INSERT INTO core.pessoa_contato (id, pessoa_id, tipo_contato, valor, valor_normalizado, principal, observacao, ativo, created_at)
             VALUES (@id, @pessoaId, @Tipo, @Valor, @ValorNormalizado, @Principal, @Observacao, true, now());
             """, new { id, pessoaId, telefone.Tipo, telefone.Valor, telefone.ValorNormalizado, telefone.Principal, telefone.Observacao },
             tx, cancellationToken: ct));
+
+    internal static TelefoneNormalizado NormalizarPrincipal(string valor)
+    {
+        var numero = ApenasDigitos().Replace(valor, string.Empty);
+        var tipo = numero.Length == 11 && numero[2] == '9' ? "CELULAR" : "TELEFONE";
+        return Normalizar([new TelefoneInput(null, tipo, numero, true)]).Single();
+    }
 
     private static List<TelefoneNormalizado> Normalizar(IReadOnlyList<TelefoneInput> inputs)
     {
@@ -255,7 +262,7 @@ public sealed partial class ContatoTelefoneComando
     [GeneratedRegex("\\D")]
     private static partial Regex ApenasDigitos();
 
-    private sealed record TelefoneNormalizado(
+    internal sealed record TelefoneNormalizado(
         long? Id,
         string Tipo,
         string Valor,

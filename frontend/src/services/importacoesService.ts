@@ -15,6 +15,8 @@ export interface ImportacaoNegociosLogDto {
   competencia: { mes: number; ano: number } | null;
   competenciaTexto: string;
   alertas: string[];
+  clienteNaoEncontrado: boolean;
+  cpfParaCadastro: string | null;
   clienteChave: string | null;
 }
 

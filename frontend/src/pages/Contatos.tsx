@@ -5,6 +5,7 @@ import { listarContatos } from '../services/contatosService';
 import type { ContatoDto } from '../services/contatosService';
 import { formatCurrency } from '../utils';
 import { GerenciarTelefonesModal } from '../components/Contatos/GerenciarTelefonesModal';
+import { NovoClienteModal } from '../components/Contatos/NovoClienteModal';
 import { getWebApoliceClienteUrl } from '../config/webApolice';
 import { useWhatsAppLink } from '../hooks/useWhatsAppLink';
 import { useAuth } from '../auth/AuthProvider';
@@ -76,6 +77,8 @@ export const ContatosPage: React.FC = () => {
   const [pagina, setPagina]         = useState(1);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro]             = useState<string | null>(null);
+  const [novoClienteAberto, setNovoClienteAberto] = useState(false);
+  const [nomeCadastrado, setNomeCadastrado] = useState('');
   const [contatoEmEdicao, setContatoEmEdicao] = useState<ContatoDto | null>(null);
   const [contatoAssertiva, setContatoAssertiva] = useState<ContatoDto | null>(null);
   const dialogAssertiva = useRef<HTMLDialogElement>(null);
@@ -142,8 +145,8 @@ export const ContatosPage: React.FC = () => {
           </p>
         </div>
 
-        {/* Campo de Busca */}
-        <div className="relative w-full sm:w-80">
+        <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
+        <div className="relative min-w-52 flex-1 sm:w-80">
           <Search className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3 top-2.5 pointer-events-none" />
           <input
             id="input-busca-contatos"
@@ -159,7 +162,16 @@ export const ContatosPage: React.FC = () => {
                        outline-none focus:border-indigo-500 shadow-2xs transition-colors"
           />
         </div>
+        <button type="button" onClick={() => setNovoClienteAberto(true)}
+          className="inline-flex h-9 shrink-0 items-center gap-2 rounded-xl bg-indigo-600 px-3 text-sm font-semibold text-white hover:bg-indigo-700">
+          <Plus aria-hidden="true" className="size-4" /> Novo cliente
+        </button>
+        </div>
       </div>
+
+      {nomeCadastrado && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+        Cliente {nomeCadastrado} cadastrado com sucesso.
+      </p>}
 
       {/* ── Estado de Erro ── */}
       {erro && (
@@ -411,6 +423,8 @@ export const ContatosPage: React.FC = () => {
         </div>
       )}
 
+      {novoClienteAberto && <NovoClienteModal onClose={() => setNovoClienteAberto(false)}
+        onCreated={cliente => { setNomeCadastrado(cliente.nome); void carregar(); }} />}
       <GerenciarTelefonesModal
         contato={contatoEmEdicao}
         onClose={() => setContatoEmEdicao(null)}
