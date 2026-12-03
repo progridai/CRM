@@ -22,6 +22,7 @@ interface NegocioDetalhesDrawerProps {
   etapas: EtapaDto[];
   isOpen: boolean;
   onClose: () => void;
+  onUpdateEtapa: (negocioPublicId: string, etapaCodigo: string) => Promise<boolean>;
   onAtividadeRegistrada?: () => void;
   onTelefonesAtualizados: () => Promise<void> | void;
   onResponsavelAtualizado: () => Promise<void> | void;
@@ -150,6 +151,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   etapas,
   isOpen,
   onClose,
+  onUpdateEtapa,
   onAtividadeRegistrada,
   onTelefonesAtualizados,
   onResponsavelAtualizado,
@@ -204,6 +206,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const [historico, setHistorico] = useState<any[]>([]);
   const [loadingHistorico, setLoadingHistorico] = useState(false);
+  const consultaHistorico = useRef(0);
+  const [salvandoEtapa, setSalvandoEtapa] = useState(false);
+  const [erroEtapa, setErroEtapa] = useState(false);
   const [cargas, setCargas] = useState<{ negocioId: string; itens?: NegocioImportacaoDto[] }>();
   const negocioId = negocio?.publicId;
 
@@ -223,15 +228,34 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const loadHistorico = async () => {
     if (!negocio) return;
+    const consulta = ++consultaHistorico.current;
     setLoadingHistorico(true);
     try {
       const { listarHistorico } = await import('../../services/negociosService');
       const data = await listarHistorico(negocio.publicId);
-      setHistorico(data);
+      if (consulta === consultaHistorico.current) setHistorico(data);
     } catch (err) {
       console.error(err);
     } finally {
-      setLoadingHistorico(false);
+      if (consulta === consultaHistorico.current) setLoadingHistorico(false);
+    }
+  };
+
+  const alterarEtapa = async (etapaCodigo: string) => {
+    if (!negocio || salvandoEtapa || etapaCodigo === negocio.etapaCodigo) return;
+
+    setSalvandoEtapa(true);
+    setErroEtapa(false);
+    try {
+      if (await onUpdateEtapa(negocio.publicId, etapaCodigo)) {
+        void loadHistorico();
+      } else {
+        setErroEtapa(true);
+      }
+    } catch {
+      setErroEtapa(true);
+    } finally {
+      setSalvandoEtapa(false);
     }
   };
 
@@ -558,16 +582,21 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 </div>
 
                 {/* Mudar Etapa do Pipeline */}
-                <div className="flex flex-col col-span-2 mt-2">
+                <label className="flex flex-col col-span-2 mt-2">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">Mudar Etapa do Pipeline</span>
                   <select
+                    aria-label="Alterar etapa do pipeline"
                     value={negocio.etapaCodigo}
-                    disabled
-                    className="w-full h-9 px-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 outline-none cursor-not-allowed opacity-80"
+                    onChange={(event) => void alterarEtapa(event.target.value)}
+                    disabled={salvandoEtapa || etapas.length === 0}
+                    className="w-full h-9 px-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-80"
                   >
-                    <option value={negocio.etapaCodigo}>{etapaAtual?.nome || '—'}</option>
+                    {!etapaAtual && <option value={negocio.etapaCodigo} disabled>Etapa atual indisponível</option>}
+                    {etapas.map(etapa => <option key={etapa.publicId} value={etapa.codigo}>{etapa.nome}</option>)}
                   </select>
-                </div>
+                  {salvandoEtapa && <span role="status" className="mt-1 text-xs text-slate-500 dark:text-slate-400">Salvando etapa…</span>}
+                  {erroEtapa && <span role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">Não foi possível mover o negócio.</span>}
+                </label>
 
                 {/* Observações do negócio */}
                 <div className="col-span-2 mt-1 flex flex-col gap-1.5 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">
