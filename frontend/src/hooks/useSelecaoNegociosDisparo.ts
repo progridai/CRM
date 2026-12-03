@@ -7,9 +7,14 @@ export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaD
   const [search, setSearch] = useState('');
   const [operator, setOperator] = useState('todos');
   const [stage, setStage] = useState('todas');
+  const [estipulante, setEstipulante] = useState('');
 
   const operators = useMemo(() => Array.from(new Set(
     negocios.map((item) => item.nomeOperador?.trim()).filter((name): name is string => Boolean(name)),
+  )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios]);
+
+  const estipulantes = useMemo(() => Array.from(new Set(
+    negocios.map((item) => item.origem?.trim() ?? '').filter(Boolean),
   )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios]);
 
   const mesesCobranca = useMemo(() => {
@@ -18,30 +23,31 @@ export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaD
     return [...meses].sort().reverse();
   }, [negocios, mesCobranca]);
 
-  const negociosDoMes = useMemo(() => mesCobranca
-    ? negocios.filter((item) => item.mesesCobranca?.includes(mesCobranca))
-    : negocios, [negocios, mesCobranca]);
+  const negociosNoRecorte = useMemo(() => negocios.filter((item) =>
+    (!mesCobranca || item.mesesCobranca?.includes(mesCobranca))
+    && (!estipulante || item.origem?.trim() === estipulante),
+  ), [negocios, mesCobranca, estipulante]);
 
-  const stageCounts = useMemo(() => negociosDoMes.reduce<Record<string, number>>((counts, item) => {
+  const stageCounts = useMemo(() => negociosNoRecorte.reduce<Record<string, number>>((counts, item) => {
     counts[item.etapaCodigo] = (counts[item.etapaCodigo] ?? 0) + 1;
     return counts;
-  }, {}), [negociosDoMes]);
+  }, {}), [negociosNoRecorte]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase('pt-BR');
-    return negociosDoMes.filter((item) => {
+    return negociosNoRecorte.filter((item) => {
       const matchesStage = stage === 'todas' || item.etapaCodigo === stage;
       const matchesOperator = operator === 'todos' || item.nomeOperador === operator;
       const matchesSearch = !term || [item.nomeCliente, item.documento, item.telefonePrincipal, item.referencia]
         .some((value) => value?.toLocaleLowerCase('pt-BR').includes(term));
       return matchesStage && matchesOperator && matchesSearch;
     });
-  }, [negociosDoMes, operator, search, stage]);
+  }, [negociosNoRecorte, operator, search, stage]);
 
-  const selectedIdsDoMes = useMemo(() => {
-    const idsDoMes = new Set(negociosDoMes.map((item) => item.publicId));
-    return selectedIds.filter((id) => idsDoMes.has(id));
-  }, [negociosDoMes, selectedIds]);
+  const selectedIdsParaDisparo = useMemo(() => {
+    const idsNoRecorte = new Set(negociosNoRecorte.map((item) => item.publicId));
+    return selectedIds.filter((id) => idsNoRecorte.has(id));
+  }, [negociosNoRecorte, selectedIds]);
 
   const changeMesCobranca = (value: string) => {
     setMesCobranca(value);
@@ -58,6 +64,12 @@ export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaD
     setSelectedIds([]);
   };
 
+  const changeEstipulante = (value: string) => {
+    if (value === estipulante) return;
+    setEstipulante(value);
+    setSelectedIds([]);
+  };
+
   const allVisibleSelected = filtered.length > 0 && filtered.every((item) => selectedIds.includes(item.publicId));
   const toggleVisible = () => {
     const visibleIds = filtered.map((item) => item.publicId);
@@ -67,8 +79,9 @@ export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaD
   };
 
   return {
-    etapas, selectedIds, setSelectedIds, selectedIdsDoMes, mesCobranca, mesesCobranca, changeMesCobranca,
-    search, setSearch, stage, changeStage, operator, operators, changeOperator, stageCounts, negociosDoMes,
+    etapas, selectedIds, setSelectedIds, selectedIdsParaDisparo, mesCobranca, mesesCobranca, changeMesCobranca,
+    search, setSearch, stage, changeStage, operator, operators, changeOperator, stageCounts, negociosNoRecorte,
+    estipulante, estipulantes, changeEstipulante,
     filtered, allVisibleSelected, toggleVisible,
   };
 }
