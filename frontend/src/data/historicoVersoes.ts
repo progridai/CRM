@@ -37,6 +37,11 @@ export const historicoVersoes: Versao[] = [
     data: '2026-12-04',
     itens: [
       {
+        categoria: 'novidade',
+        titulo: 'Escolher a mensagem inicial do WhatsApp',
+        texto: 'Na ficha do negócio ou em WhatsApp > Novo disparo, escolha um modelo de mensagem. Confira a prévia e ajuste os campos antes de enviar.',
+      },
+      {
         categoria: 'correcao',
         titulo: 'WhatsApp de clientes com DDD 55',
         texto: 'O botão do WhatsApp agora abre a conversa no número correto para clientes com DDD 55, como no Rio Grande do Sul.',
