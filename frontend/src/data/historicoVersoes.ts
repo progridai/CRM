@@ -55,6 +55,14 @@ export const historicoVersoes: Versao[] = [
           { src: '/versoes/2026-12-04/ficha-observacoes-historico.png', legenda: 'Histórico do negócio com o registro de observações alteradas' },
         ],
       },
+      {
+        categoria: 'melhoria',
+        titulo: 'Anexar planilhas no chat do suporte',
+        texto: 'No chat do Suporte você também pode anexar planilhas Excel e CSV (.xlsx, .xls e .csv), além de imagens e PDF. A planilha aparece na conversa com o nome do arquivo, pronta para baixar.',
+        imagens: [
+          { src: '/versoes/2026-12-04/suporte-anexo-planilha.png', legenda: 'Planilha anexada no chat do suporte' },
+        ],
+      },
     ],
   },
   {

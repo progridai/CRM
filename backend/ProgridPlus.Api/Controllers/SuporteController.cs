@@ -123,7 +123,7 @@ public sealed class SuporteController(CrmDbContext db, IOptions<SuporteOpcoes> o
             return BadRequest(new { mensagem = "A mensagem ou os dados da tela excedem o tamanho permitido." });
         if (arquivos.Count > SuporteAnexos.MaxArquivos ||
             arquivos.Any(arquivo => arquivo.Name is not ("arquivos" or "arquivos[]") || !SuporteAnexos.Valido(arquivo)))
-            return BadRequest(new { mensagem = "Envie até 5 imagens ou PDFs válidos, com até 10 MB por arquivo." });
+            return BadRequest(new { mensagem = "Envie até 5 imagens, PDFs ou planilhas (.xlsx, .xls ou .csv), com até 10 MB por arquivo." });
 
         var mensagem = new SuporteMensagem
         {
@@ -144,7 +144,7 @@ public sealed class SuporteController(CrmDbContext db, IOptions<SuporteOpcoes> o
             {
                 MensagemId = mensagem.Id,
                 Nome = SuporteAnexos.NomeSeguro(arquivo),
-                Tipo = arquivo.ContentType.ToLowerInvariant(),
+                Tipo = SuporteAnexos.TipoDeConteudo(arquivo),
                 Tamanho = arquivo.Length,
                 Conteudo = conteudo,
                 TokenPublico = SuporteAnexos.GerarTokenPublico()

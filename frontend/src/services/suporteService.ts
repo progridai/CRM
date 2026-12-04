@@ -89,18 +89,29 @@ const extensoes: Record<string, string[]> = {
   'image/heif': ['heif'],
   'image/svg+xml': ['svg'],
   'application/pdf': ['pdf'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx'],
+  'application/vnd.ms-excel': ['xls', 'csv'],
+  'text/csv': ['csv'],
+  'application/csv': ['csv'],
+  'application/octet-stream': ['xlsx', 'xls', 'csv'],
+  'text/plain': ['csv'],
 };
 
-export const aceitarAnexos = 'image/*,application/pdf';
+export const aceitarAnexos = [
+  'image/*', 'application/pdf', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel', 'text/csv', 'application/csv', '.xlsx', '.xls', '.csv',
+].join(',');
 export const maxAnexosSuporte = 5;
 
 export function validarAnexos(arquivos: File[]) {
   if (arquivos.length > maxAnexosSuporte) return 'Você pode anexar até 5 arquivos por mensagem.';
   for (const arquivo of arquivos) {
     if (arquivo.size > 10 * 1024 * 1024) return 'Cada arquivo pode ter até 10 MB.';
-    const extensao = arquivo.name.split('.').pop()?.toLowerCase() ?? '';
-    if (!arquivo.size || !extensoes[arquivo.type]?.includes(extensao)) {
-      return 'Escolha um arquivo de imagem ou PDF válido.';
+    const ponto = arquivo.name.lastIndexOf('.');
+    const extensao = ponto === -1 ? '' : arquivo.name.slice(ponto + 1).toLowerCase();
+    const tipo = arquivo.type.toLowerCase() || 'application/octet-stream';
+    if (!arquivo.size || !extensoes[tipo]?.includes(extensao)) {
+      return 'Escolha um arquivo de imagem, PDF ou planilha (.xlsx, .xls ou .csv) válido.';
     }
   }
   return '';
