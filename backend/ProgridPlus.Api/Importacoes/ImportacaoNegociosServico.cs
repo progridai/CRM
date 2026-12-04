@@ -248,6 +248,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             var cpf = NormalizarCpf(linha.Cpf);
             var localizados = cpf is null ? [] : clientes[cpf].ToArray();
             var erros = ValidarCampos(linha, cpf, localizados.Length, repetidasSemMatricula.Contains(linha.Ordem), out var valor);
+            if (localizados.Length == 1 && MotivoNomeDivergente(linha.Nome, localizados[0].Nome) is { } divergencia)
+                erros.Add(divergencia);
             valorEncontrado += valor ?? 0m;
             Negocio? existente = null;
             long? indicado = null;

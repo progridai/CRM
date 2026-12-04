@@ -63,6 +63,14 @@ export const historicoVersoes: Versao[] = [
           { src: '/versoes/2026-12-04/suporte-anexo-planilha.png', legenda: 'Planilha anexada no chat do suporte' },
         ],
       },
+      {
+        categoria: 'melhoria',
+        titulo: 'Conferência do nome na importação',
+        texto: 'Na importação, quando o CPF já está cadastrado e o nome da planilha é diferente, a linha aparece como rejeitada. O motivo mostra o nome da planilha e o nome cadastrado para facilitar a correção. As outras linhas seguem normalmente.',
+        imagens: [
+          { src: '/versoes/2026-12-04/importacao-nome-divergente.png', legenda: 'Linha rejeitada com o nome da planilha e o nome cadastrado' },
+        ],
+      },
     ],
   },
   {
