@@ -492,21 +492,11 @@ public sealed class NegocioComando
     private sealed record NegocioValorRow(long Id, decimal Valor);
 
     private const string QueryInserirAtividade = """
-        INSERT INTO crm.atividade (
-            negocio_id,
-            usuario_id,
-            tipo,
-            titulo,
-            descricao
-        )
-        VALUES (
-            @negocioId,
-            @usuarioId,
-            @tipo,
-            @titulo,
-            @descricao
-        )
-        RETURNING public_id AS PublicId, tipo AS Tipo, titulo AS Titulo, descricao AS Descricao, ocorrido_em AS OcorridoEm;
+        INSERT INTO crm.atividade (negocio_id, usuario_id, tipo, titulo, descricao)
+        SELECT destino.id, @usuarioId, @tipo, @titulo, @descricao
+        FROM unnest(@negocioIds::bigint[]) AS destino(id)
+        RETURNING negocio_id AS NegocioId, public_id AS PublicId, tipo AS Tipo,
+                  titulo AS Titulo, descricao AS Descricao, ocorrido_em AS OcorridoEm;
         """;
 
     public async Task<AtividadeDto> RegistrarAtividadeAsync(
@@ -515,57 +505,57 @@ public sealed class NegocioComando
         long usuarioLogadoId,
         CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(cmd.Tipo) || string.IsNullOrWhiteSpace(cmd.Titulo))
-            throw new ArgumentException("Tipo e Título são obrigatórios.");
+        var atividades = await RegistrarAtividadeLoteAsync(
+            new RegistrarAtividadeLoteCommand([negocioPublicId], cmd.Tipo, cmd.Titulo, cmd.Descricao),
+            usuarioLogadoId, ct);
+        return atividades.Single();
+    }
 
+    public async Task<IReadOnlyList<AtividadeDto>> RegistrarAtividadeLoteAsync(
+        RegistrarAtividadeLoteCommand cmd,
+        long usuarioLogadoId,
+        CancellationToken ct = default)
+    {
+        var ids = AtividadeLoteValidacao.ValidarEntrada(cmd.NegocioIds, cmd.Tipo, cmd.Titulo);
         await using var conn = new NpgsqlConnection(_connectionString);
         await conn.OpenAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
 
-        try
-        {
-            var negocio = await conn.QuerySingleOrDefaultAsync<NegocioBaseRow>(
-                new CommandDefinition(QueryResolverNegocio, new { negocioPublicId }, transaction: tx, cancellationToken: ct));
+        // Mantém os destinos ativos e vinculados ao mesmo cliente até a gravação.
+        var negocios = (await conn.QueryAsync<NegocioAtividadeRow>(new CommandDefinition(
+            """
+            SELECT id AS Id, public_id AS PublicId, cliente_id AS ClienteId
+            FROM crm.negocio
+            WHERE public_id = ANY(@ids) AND ativo = true AND deleted_at IS NULL
+            ORDER BY id
+            FOR SHARE;
+            """,
+            new { ids }, transaction: tx, cancellationToken: ct))).AsList();
+        AtividadeLoteValidacao.ValidarDestinos(ids.Length, negocios.Select(negocio => negocio.ClienteId).ToArray());
 
-            if (negocio is null)
-                throw new InvalidOperationException($"Negócio não encontrado: {negocioPublicId}");
+        var usuarioNome = await conn.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
+            "SELECT nome FROM seguranca.usuario WHERE id = @id",
+            new { id = usuarioLogadoId }, transaction: tx, cancellationToken: ct)) ?? "Sistema";
 
-            var usuarioNome = await conn.QuerySingleOrDefaultAsync<string>(
-                new CommandDefinition(
-                    "SELECT u.nome FROM seguranca.usuario u WHERE u.id = @id",
-                    new { id = usuarioLogadoId }, transaction: tx, cancellationToken: ct)) ?? "Sistema";
+        var publicIds = negocios.ToDictionary(negocio => negocio.Id, negocio => negocio.PublicId);
+        var rows = await conn.QueryAsync<AtividadeRow>(new CommandDefinition(
+            QueryInserirAtividade,
+            new
+            {
+                negocioIds = publicIds.Keys.ToArray(),
+                usuarioId = usuarioLogadoId,
+                tipo = cmd.Tipo,
+                titulo = cmd.Titulo,
+                descricao = cmd.Descricao
+            },
+            transaction: tx, cancellationToken: ct));
 
-            var atividadeRow = await conn.QuerySingleAsync<AtividadeRow>(
-                new CommandDefinition(
-                    QueryInserirAtividade,
-                    new
-                    {
-                        negocioId = negocio.Id,
-                        usuarioId = usuarioLogadoId,
-                        tipo = cmd.Tipo,
-                        titulo = cmd.Titulo,
-                        descricao = cmd.Descricao
-                    },
-                    transaction: tx,
-                    cancellationToken: ct));
+        var atividades = rows.Select(row => new AtividadeDto(
+            row.PublicId, row.Tipo, row.Titulo, row.Descricao, row.OcorridoEm,
+            usuarioNome, publicIds[row.NegocioId])).ToArray();
 
-            await tx.CommitAsync(ct);
-
-            return new AtividadeDto(
-                PublicId: atividadeRow.PublicId,
-                Tipo: atividadeRow.Tipo,
-                Titulo: atividadeRow.Titulo,
-                Descricao: atividadeRow.Descricao,
-                OcorridoEm: atividadeRow.OcorridoEm,
-                NomeUsuario: usuarioNome,
-                NegocioPublicId: negocioPublicId
-            );
-        }
-        catch
-        {
-            await tx.RollbackAsync(CancellationToken.None);
-            throw;
-        }
+        await tx.CommitAsync(ct);
+        return atividades;
     }
 
     // ─── Mapeamento interno ─────────────────────────────────────────────────────
@@ -596,8 +586,11 @@ public sealed class NegocioComando
         public long EtapaId { get; init; }
     }
 
+    private sealed record NegocioAtividadeRow(long Id, Guid PublicId, long ClienteId);
+
     private sealed class AtividadeRow
     {
+        public long NegocioId { get; init; }
         public Guid PublicId { get; init; }
         public string Tipo { get; init; } = string.Empty;
         public string Titulo { get; init; } = string.Empty;

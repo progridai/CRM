@@ -195,6 +195,35 @@ public class NegociosController : ControllerBase
         [FromRoute] Guid publicId, CancellationToken ct) =>
         Ok(await _consulta.ListarImportacoesAsync(publicId, ct));
 
+    [HttpPost("atividades")]
+    public async Task<IActionResult> RegistrarAtividadeLote(
+        [FromBody] RegistrarAtividadeLoteCommand cmd,
+        CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioLogadoId)
+        {
+            _logger.LogWarning("POST /api/negocios/atividades: UsuarioId ausente no contexto.");
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+        }
+
+        try
+        {
+            var atividades = await _comando.RegistrarAtividadeLoteAsync(cmd, usuarioLogadoId, ct);
+            return CreatedAtAction(
+                nameof(ListarAtividades),
+                new { negocioIds = string.Join(",", atividades.Select(atividade => atividade.NegocioPublicId)) },
+                atividades);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message });
+        }
+    }
+
     /// <summary>
     /// Registra uma nova atividade num negócio.
     /// </summary>

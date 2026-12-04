@@ -34,6 +34,19 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-04',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolher em quais negócios registrar a atividade',
+        texto: 'Ao cadastrar uma atividade para um cliente com mais de um negócio, agora aparece uma lista com caixinhas para marcar só os negócios desejados, por exemplo 2 de 3. Use "Selecionar todos" para marcar ou desmarcar tudo de uma vez. A atividade é registrada de uma só vez em todos os negócios marcados e vale também para as atividades rápidas.',
+        imagens: [
+          { src: '/versoes/2026-12-04/atividade-negocios-lista.png', legenda: 'Lista com caixinhas para escolher os negócios que recebem a atividade' },
+        ],
+      },
+    ],
+  },
+  {
     data: '2026-12-03',
     itens: [
       {

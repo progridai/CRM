@@ -134,6 +134,14 @@ export async function registrarAtividade(negocioPublicId: string, payload: Regis
   return data;
 }
 
+export async function registrarAtividadeLote(
+  negocioIds: string[],
+  payload: RegistrarAtividadePayload,
+): Promise<AtividadeDto[]> {
+  const { data } = await api.post<AtividadeDto[]>('/api/negocios/atividades', { ...payload, negocioIds });
+  return data;
+}
+
 export interface HistoricoDto {
   id: number;
   tipoEvento: string;

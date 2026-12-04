@@ -1,7 +1,8 @@
+import { isAxiosError } from 'axios';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronLeft } from 'lucide-react';
-import { listarAtividades, registrarAtividade, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
+import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
 import { useQuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { getNameInitial } from '../../utils';
@@ -19,7 +20,8 @@ interface KanbanBoardProps {
 }
 
 type ActivityType = 'whatsapp' | 'ligacao' | 'pagamento' | 'anotacao';
-const ALL_GROUP_DEALS = '__all_group_deals__';
+const LIMITE_NEGOCIOS_ATIVIDADE = 50;
+const estiloCheckboxDestino = 'size-4 shrink-0 cursor-pointer accent-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed dark:accent-indigo-400';
 
 const formatCurrency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format;
 const compararNomes = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true }).compare;
@@ -47,7 +49,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
   const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[]>([]);
   const [loadingAtividades, setLoadingAtividades] = useState(false);
   const [panelMode, setPanelMode] = useState<'history' | 'menu' | 'create' | 'quick'>('history');
-  const [selectedNegocioId, setSelectedNegocioId] = useState<string | null>(null);
+  const [selectedNegocioIds, setSelectedNegocioIds] = useState<Set<string>>(() => new Set());
   const [submittingAtividade, setSubmittingAtividade] = useState(false);
   const [submittingShortcutId, setSubmittingShortcutId] = useState<string | null>(null);
   const [newActivityType, setNewActivityType] = useState<ActivityType>('whatsapp');
@@ -182,7 +184,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
     setPanelMode(mode);
 
     const ids = idsStr.split(',');
-    setSelectedNegocioId(ids.length === 1 ? ids[0] : null);
 
     if (mode === 'menu') {
       setNewActivityType('whatsapp');
@@ -206,42 +207,34 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
   };
 
   const handleCreateActivity = async (
-    grupo: NegocioDto[],
+    destinos: string[],
     tipo: string,
     titulo: string,
     descricao: string,
     shortcutId: string | null = null,
   ) => {
-    if (enviandoAtividade.current || activityError) return;
-
-    const destinos = grupo
-      .filter(negocio => selectedNegocioId === ALL_GROUP_DEALS || negocio.publicId === selectedNegocioId)
-      .map(negocio => negocio.publicId);
-    if (destinos.length === 0) return;
+    if (enviandoAtividade.current || destinos.length === 0 || destinos.length > LIMITE_NEGOCIOS_ATIVIDADE) return;
 
     enviandoAtividade.current = true;
     setSubmittingAtividade(true);
     setSubmittingShortcutId(shortcutId);
+    setActivityError(null);
     try {
-      const resultados = await Promise.allSettled(
-        destinos.map(publicId => registrarAtividade(publicId, { tipo, titulo, descricao })),
-      );
-      const confirmados = resultados.filter(resultado => resultado.status === 'fulfilled').length;
-
-      if (confirmados === destinos.length) {
-        setNewActivityTitle('');
-        setNewActivityDescription('');
-        setOpenGroup(null);
-      } else {
-        setActivityError(`Registros confirmados: ${confirmados} de ${destinos.length}. Confira o histórico antes de registrar novamente.`);
-      }
-
-      onAtividadeRegistrada?.();
+      await registrarAtividadeLote(destinos, { tipo, titulo, descricao });
+    } catch (erro) {
+      const mensagem = isAxiosError<{ message?: string }>(erro) ? erro.response?.data?.message : undefined;
+      setActivityError(mensagem || 'Não foi possível registrar a atividade. Tente novamente.');
+      return;
     } finally {
       enviandoAtividade.current = false;
       setSubmittingAtividade(false);
       setSubmittingShortcutId(null);
     }
+
+    setNewActivityTitle('');
+    setNewActivityDescription('');
+    setOpenGroup(null);
+    onAtividadeRegistrada?.();
   };
 
   const handleDragStart = (e: React.DragEvent<HTMLDivElement>, payload: string) => {
@@ -325,25 +318,68 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                 ) : grupos.map(({ chave, grupo, totalGrupo }) => {
                       const totalAtividades = grupo.reduce((acc, n) => acc + (n.atividadesCount || 0), 0);
                       const primeiro = grupo[0];
-                      const idsGrupo = grupo.map(n => n.publicId).join(',');
-                      const destinoInicial = grupo.length > 1 ? ALL_GROUP_DEALS : primeiro.publicId;
+                      const ids = grupo.map(negocio => negocio.publicId);
+                      const idsGrupo = ids.join(',');
+                      const destinos = ids.length === 1 ? ids : ids.filter(id => selectedNegocioIds.has(id));
+                      const todosSelecionados = destinos.length === ids.length;
+                      const destinoInvalido = destinos.length === 0 || destinos.length > LIMITE_NEGOCIOS_ATIVIDADE;
                       const seletorDestino = openGroup === chave && grupo.length > 1 && (
-                        <label className="flex flex-col gap-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                          Negócio de destino
-                          <select
-                            value={selectedNegocioId ?? ''}
-                            onChange={event => setSelectedNegocioId(event.target.value)}
-                            disabled={submittingAtividade || !!activityError}
-                            className="h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:focus:ring-indigo-900/40"
-                          >
-                            <option value={ALL_GROUP_DEALS}>Todos ({grupo.length} negócios)</option>
-                            {grupo.map(n => (
-                              <option key={n.publicId} value={n.publicId}>
-                                {n.competenciaAno ? `${n.competenciaMes}/${n.competenciaAno}` : 'Sem competência'} · {formatCurrency(n.valor)}
-                              </option>
+                        <fieldset
+                          disabled={submittingAtividade}
+                          className="min-w-0 rounded-md border border-slate-200 px-2 pb-2 dark:border-slate-700"
+                        >
+                          <legend className="px-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                            Negócios de destino
+                          </legend>
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 py-1.5">
+                            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                              <input
+                                type="checkbox"
+                                checked={todosSelecionados}
+                                ref={input => {
+                                  if (input) input.indeterminate = destinos.length > 0 && !todosSelecionados;
+                                }}
+                                onChange={event => setSelectedNegocioIds(new Set(event.target.checked ? ids : []))}
+                                className={estiloCheckboxDestino}
+                              />
+                              Selecionar todos
+                            </label>
+                            <span className="text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
+                              {destinos.length} de {ids.length} selecionados
+                            </span>
+                          </div>
+                          <div className="max-h-28 space-y-1 overflow-y-auto overscroll-contain px-1 py-1">
+                            {grupo.map(negocio => (
+                              <label
+                                key={negocio.publicId}
+                                className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selectedNegocioIds.has(negocio.publicId)}
+                                  onChange={event => {
+                                    const marcado = event.target.checked;
+                                    setSelectedNegocioIds(atuais => {
+                                      const proximos = new Set(atuais);
+                                      if (marcado) proximos.add(negocio.publicId);
+                                      else proximos.delete(negocio.publicId);
+                                      return proximos;
+                                    });
+                                  }}
+                                  className={estiloCheckboxDestino}
+                                />
+                                {negocio.competenciaAno && negocio.competenciaMes
+                                  ? `${negocio.competenciaMes}/${negocio.competenciaAno}`
+                                  : 'Sem competência'} · {formatCurrency(negocio.valor)}
+                              </label>
                             ))}
-                          </select>
-                        </label>
+                          </div>
+                          {destinoInvalido && (
+                            <p className="mt-1 text-[10px] text-slate-600 dark:text-slate-300">
+                              {destinos.length === 0 ? 'Marque ao menos um negócio' : 'Marque no máximo 50 negócios'}
+                            </p>
+                          )}
+                        </fieldset>
                       );
 
                       return (
@@ -467,16 +503,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
 
                               <div className={panelMode === 'menu' ? 'overflow-y-auto' : 'flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3'}>
                                 {activityError && (panelMode === 'create' || panelMode === 'quick') && (
-                                  <div className="flex flex-col gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400">
-                                    <p role="alert">{activityError}</p>
-                                    <button
-                                      type="button"
-                                      onClick={event => handleOpenActivitiesPanel(event, chave, idsGrupo, 'history')}
-                                      className="w-fit font-semibold underline"
-                                    >
-                                      Ver histórico
-                                    </button>
-                                  </div>
+                                  <p role="alert" className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                                    {activityError}
+                                  </p>
                                 )}
                                 {panelMode === 'history' ? (
                                   loadingAtividades ? (
@@ -550,7 +579,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         setNewActivityTitle('');
                                         setNewActivityDescription('');
                                         setActivityError(null);
-                                        setSelectedNegocioId(destinoInicial);
+                                        setSelectedNegocioIds(new Set(ids));
                                         setPanelMode('create');
                                       }}
                                       className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
@@ -569,7 +598,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       onClick={() => {
                                         keepPanelPosition();
                                         setActivityError(null);
-                                        setSelectedNegocioId(destinoInicial);
+                                        setSelectedNegocioIds(new Set(ids));
                                         setPanelMode('quick');
                                       }}
                                       className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
@@ -642,9 +671,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                           <button
                                             key={shortcut.publicId}
                                             type="button"
-                                            disabled={submittingAtividade || !!activityError || !selectedNegocioId}
+                                            disabled={submittingAtividade || destinoInvalido}
                                             onClick={() => void handleCreateActivity(
-                                              grupo,
+                                              destinos,
                                               shortcut.tipo,
                                               shortcut.tituloPadrao,
                                               shortcut.descricaoPadrao || '',
@@ -681,7 +710,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       event.preventDefault();
                                       const title = newActivityTitle.trim();
                                       if (!title) return;
-                                      void handleCreateActivity(grupo, newActivityType, title, newActivityDescription.trim());
+                                      void handleCreateActivity(destinos, newActivityType, title, newActivityDescription.trim());
                                     }}
                                   >
                                     <button
@@ -709,7 +738,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         <button
                                           key={type}
                                           type="button"
-                                          disabled={submittingAtividade || !!activityError}
+                                          disabled={submittingAtividade}
                                           onClick={() => setNewActivityType(type)}
                                           aria-pressed={newActivityType === type}
                                           className={`flex h-8 min-w-0 items-center justify-center gap-1 rounded-md border px-1 text-[9px] font-semibold transition-colors ${newActivityType === type ? active : idle}`}
@@ -726,7 +755,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         autoFocus
                                         type="text"
                                         value={newActivityTitle}
-                                        disabled={submittingAtividade || !!activityError}
+                                        disabled={submittingAtividade}
                                         onChange={event => setNewActivityTitle(event.target.value)}
                                         placeholder="Ex.: Cliente solicitou retorno"
                                         className="h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-normal text-slate-800 outline-none placeholder:text-slate-400 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:ring-indigo-900/40"
@@ -738,7 +767,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       Observação <span className="sr-only">opcional</span>
                                       <textarea
                                         value={newActivityDescription}
-                                        disabled={submittingAtividade || !!activityError}
+                                        disabled={submittingAtividade}
                                         onChange={(event) => setNewActivityDescription(event.target.value)}
                                         placeholder="Detalhes opcionais…"
                                         rows={2}
@@ -757,7 +786,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       </button>
                                       <button
                                         type="submit"
-                                        disabled={submittingAtividade || !!activityError || !newActivityTitle.trim() || !selectedNegocioId}
+                                        disabled={submittingAtividade || destinoInvalido || !newActivityTitle.trim()}
                                         className="inline-flex h-8 items-center gap-1.5 rounded-md bg-indigo-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
                                       >
                                         {submittingAtividade && <Loader2 className="h-3 w-3 animate-spin" />}
