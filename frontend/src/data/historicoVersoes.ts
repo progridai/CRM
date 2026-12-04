@@ -42,6 +42,11 @@ export const historicoVersoes: Versao[] = [
         texto: 'Na ficha do negócio ou em WhatsApp > Novo disparo, escolha um modelo de mensagem. Confira a prévia e ajuste os campos antes de enviar.',
       },
       {
+        categoria: 'novidade',
+        titulo: 'Importar modelos de WhatsApp',
+        texto: 'Para administradores. Na página WhatsApp, use Importar templates (CSV) para carregar modelos de mensagem.',
+      },
+      {
         categoria: 'correcao',
         titulo: 'WhatsApp de clientes com DDD 55',
         texto: 'O botão do WhatsApp agora abre a conversa no número correto para clientes com DDD 55, como no Rio Grande do Sul.',

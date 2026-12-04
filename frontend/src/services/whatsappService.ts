@@ -60,6 +60,13 @@ export interface WhatsAppTemplateDto {
   padrao: boolean;
 }
 
+export interface WhatsAppImportacaoTemplatesDto {
+  inseridos: number;
+  atualizados: number;
+  ignorados: number;
+  mensagem?: string | null;
+}
+
 export interface CriarDisparoWhatsAppPayload {
   titulo: string;
   negocioIds: string[];
@@ -167,6 +174,15 @@ export async function atualizarConfiguracaoWhatsApp(
   payload: AtualizarWhatsAppConfiguracaoPayload,
 ): Promise<WhatsAppConfiguracaoDto> {
   const { data } = await api.put<WhatsAppConfiguracaoDto>('/api/integracoes/whatsapp', payload);
+  return data;
+}
+
+export async function importarTemplatesWhatsApp(arquivo: File): Promise<WhatsAppImportacaoTemplatesDto> {
+  const form = new FormData();
+  form.append('arquivo', arquivo);
+  const { data } = await api.post<WhatsAppImportacaoTemplatesDto>('/api/whatsapp/templates/importar', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
   return data;
 }
 
