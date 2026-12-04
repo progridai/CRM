@@ -26,7 +26,13 @@ internal static class SuporteAnexos
         ["image/heic"] = [".heic"],
         ["image/heif"] = [".heif"],
         ["image/svg+xml"] = [".svg"],
-        ["application/pdf"] = [".pdf"]
+        ["application/pdf"] = [".pdf"],
+        ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"] = [".xlsx"],
+        ["application/vnd.ms-excel"] = [".xls", ".csv"],
+        ["text/csv"] = [".csv"],
+        ["application/csv"] = [".csv"],
+        ["application/octet-stream"] = [".xlsx", ".xls", ".csv"],
+        ["text/plain"] = [".csv"]
     };
 
     public static string GerarTokenPublico() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(BytesToken));
@@ -37,12 +43,15 @@ internal static class SuporteAnexos
 
     public static string NomeSeguro(IFormFile arquivo) => Path.GetFileName(arquivo.FileName.Replace('\\', '/'));
 
+    public static string TipoDeConteudo(IFormFile arquivo) =>
+        string.IsNullOrEmpty(arquivo.ContentType) ? "application/octet-stream" : arquivo.ContentType.ToLowerInvariant();
+
     public static bool Valido(IFormFile arquivo)
     {
         var nome = NomeSeguro(arquivo);
         return nome.Length is > 0 and <= 255 && !nome.Any(char.IsControl) &&
             arquivo.Length is > 0 and <= MaxPorArquivo &&
-            Extensoes.TryGetValue(arquivo.ContentType, out var extensoes) &&
+            Extensoes.TryGetValue(TipoDeConteudo(arquivo), out var extensoes) &&
             extensoes.Contains(Path.GetExtension(nome), StringComparer.OrdinalIgnoreCase);
     }
 }

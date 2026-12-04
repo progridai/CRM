@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   DownloadCloud,
   CircleDollarSign,
+  FileText,
   ArrowRightLeft,
   CheckCircle2,
   UserCheck,
@@ -41,6 +42,8 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
         return 'Responsável alterado';
       case 'valor_alterado':
         return 'Valor alterado';
+      case 'notas_alteradas':
+        return 'Observações alteradas';
       case 'encerrado':
         return 'Negócio encerrado';
       default:
@@ -86,6 +89,12 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
           icon: <CircleDollarSign className="w-3 h-3 text-violet-600 dark:text-violet-400" />,
           dotBg: 'bg-violet-50 border-violet-200 text-violet-700 dark:bg-violet-950/60 dark:border-violet-800 dark:text-violet-300',
           badgeBg: 'bg-violet-50 text-violet-800 border-violet-200/80 dark:bg-violet-950/40 dark:border-violet-800/60'
+        };
+      case 'notas_alteradas':
+        return {
+          icon: <FileText className="w-3 h-3 text-teal-600 dark:text-teal-400" />,
+          dotBg: 'bg-teal-50 border-teal-200 text-teal-700 dark:bg-teal-950/60 dark:border-teal-800 dark:text-teal-300',
+          badgeBg: 'bg-teal-50 text-teal-800 border-teal-200/80 dark:bg-teal-950/40 dark:border-teal-800/60'
         };
       case 'encerrado':
         return {

@@ -106,6 +106,10 @@ export async function alterarValor(negocioPublicId: string, valor: number): Prom
   await api.patch(`/api/negocios/${negocioPublicId}/valor`, { valor });
 }
 
+export async function alterarNotas(negocioPublicId: string, notas: string | null): Promise<void> {
+  await api.patch(`/api/negocios/${negocioPublicId}/notas`, { notas });
+}
+
 export interface AtividadeDto {
   publicId: string;
   tipo: string;
@@ -131,6 +135,14 @@ export async function listarAtividades(negocioIds: string[]): Promise<AtividadeD
 
 export async function registrarAtividade(negocioPublicId: string, payload: RegistrarAtividadePayload): Promise<AtividadeDto> {
   const { data } = await api.post<AtividadeDto>(`/api/negocios/${negocioPublicId}/atividades`, payload);
+  return data;
+}
+
+export async function registrarAtividadeLote(
+  negocioIds: string[],
+  payload: RegistrarAtividadePayload,
+): Promise<AtividadeDto[]> {
+  const { data } = await api.post<AtividadeDto[]>('/api/negocios/atividades', { ...payload, negocioIds });
   return data;
 }
 
