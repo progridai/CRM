@@ -39,9 +39,10 @@ export const historicoVersoes: Versao[] = [
       {
         categoria: 'melhoria',
         titulo: 'Escolher em quais negócios registrar a atividade',
-        texto: 'Ao cadastrar uma atividade para um cliente com mais de um negócio, agora aparece uma lista com caixinhas para marcar só os negócios desejados, por exemplo 2 de 3. Use "Selecionar todos" para marcar ou desmarcar tudo de uma vez. A atividade é registrada de uma só vez em todos os negócios marcados e vale também para as atividades rápidas.',
+        texto: 'Ao cadastrar uma atividade para um cliente com mais de um negócio, todos começam marcados e a lista fica fechada. Clique na seta em Negócios de destino para abrir a lista e escolher só os que devem receber a atividade. Isso também vale para as atividades rápidas.',
         imagens: [
-          { src: '/versoes/2026-12-04/atividade-negocios-lista.png', legenda: 'Lista com caixinhas para escolher os negócios que recebem a atividade' },
+          { src: '/versoes/2026-12-04/atividade-negocios-lista.png', legenda: 'Resumo fechado, com todos os negócios marcados e a seta para abrir a lista' },
+          { src: '/versoes/2026-12-04/atividade-negocios-lista-aberta.png', legenda: 'Lista aberta para escolher os negócios, com rolagem quando há muitos' },
         ],
       },
     ],

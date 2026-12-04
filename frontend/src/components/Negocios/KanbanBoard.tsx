@@ -1,7 +1,7 @@
 import { isAxiosError } from 'axios';
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronLeft } from 'lucide-react';
+import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronDown, ChevronLeft } from 'lucide-react';
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
 import { useQuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
@@ -50,6 +50,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
   const [loadingAtividades, setLoadingAtividades] = useState(false);
   const [panelMode, setPanelMode] = useState<'history' | 'menu' | 'create' | 'quick'>('history');
   const [selectedNegocioIds, setSelectedNegocioIds] = useState<Set<string>>(() => new Set());
+  const [destinoListaAberta, setDestinoListaAberta] = useState(false);
+  const destinoListaId = useId();
   const [submittingAtividade, setSubmittingAtividade] = useState(false);
   const [submittingShortcutId, setSubmittingShortcutId] = useState<string | null>(null);
   const [newActivityType, setNewActivityType] = useState<ActivityType>('whatsapp');
@@ -182,6 +184,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
     anchorAtClick(e);
     setOpenGroup(chave);
     setPanelMode(mode);
+    setDestinoListaAberta(false);
 
     const ids = idsStr.split(',');
 
@@ -324,62 +327,85 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                       const todosSelecionados = destinos.length === ids.length;
                       const destinoInvalido = destinos.length === 0 || destinos.length > LIMITE_NEGOCIOS_ATIVIDADE;
                       const seletorDestino = openGroup === chave && grupo.length > 1 && (
-                        <fieldset
-                          disabled={submittingAtividade}
-                          className="min-w-0 rounded-md border border-slate-200 px-2 pb-2 dark:border-slate-700"
-                        >
-                          <legend className="px-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                            Negócios de destino
-                          </legend>
-                          <div className="flex flex-wrap items-center justify-between gap-1.5 py-1.5">
-                            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                              <input
-                                type="checkbox"
-                                checked={todosSelecionados}
-                                ref={input => {
-                                  if (input) input.indeterminate = destinos.length > 0 && !todosSelecionados;
-                                }}
-                                onChange={event => setSelectedNegocioIds(new Set(event.target.checked ? ids : []))}
-                                className={estiloCheckboxDestino}
-                              />
-                              Selecionar todos
-                            </label>
-                            <span className="text-[10px] tabular-nums text-slate-500 dark:text-slate-400">
-                              {destinos.length} de {ids.length} selecionados
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            aria-expanded={destinoListaAberta}
+                            aria-controls={destinoListaId}
+                            disabled={submittingAtividade}
+                            onClick={() => setDestinoListaAberta(aberta => !aberta)}
+                            className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-slate-200 px-2 py-1.5 text-left text-xs font-medium tabular-nums hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800/60 ${
+                              destinos.length === 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            <span>
+                              Negócios de destino: {todosSelecionados
+                                ? `Todos (${ids.length})`
+                                : destinos.length === 0
+                                  ? 'Nenhum selecionado'
+                                  : `${destinos.length} de ${ids.length} selecionados`}
                             </span>
-                          </div>
-                          <div className="max-h-28 space-y-1 overflow-y-auto overscroll-contain px-1 py-1">
-                            {grupo.map(negocio => (
-                              <label
-                                key={negocio.publicId}
-                                className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                              >
-                                <input
-                                  type="checkbox"
-                                  checked={selectedNegocioIds.has(negocio.publicId)}
-                                  onChange={event => {
-                                    const marcado = event.target.checked;
-                                    setSelectedNegocioIds(atuais => {
-                                      const proximos = new Set(atuais);
-                                      if (marcado) proximos.add(negocio.publicId);
-                                      else proximos.delete(negocio.publicId);
-                                      return proximos;
-                                    });
-                                  }}
-                                  className={estiloCheckboxDestino}
-                                />
-                                {negocio.competenciaAno && negocio.competenciaMes
-                                  ? `${negocio.competenciaMes}/${negocio.competenciaAno}`
-                                  : 'Sem competência'} · {formatCurrency(negocio.valor)}
-                              </label>
-                            ))}
-                          </div>
+                            <ChevronDown
+                              aria-hidden="true"
+                              className={`size-3.5 shrink-0 motion-safe:transition-transform ${destinoListaAberta ? 'rotate-180' : ''}`}
+                            />
+                          </button>
                           {destinoInvalido && (
-                            <p className="mt-1 text-[10px] text-slate-600 dark:text-slate-300">
+                            <p className="mt-1 text-[10px] text-rose-600 dark:text-rose-400">
                               {destinos.length === 0 ? 'Marque ao menos um negócio' : 'Marque no máximo 50 negócios'}
                             </p>
                           )}
-                        </fieldset>
+                          <div id={destinoListaId} hidden={!destinoListaAberta}>
+                            {destinoListaAberta && (
+                              <fieldset
+                                disabled={submittingAtividade}
+                                className="mt-1 min-w-0 rounded-md border border-slate-200 px-2 pb-1 dark:border-slate-700"
+                              >
+                                <legend className="sr-only">Negócios de destino</legend>
+                                <div className="py-1.5">
+                                  <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                    <input
+                                      type="checkbox"
+                                      checked={todosSelecionados}
+                                      ref={input => {
+                                        if (input) input.indeterminate = destinos.length > 0 && !todosSelecionados;
+                                      }}
+                                      onChange={event => setSelectedNegocioIds(new Set(event.target.checked ? ids : []))}
+                                      className={estiloCheckboxDestino}
+                                    />
+                                    Selecionar todos
+                                  </label>
+                                </div>
+                                <div className="max-h-36 space-y-1 overflow-y-auto overscroll-contain px-1 py-1">
+                                  {grupo.map(negocio => (
+                                    <label
+                                      key={negocio.publicId}
+                                      className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 text-xs text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={selectedNegocioIds.has(negocio.publicId)}
+                                        onChange={event => {
+                                          const marcado = event.target.checked;
+                                          setSelectedNegocioIds(atuais => {
+                                            const proximos = new Set(atuais);
+                                            if (marcado) proximos.add(negocio.publicId);
+                                            else proximos.delete(negocio.publicId);
+                                            return proximos;
+                                          });
+                                        }}
+                                        className={estiloCheckboxDestino}
+                                      />
+                                      {negocio.competenciaAno && negocio.competenciaMes
+                                        ? `${negocio.competenciaMes}/${negocio.competenciaAno}`
+                                        : 'Sem competência'} · {formatCurrency(negocio.valor)}
+                                    </label>
+                                  ))}
+                                </div>
+                              </fieldset>
+                            )}
+                          </div>
+                        </div>
                       );
 
                       return (
@@ -580,6 +606,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         setNewActivityDescription('');
                                         setActivityError(null);
                                         setSelectedNegocioIds(new Set(ids));
+                                        setDestinoListaAberta(false);
                                         setPanelMode('create');
                                       }}
                                       className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
@@ -599,6 +626,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         keepPanelPosition();
                                         setActivityError(null);
                                         setSelectedNegocioIds(new Set(ids));
+                                        setDestinoListaAberta(false);
                                         setPanelMode('quick');
                                       }}
                                       className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
@@ -619,6 +647,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       disabled={submittingAtividade}
                                       onClick={() => {
                                         setActivityError(null);
+                                        setDestinoListaAberta(false);
                                         setPanelMode('menu');
                                       }}
                                       className="inline-flex w-fit items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400"
@@ -718,6 +747,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       disabled={submittingAtividade}
                                       onClick={() => {
                                         setActivityError(null);
+                                        setDestinoListaAberta(false);
                                         setPanelMode('menu');
                                       }}
                                       className="inline-flex w-fit items-center gap-1 text-[10px] font-semibold text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400"
