@@ -45,6 +45,16 @@ export const historicoVersoes: Versao[] = [
           { src: '/versoes/2026-12-04/atividade-negocios-lista-aberta.png', legenda: 'Lista aberta para escolher os negócios, com rolagem quando há muitos' },
         ],
       },
+      {
+        categoria: 'melhoria',
+        titulo: 'Editar as observações do negócio',
+        texto: 'Na ficha do negócio, clique no lápis ao lado de Observações para escrever, alterar ou apagar o texto. Clique em Salvar para registrar a alteração no histórico do negócio.',
+        imagens: [
+          { src: '/versoes/2026-12-04/ficha-observacoes-lapis.png', legenda: 'Lápis ao lado de Observações na ficha do negócio' },
+          { src: '/versoes/2026-12-04/ficha-observacoes-edicao.png', legenda: 'Campo para escrever ou apagar as observações, com os botões Cancelar e Salvar' },
+          { src: '/versoes/2026-12-04/ficha-observacoes-historico.png', legenda: 'Histórico do negócio com o registro de observações alteradas' },
+        ],
+      },
     ],
   },
   {

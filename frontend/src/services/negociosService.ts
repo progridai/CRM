@@ -106,6 +106,10 @@ export async function alterarValor(negocioPublicId: string, valor: number): Prom
   await api.patch(`/api/negocios/${negocioPublicId}/valor`, { valor });
 }
 
+export async function alterarNotas(negocioPublicId: string, notas: string | null): Promise<void> {
+  await api.patch(`/api/negocios/${negocioPublicId}/notas`, { notas });
+}
+
 export interface AtividadeDto {
   publicId: string;
   tipo: string;

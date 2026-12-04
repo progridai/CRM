@@ -15,6 +15,7 @@ import { AssertivaFicha } from '../Assertiva/AssertivaFicha';
 import { DiscadorVoipChamada } from './DiscadorVoipChamada';
 import { ResponsavelAtualNegocio } from './ResponsavelAtualNegocio';
 import { ValorDoNegocio } from './ValorDoNegocio';
+import { ObservacoesDoNegocio } from './ObservacoesDoNegocio';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
@@ -510,22 +511,11 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   {erroEtapa && <span role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">Não foi possível mover o negócio.</span>}
                 </label>
 
-                {/* Observações do negócio */}
-                <div className="col-span-2 mt-1 flex flex-col gap-1.5 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">
-                  <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                    <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="text-[11px] font-medium">Observações</span>
-                  </div>
-                  <div className={`min-h-16 rounded-lg border px-3 py-2.5 text-xs leading-relaxed ${
-                    negocio.notas?.trim()
-                      ? 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
-                      : 'border-dashed border-slate-200 bg-white/60 text-slate-400 dark:border-slate-700 dark:bg-slate-900/50 dark:text-slate-500'
-                  }`}>
-                    <p className="whitespace-pre-wrap break-words">
-                      {negocio.notas?.trim() || 'Nenhuma observação informada.'}
-                    </p>
-                  </div>
-                </div>
+                <ObservacoesDoNegocio
+                  key={negocio.publicId}
+                  negocio={negocio}
+                  onAtualizado={recarregarNegocioEHistorico}
+                />
 
               </div>
             </section>

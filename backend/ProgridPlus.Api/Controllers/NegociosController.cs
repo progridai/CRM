@@ -158,6 +158,26 @@ public class NegociosController : ControllerBase
         }
     }
 
+    [HttpPatch("{publicId:guid}/notas")]
+    public async Task<IActionResult> AlterarNotas(
+        [FromRoute] Guid publicId,
+        [FromBody] AlterarNotasCommand cmd,
+        CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioLogadoId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        try
+        {
+            var encontrado = await _comando.AlterarNotasAsync(publicId, cmd.Notas, usuarioLogadoId, ct);
+            return encontrado ? NoContent() : NotFound(new { message = "Negócio não encontrado." });
+        }
+        catch (ArgumentException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message });
+        }
+    }
+
     /// <summary>
     /// Lista as atividades de um ou mais negócios.
     /// Para o Kanban consolidado, pode receber múltiplos IDs separados por vírgula.

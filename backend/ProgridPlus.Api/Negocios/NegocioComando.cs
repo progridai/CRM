@@ -491,6 +491,57 @@ public sealed class NegocioComando
 
     private sealed record NegocioValorRow(long Id, decimal Valor);
 
+    public async Task<bool> AlterarNotasAsync(
+        Guid negocioPublicId,
+        string? notas,
+        long usuarioLogadoId,
+        CancellationToken ct = default)
+    {
+        var novasNotas = NegocioNotas.Normalizar(notas);
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+
+        var negocio = await conn.QuerySingleOrDefaultAsync<NegocioNotasRow>(new CommandDefinition(
+            """
+            SELECT n.id AS Id, n.notas AS Notas
+            FROM crm.negocio n
+            WHERE n.public_id = @negocioPublicId AND n.ativo = true AND n.deleted_at IS NULL
+            FOR UPDATE OF n;
+            """,
+            new { negocioPublicId }, transaction: tx, cancellationToken: ct));
+
+        if (negocio is null)
+            return false;
+
+        if (negocio.Notas == novasNotas)
+            return true;
+
+        await conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE crm.negocio
+            SET notas = @notas, updated_at = clock_timestamp()
+            WHERE id = @negocioId;
+
+            INSERT INTO crm.negocio_historico (negocio_id, usuario_id, tipo_evento, descricao, ocorrido_em)
+            VALUES (@negocioId, @usuarioId, 'notas_alteradas', @descricao, clock_timestamp());
+            """,
+            new
+            {
+                notas = novasNotas,
+                negocioId = negocio.Id,
+                usuarioId = usuarioLogadoId,
+                descricao = novasNotas is null ? "Observações removidas." : "Observações atualizadas."
+            },
+            transaction: tx, cancellationToken: ct));
+
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    private sealed record NegocioNotasRow(long Id, string? Notas);
+
     private const string QueryInserirAtividade = """
         INSERT INTO crm.atividade (negocio_id, usuario_id, tipo, titulo, descricao)
         SELECT destino.id, @usuarioId, @tipo, @titulo, @descricao
