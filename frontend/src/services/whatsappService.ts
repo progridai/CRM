@@ -39,12 +39,35 @@ export interface AtualizarWhatsAppConfiguracaoPayload {
   timeoutSegundos: number;
 }
 
+export interface WhatsAppTemplateVariavelDto {
+  chave: string;
+  componente: 'header' | 'body';
+  exemplo: string | null;
+  campoPadrao: 'nome_cliente' | 'nome_operador' | 'parcela' | 'seguro' | null;
+}
+
+export interface WhatsAppTemplateDto {
+  publicId: string | null;
+  nome: string;
+  canal: string;
+  idioma: string;
+  categoria: string | null;
+  parameterFormat: 'POSITIONAL' | 'NAMED';
+  cabecalho: string | null;
+  corpo: string;
+  rodape: string | null;
+  variaveis: WhatsAppTemplateVariavelDto[];
+  padrao: boolean;
+}
+
 export interface CriarDisparoWhatsAppPayload {
   titulo: string;
   negocioIds: string[];
   tipo?: 'individual' | 'massa';
   parcela?: string;
   seguro?: string;
+  templateId?: string;
+  variaveis?: Record<string, string>;
 }
 
 export interface WhatsAppPreviewDestinatarioDto {
@@ -54,6 +77,7 @@ export interface WhatsAppPreviewDestinatarioDto {
   mensagem: string;
   parcela: string;
   seguro: string;
+  variaveis: Record<string, string>;
 }
 
 export interface WhatsAppPreviewExcluidoDto {
@@ -70,6 +94,8 @@ export interface WhatsAppPreviewDto {
   destinatarios: WhatsAppPreviewDestinatarioDto[];
   itensExcluidos: WhatsAppPreviewExcluidoDto[];
   mensagemTemplate: string;
+  template: WhatsAppTemplateDto;
+  variaveisPendentes: string[];
 }
 
 export interface WhatsAppDisparoResumoDto {
@@ -144,10 +170,16 @@ export async function atualizarConfiguracaoWhatsApp(
   return data;
 }
 
+export async function listarTemplatesWhatsApp(signal?: AbortSignal): Promise<WhatsAppTemplateDto[]> {
+  const { data } = await api.get<WhatsAppTemplateDto[]>('/api/whatsapp/templates', { signal });
+  return data;
+}
+
 export async function prepararDisparoWhatsApp(
   payload: CriarDisparoWhatsAppPayload,
+  signal?: AbortSignal,
 ): Promise<WhatsAppPreviewDto> {
-  const { data } = await api.post<WhatsAppPreviewDto>('/api/whatsapp/disparos/preview', payload);
+  const { data } = await api.post<WhatsAppPreviewDto>('/api/whatsapp/disparos/preview', payload, { signal });
   return data;
 }
 

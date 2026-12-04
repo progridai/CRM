@@ -19,6 +19,43 @@ public sealed class WhatsAppController(
         return Ok(await whatsAppServico.ObterAtalhoConfiguracaoAsync(ct));
     }
 
+    [HttpGet("templates")]
+    public async Task<ActionResult<IReadOnlyList<WhatsAppTemplateDto>>> ListarTemplates(CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await whatsAppServico.ListarTemplatesAsync(ct));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost("templates/importar")]
+    [Authorize(Policy = "Administrador")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(LimiteArquivo + 65536)]
+    [RequestFormLimits(MultipartBodyLengthLimit = LimiteArquivo + 65536)]
+    public async Task<ActionResult<WhatsAppImportacaoTemplatesDto>> ImportarTemplates(
+        [FromForm] IFormFile? arquivo, CancellationToken ct)
+    {
+        if (arquivo is null || arquivo.Length == 0 || arquivo.Length > LimiteArquivo)
+            return BadRequest(new { message = "Selecione um arquivo CSV de até 5 MB." });
+
+        try
+        {
+            await using var stream = arquivo.OpenReadStream();
+            return Ok(await whatsAppServico.ImportarTemplatesAsync(stream, ct));
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    private const long LimiteArquivo = 5 * 1024 * 1024;
+
     [HttpGet("disparos")]
     public async Task<ActionResult<IReadOnlyList<WhatsAppDisparoResumoDto>>> ListarDisparos(
         [FromQuery] int limite = 100,
@@ -48,7 +85,7 @@ public sealed class WhatsAppController(
 
         try
         {
-            return Ok(await whatsAppServico.PrepararPreviewAsync(request, ct));
+            return Ok(await whatsAppServico.PrepararPreviewAsync(request, NomeOperador, ct));
         }
         catch (ArgumentException ex)
         {
@@ -68,16 +105,12 @@ public sealed class WhatsAppController(
         if (HttpContext.Items["UsuarioId"] is not long usuarioId)
             return StatusCode(500, new { message = "Contexto de usuário não disponível." });
 
-        var usuarioNome = HttpContext.Items["UsuarioAcesso"] is UsuarioAcesso acesso
-            ? (string.IsNullOrWhiteSpace(acesso.Nome) ? acesso.Username : acesso.Nome)
-            : "Sistema";
-
         try
         {
             var resultado = await whatsAppServico.CriarDisparoAsync(
                 request,
                 usuarioId,
-                usuarioNome,
+                NomeOperador,
                 ct);
 
             if (resultado.Status == "aceito_fornecedor")
@@ -100,4 +133,8 @@ public sealed class WhatsAppController(
             return UnprocessableEntity(new { message = ex.Message });
         }
     }
+
+    private string NomeOperador => HttpContext.Items["UsuarioAcesso"] is UsuarioAcesso acesso
+        ? (string.IsNullOrWhiteSpace(acesso.Nome) ? acesso.Username : acesso.Nome)
+        : "Sistema";
 }
