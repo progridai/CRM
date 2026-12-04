@@ -89,7 +89,8 @@ public sealed record WhatsAppTemplateDto(
     IReadOnlyList<WhatsAppTemplateVariavelDto> Variaveis,
     bool Padrao);
 
-public sealed record WhatsAppImportacaoTemplatesDto(int Inseridos, int Atualizados, int Ignorados);
+public sealed record WhatsAppImportacaoTemplatesDto(
+    int Inseridos, int Atualizados, int Ignorados, string? Mensagem = null);
 
 public sealed record WhatsAppDisparoResumoDto(
     Guid PublicId,

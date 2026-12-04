@@ -52,6 +52,10 @@ public sealed class WhatsAppController(
         {
             return BadRequest(new { message = ex.Message });
         }
+        catch (InvalidOperationException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message });
+        }
     }
 
     private const long LimiteArquivo = 5 * 1024 * 1024;

@@ -74,7 +74,7 @@ internal static class WhatsAppCatalogoTemplates
     }
 
     internal static async Task<WhatsAppImportacaoTemplatesDto> ImportarAsync(
-        NpgsqlConnection connection, Stream arquivo, CancellationToken ct)
+        NpgsqlConnection connection, Stream arquivo, string canalConfigurado, CancellationToken ct)
     {
         (IReadOnlyList<WhatsAppTemplateImportado> templates, int ignorados) importacao;
         try
@@ -86,8 +86,10 @@ internal static class WhatsAppCatalogoTemplates
             throw new ArgumentException("Não foi possível ler o CSV. Use um arquivo UTF-8 separado por vírgulas.");
         }
 
-        if (importacao.templates.Count == 0)
-            return new(0, 0, importacao.ignorados);
+        var templates = importacao.templates.Where(template => template.Canal == canalConfigurado).ToArray();
+        var ignorados = importacao.ignorados + (importacao.templates.Count - templates.Length);
+        if (templates.Length == 0)
+            return new(0, 0, ignorados, $"O CSV não contém modelos válidos do canal configurado ({canalConfigurado}).");
 
         await connection.OpenAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -118,9 +120,8 @@ internal static class WhatsAppCatalogoTemplates
 
         var inseridos = 0;
         var atualizados = 0;
-        var ignorados = importacao.ignorados;
-        foreach (var template in importacao.templates.OrderBy(t => t.Canal, StringComparer.Ordinal)
-                     .ThenBy(t => t.Nome, StringComparer.Ordinal).ThenBy(t => t.Idioma, StringComparer.Ordinal))
+        foreach (var template in templates.OrderBy(t => t.Nome, StringComparer.Ordinal)
+                     .ThenBy(t => t.Idioma, StringComparer.Ordinal))
         {
             var parametros = new
             {

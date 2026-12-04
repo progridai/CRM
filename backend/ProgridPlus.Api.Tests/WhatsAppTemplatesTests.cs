@@ -1,4 +1,5 @@
 using System.Text;
+using Npgsql;
 using ProgridPlus.Api.WhatsApp;
 using Xunit;
 
@@ -63,6 +64,20 @@ public sealed class WhatsAppTemplatesTests
         var (templates, ignorados) = WhatsAppTemplateCsv.Ler(arquivo);
         Assert.Equal(2, templates.Count);
         Assert.Equal(4, ignorados);
+    }
+
+    [Fact]
+    public async Task ImportacaoSemModelosDoCanalConfiguradoInformaMotivoEContaIgnorados()
+    {
+        await using var conexao = new NpgsqlConnection();
+        using var arquivo = Csv((OutroCanal, ModeloPosicional), (OutroCanal, ModeloNomeado));
+
+        var resultado = await WhatsAppCatalogoTemplates.ImportarAsync(conexao, arquivo, Canal, default);
+
+        Assert.Equal(0, resultado.Inseridos);
+        Assert.Equal(0, resultado.Atualizados);
+        Assert.Equal(2, resultado.Ignorados);
+        Assert.Contains($"canal configurado ({Canal})", resultado.Mensagem);
     }
 
     [Fact]

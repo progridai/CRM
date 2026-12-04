@@ -175,7 +175,8 @@ public sealed partial class WhatsAppServico
     public async Task<WhatsAppImportacaoTemplatesDto> ImportarTemplatesAsync(Stream arquivo, CancellationToken ct)
     {
         await using var connection = new NpgsqlConnection(_connectionString);
-        return await WhatsAppCatalogoTemplates.ImportarAsync(connection, arquivo, ct);
+        var configuracao = await CarregarConfiguracaoAsync(connection, ct);
+        return await WhatsAppCatalogoTemplates.ImportarAsync(connection, arquivo, configuracao.Canal, ct);
     }
 
     public async Task<WhatsAppPreviewDto> PrepararPreviewAsync(
