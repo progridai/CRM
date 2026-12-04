@@ -37,6 +37,11 @@ export const historicoVersoes: Versao[] = [
     data: '2026-12-04',
     itens: [
       {
+        categoria: 'correcao',
+        titulo: 'WhatsApp de clientes com DDD 55',
+        texto: 'O botão do WhatsApp agora abre a conversa no número correto para clientes com DDD 55, como no Rio Grande do Sul.',
+      },
+      {
         categoria: 'melhoria',
         titulo: 'Escolher em quais negócios registrar a atividade',
         texto: 'Ao cadastrar uma atividade para um cliente com mais de um negócio, todos começam marcados e a lista fica fechada. Clique na seta em Negócios de destino para abrir a lista e escolher só os que devem receber a atividade. Isso também vale para as atividades rápidas.',

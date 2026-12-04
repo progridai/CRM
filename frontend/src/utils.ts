@@ -39,13 +39,17 @@ export interface WhatsAppLinkOptions {
   canalOrigem?: string;
 }
 
+export function normalizarTelefoneWhatsApp(telefone: string): string {
+  const digitos = telefone.replace(/\D/g, '');
+  return digitos.length === 10 || digitos.length === 11 ? `55${digitos}` : digitos;
+}
+
 export const getWhatsAppLink = (
   phone: string,
   text?: string,
   options?: WhatsAppLinkOptions,
 ) => {
-  const cleanPhone = phone.replace(/\D/g, '');
-  const internationalNumber = cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`;
+  const internationalNumber = normalizarTelefoneWhatsApp(phone);
 
   if (options?.sisnetsulAtiva && options.canalOrigem?.trim()) {
     const canalOrigem = options.canalOrigem.replace(/\D/g, '');
