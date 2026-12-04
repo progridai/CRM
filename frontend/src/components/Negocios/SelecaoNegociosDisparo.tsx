@@ -89,9 +89,10 @@ interface SelecaoNegociosDisparoProps {
   selecao: ReturnType<typeof useSelecaoNegociosDisparo>;
   onReview: (ids: string[]) => void;
   limite?: number;
+  bloquearRevisao?: boolean;
 }
 
-export function SelecaoNegociosDisparo({ selecao, onReview, limite }: SelecaoNegociosDisparoProps) {
+export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevisao }: SelecaoNegociosDisparoProps) {
   const {
     etapas, selectedIds, setSelectedIds, selectedIdsParaDisparo, mesCobranca, mesesCobranca, changeMesCobranca,
     search, setSearch, stage, changeStage, operator, operators, changeOperator, stageCounts, negociosNoRecorte,
@@ -126,7 +127,7 @@ export function SelecaoNegociosDisparo({ selecao, onReview, limite }: SelecaoNeg
 
     <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/30">
       <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300"><input type="checkbox" checked={allVisibleSelected} onChange={toggleVisible} className="h-4 w-4 rounded accent-emerald-600" />Selecionar os {filtered.length} exibidos</label>
-      <div className="flex items-center gap-3"><span className="text-[11px] font-semibold text-slate-500">{selectedIdsParaDisparo.length} selecionado(s){limite && ` · máximo de ${limite}`}</span><button type="button" onClick={() => onReview(selectedIdsParaDisparo)} disabled={selectedIdsParaDisparo.length === 0 || excedeuLimite} className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" />Revisar disparo</button></div>
+      <div className="flex items-center gap-3"><span className="text-[11px] font-semibold text-slate-500">{selectedIdsParaDisparo.length} selecionado(s){limite && ` · máximo de ${limite}`}</span><button type="button" onClick={() => onReview(selectedIdsParaDisparo)} disabled={bloquearRevisao || selectedIdsParaDisparo.length === 0 || excedeuLimite} className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" />Revisar disparo</button></div>
     </div>
 
     <div className="min-h-0 flex-1 overflow-auto custom-scrollbar">
