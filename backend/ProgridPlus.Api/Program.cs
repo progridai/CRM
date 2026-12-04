@@ -57,6 +57,7 @@ builder.Services.AddScoped<SegurancaConsulta>();
 builder.Services.AddScoped<ContatosConsulta>();
 builder.Services.AddScoped<ContatoTelefoneComando>();
 builder.Services.AddScoped<ContatoEmailComando>();
+builder.Services.AddScoped<CadastroClienteComando>();
 
 // NegociosConsulta: executa queries de leitura no schema crm.
 builder.Services.AddScoped<ProgridPlus.Api.Negocios.NegociosConsulta>();

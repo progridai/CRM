@@ -13,6 +13,19 @@ export const formatCurrency = (value: number) => {
   }).format(value);
 };
 
+export function formatarMoedaInput(valor: string): string {
+  // Remove tudo que não é dígito
+  const soDigitos = valor.replace(/\D/g, '');
+  if (!soDigitos) return '';
+  const numero = parseInt(soDigitos, 10) / 100;
+  return numero.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function parseMoeda(valor: string): number {
+  const limpo = valor.replace(/\./g, '').replace(',', '.');
+  return parseFloat(limpo) || 0;
+}
+
 export const getNameInitial = (name?: string | null) => {
   const normalizedName = name?.trim();
 

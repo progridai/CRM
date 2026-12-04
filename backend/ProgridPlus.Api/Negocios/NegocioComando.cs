@@ -1,3 +1,4 @@
+using System.Globalization;
 using Dapper;
 using Npgsql;
 
@@ -432,6 +433,63 @@ public sealed class NegocioComando
     }
 
     private sealed record NegocioOperadorRow(long Id, long? OperadorId, string? NomeOperador);
+
+    public async Task<bool> AlterarValorAsync(
+        Guid negocioPublicId,
+        decimal valor,
+        long usuarioLogadoId,
+        CancellationToken ct = default)
+    {
+        var novoValor = NegocioValor.Normalizar(valor);
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+
+        var negocio = await conn.QuerySingleOrDefaultAsync<NegocioValorRow>(new CommandDefinition(
+            """
+            SELECT n.id AS Id, n.valor AS Valor
+            FROM crm.negocio n
+            WHERE n.public_id = @negocioPublicId AND n.ativo = true AND n.deleted_at IS NULL
+            FOR UPDATE OF n;
+            """,
+            new { negocioPublicId }, transaction: tx, cancellationToken: ct));
+
+        if (negocio is null)
+            return false;
+
+        if (negocio.Valor == novoValor)
+            return true;
+
+        await conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE crm.negocio
+            SET valor = @novoValor, updated_at = clock_timestamp()
+            WHERE id = @negocioId;
+            """,
+            new { novoValor, negocioId = negocio.Id }, transaction: tx, cancellationToken: ct));
+
+        var cultura = CultureInfo.GetCultureInfo("pt-BR");
+        var valorAnteriorFormatado = negocio.Valor.ToString("C2", cultura);
+        var novoValorFormatado = novoValor.ToString("C2", cultura);
+        await conn.ExecuteAsync(new CommandDefinition(
+            """
+            INSERT INTO crm.negocio_historico (negocio_id, usuario_id, tipo_evento, descricao, ocorrido_em)
+            VALUES (@negocioId, @usuarioId, 'valor_alterado', @descricao, clock_timestamp());
+            """,
+            new
+            {
+                negocioId = negocio.Id,
+                usuarioId = usuarioLogadoId,
+                descricao = $"Valor alterado de {valorAnteriorFormatado} para {novoValorFormatado}."
+            },
+            transaction: tx, cancellationToken: ct));
+
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    private sealed record NegocioValorRow(long Id, decimal Valor);
 
     private const string QueryInserirAtividade = """
         INSERT INTO crm.atividade (

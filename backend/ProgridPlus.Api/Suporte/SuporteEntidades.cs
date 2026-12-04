@@ -26,6 +26,7 @@ public sealed class SuporteMensagem
     public string? StatusEnvio { get; set; }
     public string? ErroEnvio { get; set; }
     public Guid? EmRespostaA { get; init; }
+    public DateTime? LidaEm { get; set; }
     public string? ContextoEnvio { get; init; }
     public List<SuporteAnexo> Anexos { get; } = [];
 }

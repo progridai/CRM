@@ -3,45 +3,66 @@ import type { FormEvent, PointerEvent } from 'react';
 import { Camera, Headset, Minus, Paperclip, Plus, Send, X } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { aceitarAnexos, maxAnexosSuporte, validarAnexos } from '../../services/suporteService';
-import { AnexoEnviado, AnexoRascunho } from './AnexosSuporte';
+import { AnexoRascunho } from './AnexosSuporte';
 import { capturarTela } from './capturaTela';
-import { INDISPONIVEL, useSuporteChat } from './useSuporteChat';
+import { INDISPONIVEL } from './useSuporteChat';
+import type { EstadoSuporteChat } from './useSuporteChat';
+import type { MensagemNaoLidaSuporte } from '../../services/suporteService';
+import type { useAvisosSuporte } from './useAvisosSuporte';
+import { MensagensSuporte } from './MensagensSuporte';
 
 export type ExibicaoSuporte = 'fechado' | 'minimizado' | 'aberto';
 
 interface SuporteChatProps {
-  usuarioId: string;
+  chat: EstadoSuporteChat;
+  avisos: ReturnType<typeof useAvisosSuporte>;
+  mensagemEmFoco?: { id: string };
+  abrirAviso: (aviso: MensagemNaoLidaSuporte) => void;
   exibicao: ExibicaoSuporte;
   exibir: (exibicao: ExibicaoSuporte) => void;
 }
 
-const boasVindas = {
-  duvida: 'Olá! Como posso ajudar? Conte o que você quer entender e em qual tela do CRM está.',
-  relato: 'Olá! Em que tela você estava, o que tentou fazer e o que aconteceu? Se puder, envie um print.',
-};
+interface Rascunho {
+  texto: string;
+  arquivos: { id: number; arquivo: File }[];
+  erroAnexos: string;
+}
+
+const rascunhoVazio: Rascunho = { texto: '', arquivos: [], erroAnexos: '' };
 
 const acaoCabecalho = 'flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-white/15 disabled:opacity-50';
 const link = 'font-medium underline underline-offset-2 hover:no-underline';
 
-export function SuporteChat({ usuarioId, exibicao, exibir }: SuporteChatProps) {
+export function SuporteChat({ chat, avisos, mensagemEmFoco, abrirAviso, exibicao, exibir }: SuporteChatProps) {
   const { pathname } = useLocation();
-  const chat = useSuporteChat(usuarioId, exibicao !== 'fechado');
-  const [texto, setTexto] = useState('');
-  const [arquivos, setArquivos] = useState<{ id: number; arquivo: File }[]>([]);
-  const [erroAnexos, setErroAnexos] = useState('');
+  const [rascunhos, setRascunhos] = useState<Record<string, Rascunho>>({});
+  const conversaId = chat.sessao?.id ?? '';
+  const { texto, arquivos, erroAnexos } = rascunhos[conversaId] ?? rascunhoVazio;
   const [capturando, setCapturando] = useState(false);
   const [posicao, setPosicao] = useState<{ left: number; top: number }>();
   const proximoArquivo = useRef(0);
   const input = useRef<HTMLInputElement>(null);
   const painel = useRef<HTMLElement>(null);
-  const lista = useRef<HTMLDivElement>(null);
   const arrastando = useRef<{ id: number; x: number; y: number } | null>(null);
-  const ultimoId = chat.mensagens.at(-1)?.id;
+  const avisoPendente = avisos.naoLidas[0];
+  const avisoEmOutraConversa = avisoPendente && avisoPendente.conversaId !== conversaId;
+  const temRascunho = !!(texto.trim() || arquivos.length);
   const composerDesabilitado = chat.disponibilidade !== true || chat.carregando || chat.erroHistorico || chat.operacao || chat.aguardando || capturando;
 
-  useEffect(() => {
-    if (lista.current) lista.current.scrollTop = lista.current.scrollHeight;
-  }, [ultimoId, exibicao, chat.aguardando, chat.expirou]);
+  function atualizarRascunho(alteracoes: Partial<Rascunho>) {
+    setRascunhos((atuais) => ({
+      ...atuais,
+      [conversaId]: { ...(atuais[conversaId] ?? rascunhoVazio), ...alteracoes },
+    }));
+  }
+
+  function limparRascunho() {
+    setRascunhos((atuais) => {
+      const novo = { ...atuais };
+      delete novo[conversaId];
+      return novo;
+    });
+  }
 
   useEffect(() => {
     function ajustarPosicao() {
@@ -78,25 +99,27 @@ export function SuporteChat({ usuarioId, exibicao, exibir }: SuporteChatProps) {
   function adicionarArquivos(novos: File[]) {
     if (!novos.length) return;
     const validacao = validarAnexos([...arquivos.map(({ arquivo }) => arquivo), ...novos]);
-    setErroAnexos(validacao);
-    if (validacao) return;
+    if (validacao) {
+      atualizarRascunho({ erroAnexos: validacao });
+      return;
+    }
     const entradas = novos.map((arquivo) => ({ id: ++proximoArquivo.current, arquivo }));
-    setArquivos((atuais) => [...atuais, ...entradas]);
+    atualizarRascunho({ arquivos: [...arquivos, ...entradas], erroAnexos: '' });
   }
 
   async function adicionarCaptura() {
     if (composerDesabilitado) return;
     if (arquivos.length >= maxAnexosSuporte) {
-      setErroAnexos('Você pode anexar até 5 arquivos por mensagem.');
+      atualizarRascunho({ erroAnexos: 'Você pode anexar até 5 arquivos por mensagem.' });
       return;
     }
 
-    setErroAnexos('');
+    atualizarRascunho({ erroAnexos: '' });
     setCapturando(true);
     try {
       adicionarArquivos([await capturarTela()]);
     } catch {
-      setErroAnexos('Não conseguimos capturar a tela. Tente novamente ou cole um print.');
+      atualizarRascunho({ erroAnexos: 'Não conseguimos capturar a tela. Tente novamente ou cole um print.' });
     } finally {
       setCapturando(false);
     }
@@ -106,17 +129,13 @@ export function SuporteChat({ usuarioId, exibicao, exibir }: SuporteChatProps) {
     evento.preventDefault();
     if (composerDesabilitado || (!texto.trim() && !arquivos.length)) return;
     if (await chat.enviar(texto, pathname, arquivos.map(({ arquivo }) => arquivo))) {
-      setTexto('');
-      setArquivos([]);
-      setErroAnexos('');
+      limparRascunho();
     }
   }
 
   function novaConversa() {
-    chat.novaConversa();
-    setTexto('');
-    setArquivos([]);
-    setErroAnexos('');
+    limparRascunho();
+    chat.selecionarConversa(null);
   }
 
   if (exibicao === 'fechado') return null;
@@ -125,6 +144,7 @@ export function SuporteChat({ usuarioId, exibicao, exibir }: SuporteChatProps) {
       <button type="button" onClick={() => exibir('aberto')} aria-controls="crm-suporte" data-html2canvas-ignore
         className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-full bg-indigo-700 px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-indigo-600">
         <Headset aria-hidden="true" className="size-5" /> Suporte
+        {avisoPendente && <span className="rounded bg-amber-200 px-1.5 py-0.5 text-xs text-amber-950">Mensagem nova</span>}
       </button>
     );
   }
@@ -151,6 +171,16 @@ export function SuporteChat({ usuarioId, exibicao, exibir }: SuporteChatProps) {
         </button>
       </header>
 
+      {avisoPendente && (
+        <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-100">
+          <p role="status">{avisoEmOutraConversa ? 'Há uma mensagem nova em outra conversa.' : 'Há uma mensagem nova nesta conversa.'}</p>
+          <button type="button" className={`${link} disabled:opacity-50`}
+            disabled={!!avisoEmOutraConversa && (temRascunho || chat.operacao || capturando)}
+            onClick={() => abrirAviso(avisoPendente)}>
+            Ver mensagem nova
+          </button>
+        </div>
+      )}
       {chat.disponibilidade === false && (
         <p role="status" className="border-b border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
           {INDISPONIVEL}
@@ -181,53 +211,23 @@ export function SuporteChat({ usuarioId, exibicao, exibir }: SuporteChatProps) {
 
       {chat.sessao && (
         <>
-          <div ref={lista} role="log" aria-label="Mensagens da conversa" className="flex-1 space-y-3 overflow-y-auto px-3 py-4">
-            <p className="w-fit max-w-[90%] rounded-xl rounded-tl-sm bg-slate-100 px-3 py-2 text-sm dark:bg-slate-800">
-              {boasVindas[chat.sessao.modo]}
-            </p>
-            {chat.carregando && <p className="text-xs">Carregando a conversa…</p>}
-            {chat.mensagens.map((mensagem) => (
-              <article key={mensagem.id}
-                className={`w-fit max-w-[90%] min-w-0 rounded-xl px-3 py-2 text-sm ${mensagem.autor === 'usuario'
-                  ? 'ml-auto rounded-tr-sm bg-indigo-100 text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100'
-                  : 'rounded-tl-sm bg-slate-100 dark:bg-slate-800'}`}>
-                <span className="sr-only">{mensagem.autor === 'usuario' ? 'Você' : 'Assistente'}</span>
-                {mensagem.texto && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{mensagem.texto}</p>}
-                {mensagem.anexos.length > 0 && (
-                  <ul className="my-1 grid w-56 max-w-full gap-1.5">
-                    {mensagem.anexos.map((anexo) => <AnexoEnviado key={anexo.id} anexo={anexo} />)}
-                  </ul>
-                )}
-                {mensagem.trelloCardUrl && (
-                  <a href={mensagem.trelloCardUrl} target="_blank" rel="noopener noreferrer" className={`mt-2 inline-block ${link}`}>
-                    Ver no Trello
-                  </a>
-                )}
-                {mensagem.statusEnvio === 'erro' && (
-                  <div className="mt-2 text-xs text-rose-700 dark:text-rose-300">
-                    <p>Não conseguimos enviar ao assistente</p>
-                    <button type="button" onClick={() => chat.reenviar(mensagem.id)} disabled={composerDesabilitado}
-                      className={`mt-1 ${link} disabled:opacity-50`}>Tentar novamente</button>
-                  </div>
-                )}
-              </article>
-            ))}
-            {chat.aguardando && <p className="text-xs text-slate-600 dark:text-slate-300">O assistente está analisando sua mensagem...</p>}
-            {chat.expirou && (
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                O assistente está demorando mais que o esperado.{' '}
-                <button type="button" onClick={chat.atualizar} className={link}>Verificar resposta</button>
-              </p>
-            )}
-          </div>
+          <MensagensSuporte
+            key={chat.sessao.id}
+            chat={chat}
+            modo={chat.sessao.modo}
+            composerDesabilitado={composerDesabilitado}
+            abaVisivel={avisos.abaVisivel}
+            vistas={avisos.vistas}
+            registrarVistas={avisos.registrarVistas}
+            mensagemEmFoco={mensagemEmFoco}
+          />
 
           <form onSubmit={enviar} className="border-t border-slate-200 p-3 dark:border-slate-700">
             {arquivos.length > 0 && (
               <ul className="mb-2 grid max-h-32 grid-cols-2 gap-1.5 overflow-auto">
                 {arquivos.map(({ id, arquivo }) => <AnexoRascunho key={id} arquivo={arquivo} remover={() => {
                   if (chat.operacao || capturando) return;
-                  setArquivos((atuais) => atuais.filter((item) => item.id !== id));
-                  setErroAnexos('');
+                  atualizarRascunho({ arquivos: arquivos.filter((item) => item.id !== id), erroAnexos: '' });
                 }} />)}
               </ul>
             )}
@@ -247,7 +247,7 @@ export function SuporteChat({ usuarioId, exibicao, exibir }: SuporteChatProps) {
                 aria-label="Capturar tela" className="shrink-0 rounded-lg p-2 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800">
                 <Camera aria-hidden="true" className="size-5" />
               </button>
-              <textarea value={texto} onChange={(evento) => setTexto(evento.currentTarget.value)} rows={2} maxLength={16_000}
+              <textarea value={texto} onChange={(evento) => atualizarRascunho({ texto: evento.currentTarget.value })} rows={2} maxLength={16_000}
                 disabled={composerDesabilitado} aria-label="Mensagem" placeholder="Escreva uma mensagem…"
                 onKeyDown={(evento) => {
                   if (evento.key === 'Enter' && !evento.shiftKey && !evento.nativeEvent.isComposing) {

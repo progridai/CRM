@@ -66,7 +66,9 @@ public sealed record ImportacaoNegociosLogDto(
     PeriodoCompetenciaDto? Competencia,
     string? ClienteChave,
     string CompetenciaTexto,
-    IReadOnlyList<string> Alertas);
+    IReadOnlyList<string> Alertas,
+    bool ClienteNaoEncontrado,
+    string? CpfParaCadastro);
 
 public sealed record ImportacaoOperacaoDto(
     Guid PublicId,

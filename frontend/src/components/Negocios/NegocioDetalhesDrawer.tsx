@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Phone, FileText, MessageCircle, Plus, MessageSquare, Loader2, CreditCard, Trash2, ChevronRight, UserRound, ExternalLink, Settings } from 'lucide-react';
+import { X, Phone, FileText, MessageCircle, Plus, MessageSquare, Loader2, CreditCard, Trash2, ChevronRight, UserRound, ExternalLink } from 'lucide-react';
 import { getWebApoliceClienteUrl } from '../../config/webApolice';
 import { listarImportacoesNegocio, type NegocioDto, type EtapaDto, type NegocioImportacaoDto } from '../../services/negociosService';
-import { obterContatoPorCliente, type ContatoDto } from '../../services/contatosService';
-import { GerenciarTelefonesModal } from '../Contatos/GerenciarTelefonesModal';
+import { TelefoneDoCliente } from '../Contatos/TelefoneDoCliente';
 import { EmailPrincipal } from '../Contatos/EmailPrincipal';
 import { DealHistoryTimeline } from './DealHistoryTimeline';
 import { NegociosDoCliente } from './NegociosDoCliente';
@@ -15,6 +14,7 @@ import { SmsFicha } from '../Sms/SmsFicha';
 import { AssertivaFicha } from '../Assertiva/AssertivaFicha';
 import { DiscadorVoipChamada } from './DiscadorVoipChamada';
 import { ResponsavelAtualNegocio } from './ResponsavelAtualNegocio';
+import { ValorDoNegocio } from './ValorDoNegocio';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
@@ -67,81 +67,6 @@ function AbaPill({
         </span>
       )}
     </button>
-  );
-}
-
-function TelefonePrincipal({ clientePublicId, telefone, onSaved }: {
-  clientePublicId: string;
-  telefone?: string;
-  onSaved: () => Promise<void> | void;
-}) {
-  const { getWhatsAppLink } = useWhatsAppLink();
-  const [contato, setContato] = useState<ContatoDto | null>(null);
-  const [carregando, setCarregando] = useState(false);
-  const [erro, setErro] = useState(false);
-  const consulta = useRef<AbortController | null>(null);
-  const botao = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => () => consulta.current?.abort(), []);
-
-  const abrirEditor = async () => {
-    if (consulta.current) return;
-    const requisicao = new AbortController();
-    consulta.current = requisicao;
-    setCarregando(true);
-    setErro(false);
-    try {
-      const dados = await obterContatoPorCliente(clientePublicId, requisicao.signal);
-      if (!requisicao.signal.aborted) setContato(dados);
-    } catch {
-      if (!requisicao.signal.aborted) setErro(true);
-    } finally {
-      if (!requisicao.signal.aborted) {
-        consulta.current = null;
-        setCarregando(false);
-      }
-    }
-  };
-
-  return (
-    <div className="flex flex-col">
-      <span className="text-[11px] text-slate-500 dark:text-slate-400">Telefone Principal</span>
-      <div className="flex items-center gap-1.5 mt-0.5">
-        {telefone?.trim() ? (
-          <a
-            href={getWhatsAppLink(telefone)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors flex items-center gap-1"
-          >
-            {telefone}
-          </a>
-        ) : (
-          <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">Telefone não informado</span>
-        )}
-        <button
-          ref={botao}
-          type="button"
-          onClick={() => void abrirEditor()}
-          disabled={carregando}
-          aria-label="Gerenciar telefones"
-          title="Gerenciar telefones"
-          className="inline-flex size-6 shrink-0 items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
-        >
-          {carregando ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : <Settings aria-hidden="true" className="size-3.5" />}
-        </button>
-      </div>
-      {carregando && <span role="status" className="sr-only">Carregando telefones…</span>}
-      {erro && <p role="alert" className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">Não foi possível carregar os telefones. Tente novamente.</p>}
-      <GerenciarTelefonesModal
-        contato={contato}
-        onClose={() => {
-          setContato(null);
-          botao.current?.focus();
-        }}
-        onSaved={onSaved}
-      />
-    </div>
   );
 }
 
@@ -282,6 +207,10 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
     return () => { ativo = false; };
   }, [isOpen, activeTab, negocioId]);
 
+  const recarregarNegocioEHistorico = async () => {
+    await Promise.all([onResponsavelAtualizado(), loadHistorico()]);
+  };
+
   const handleRegistrarAtividade = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!negocio || !novaAtividadeTitulo.trim()) return;
@@ -356,14 +285,12 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
           <div className="flex flex-col items-start gap-3">
             <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
-              <div>
-                <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
-                  Valor deste negócio
-                </span>
-                <span className="font-display text-3xl font-bold tracking-tight text-[#5A52FF] dark:text-indigo-400">
-                  {formatCurrency(negocio.valor)}
-                </span>
-              </div>
+              <ValorDoNegocio
+                key={negocio.publicId}
+                negocio={negocio}
+                podeAlterar={user?.isAdmin === true}
+                onAtualizado={recarregarNegocioEHistorico}
+              />
               {negociosDoPeriodo.length > 1 && (
                 <div>
                   <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
@@ -482,7 +409,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
               <div className="grid grid-cols-2 gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800">
                 
-                <TelefonePrincipal
+                <TelefoneDoCliente
                   key={negocio.clientePublicId}
                   clientePublicId={negocio.clientePublicId}
                   telefone={negocio.telefonePrincipal}
@@ -555,9 +482,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   key={negocio.publicId}
                   negocio={negocio}
                   podeAlterar={user?.isAdmin === true}
-                  onAtualizado={async () => {
-                    await Promise.all([onResponsavelAtualizado(), loadHistorico()]);
-                  }}
+                  onAtualizado={recarregarNegocioEHistorico}
                 />
 
                 {/* Origem */}

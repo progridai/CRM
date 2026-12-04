@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
+using ProgridPlus.Api.Contatos;
 
 namespace ProgridPlus.Api.Importacoes;
 
@@ -292,7 +293,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 }
             }
             if (erros.Count > 0)
-                logs.Add(Log(linha, "nao_importado", string.Join("; ", erros), valor, localizados.Length == 1 ? localizados[0].Id : null));
+                logs.Add(Log(linha, "nao_importado", string.Join("; ", erros), valor, localizados.Length == 1 ? localizados[0].Id : null,
+                    CpfParaCadastro(cpf, localizados.Length)));
             else
                 candidatos.Add(new Registro(linha, localizados[0], valor!.Value, existente, indicado,
                     reiniciado ? null : existente?.OperadorId,
@@ -546,20 +548,25 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         return datas;
     }
 
-    internal static ImportacaoNegociosLogDto Log(ImportacaoPlanilhaLinha linha, string status, string mensagem, decimal? valor, long? clienteId)
+    internal static ImportacaoNegociosLogDto Log(ImportacaoPlanilhaLinha linha, string status, string mensagem, decimal? valor, long? clienteId,
+        string? cpfParaCadastro = null)
     {
         var cpf = NormalizarCpf(linha.Cpf);
         return new ImportacaoNegociosLogDto(linha.Ordem, linha.Aba, linha.Linha, status, mensagem,
             linha.Nome, cpf is null ? null : $"***.***.{cpf[6..9]}-{cpf[9..]}", linha.Matricula, valor,
             linha.CompetenciaMes == 0 ? null : new PeriodoCompetenciaDto(linha.CompetenciaMes, linha.CompetenciaAno),
             clienteId?.ToString(CultureInfo.InvariantCulture), linha.Original.CompetenciaTexto,
-            status != "nao_importado" && linha.Matricula.Length == 0 ? [AlertaMatricula] : []);
+            status != "nao_importado" && linha.Matricula.Length == 0 ? [AlertaMatricula] : [],
+            cpfParaCadastro is not null, cpfParaCadastro);
     }
+
+    internal static string? CpfParaCadastro(string? cpfNormalizado, int clientesEncontrados) =>
+        clientesEncontrados == 0 && DocumentoCadastro.Valido(cpfNormalizado, 1) ? cpfNormalizado : null;
 
     private static string? NormalizarCpf(string raw)
     {
         if (raw.Any(c => !char.IsAsciiDigit(c) && c is not ('.' or '-' or ' '))) return null;
-        var digitos = string.Concat(raw.Where(char.IsAsciiDigit));
+        var digitos = DocumentoCadastro.ApenasDigitos(raw);
         return digitos.Length is > 0 and <= 11 && digitos.Any(c => c != '0') ? digitos.PadLeft(11, '0') : null;
     }
 

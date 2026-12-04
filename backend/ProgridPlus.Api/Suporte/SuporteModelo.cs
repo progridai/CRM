@@ -39,12 +39,16 @@ internal static class SuporteModelo
         mensagem.Property(x => x.StatusEnvio).HasColumnName("status_envio");
         mensagem.Property(x => x.ErroEnvio).HasColumnName("erro_envio");
         mensagem.Property(x => x.EmRespostaA).HasColumnName("em_resposta_a");
+        mensagem.Property(x => x.LidaEm).HasColumnName("lida_em");
         mensagem.Property(x => x.ContextoEnvio).HasColumnName("contexto_envio").HasColumnType("jsonb");
         mensagem.HasOne(x => x.Conversa).WithMany(x => x.Mensagens)
             .HasForeignKey(x => x.ConversaId).HasConstraintName("fk_suporte_mensagem_conversa");
         mensagem.HasIndex(x => new { x.ConversaId, x.CriadoEm }).HasDatabaseName("idx_suporte_mensagem_conversa");
         mensagem.HasIndex(x => x.CriadoEm).HasFilter("status_envio = 'pendente'")
             .HasDatabaseName("idx_suporte_mensagem_pendente");
+        mensagem.HasIndex(x => new { x.ConversaId, x.CriadoEm, x.Id })
+            .HasFilter("autor = 'assistente' AND lida_em IS NULL")
+            .HasDatabaseName("idx_suporte_mensagem_nao_lida");
 
         var anexo = modelBuilder.Entity<SuporteAnexo>();
         anexo.ToTable("suporte_anexo");

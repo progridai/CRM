@@ -15,18 +15,42 @@ public class ContatosController : ControllerBase
     private readonly ContatosConsulta _consulta;
     private readonly ContatoTelefoneComando _telefoneComando;
     private readonly ContatoEmailComando _emailComando;
+    private readonly CadastroClienteComando _cadastroComando;
     private readonly ILogger<ContatosController> _logger;
 
     public ContatosController(
         ContatosConsulta consulta,
         ContatoTelefoneComando telefoneComando,
         ContatoEmailComando emailComando,
+        CadastroClienteComando cadastroComando,
         ILogger<ContatosController> logger)
     {
         _consulta = consulta;
         _telefoneComando = telefoneComando;
         _emailComando = emailComando;
+        _cadastroComando = cadastroComando;
         _logger = logger;
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Criar([FromBody] CriarClienteRequest request, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        try
+        {
+            var cliente = await _cadastroComando.CriarAsync(request, usuarioId, ct);
+            return Created($"/api/contatos/por-cliente/{cliente.ClientePublicId}", cliente);
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (ClienteJaCadastradoException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
     }
 
     /// <summary>

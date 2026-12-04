@@ -50,7 +50,11 @@ const competenciaExibida = (log: ImportacaoNegociosLogDto) =>
   rotuloCompetencia(chaveCompetencia(log.competencia)) || log.competenciaTexto?.trim() || '—';
 const motivoExibido = (log: ImportacaoNegociosLogDto) => [...(log.alertas ?? []), log.mensagem].join(' ');
 
-export function LogImportacao({ logs, selecao }: { logs: ImportacaoNegociosLogDto[]; selecao?: SelecaoClientes }) {
+export function LogImportacao({ logs, selecao, onCadastrarCliente }: {
+  logs: ImportacaoNegociosLogDto[];
+  selecao?: SelecaoClientes;
+  onCadastrarCliente?: (cliente: { documento: string; nome: string }) => void;
+}) {
   const janela = useRef<HTMLDivElement>(null);
   const dialogo = useRef<HTMLDialogElement>(null);
   const [busca, setBusca] = useState('');
@@ -131,6 +135,7 @@ export function LogImportacao({ logs, selecao }: { logs: ImportacaoNegociosLogDt
             const cliente = log.nome || log.cpf || '—';
             const periodo = competenciaExibida(log);
             const motivo = motivoExibido(log);
+            const documentoCadastro = rejeitado && log.clienteNaoEncontrado ? log.cpfParaCadastro : null;
             return <tr key={log.ordem} aria-rowindex={inicio + indice + 2} style={{ height: alturaLinha }}
               className="[&>td]:border-t [&>td]:border-slate-100 [&>td]:px-2 dark:[&>td]:border-slate-800">
               {selecao && <td>
@@ -153,6 +158,11 @@ export function LogImportacao({ logs, selecao }: { logs: ImportacaoNegociosLogDt
                     setDetalhe(log);
                     dialogo.current?.showModal();
                   }}>{motivo}</button>
+                {documentoCadastro && onCadastrarCliente && <button type="button" disabled={selecao?.desabilitada}
+                  className="block w-fit font-semibold text-indigo-800 underline disabled:opacity-50 dark:text-indigo-200"
+                  onClick={() => onCadastrarCliente({ documento: documentoCadastro, nome: log.nome ?? '' })}>
+                  Cadastrar cliente
+                </button>}
               </td>
             </tr>;
           })}

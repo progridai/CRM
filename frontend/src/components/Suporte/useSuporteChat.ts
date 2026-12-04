@@ -185,15 +185,19 @@ export function useSuporteChat(usuarioId: string, visivel: boolean) {
     setExpirouId(null);
   }
 
-  function novaConversa() {
-    setSessao(null);
+  function selecionarConversa(conversa: ConversaSuporte | null) {
+    if (conversa && conversa.id === conversaId) return;
+    setSessao(conversa);
     setHistorico(null);
     setErroHistorico(false);
     setErro('');
+    setExpirouId(null);
   }
 
   return {
     sessao, mensagens, disponibilidade, carregando, operacao, erro, erroHistorico, aguardando, expirou,
-    iniciar, enviar, reenviar, novaConversa, atualizar: () => setRevisao((atual) => atual + 1),
+    iniciar, enviar, reenviar, selecionarConversa, atualizar: () => setRevisao((atual) => atual + 1),
   };
 }
+
+export type EstadoSuporteChat = ReturnType<typeof useSuporteChat>;
