@@ -240,7 +240,8 @@ export function SuporteChat({ chat, avisos, mensagemEmFoco, abrirAviso, exibicao
                   evento.currentTarget.value = '';
                 }} />
               <button type="button" disabled={composerDesabilitado} onClick={() => input.current?.click()} title="Anexar arquivos"
-                aria-label="Anexar arquivos" className="rounded-lg p-2 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800">
+                aria-label="Anexar arquivos" aria-describedby="crm-suporte-tipos-anexo"
+                className="rounded-lg p-2 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800">
                 <Paperclip className="size-5" />
               </button>
               <button type="button" disabled={composerDesabilitado} onClick={adicionarCaptura} title="Capturar tela"
@@ -269,6 +270,9 @@ export function SuporteChat({ chat, avisos, mensagemEmFoco, abrirAviso, exibicao
                 <Send className="size-5" />
               </button>
             </div>
+            <p id="crm-suporte-tipos-anexo" className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+              Imagens, PDF e planilhas (.xlsx, .xls, .csv)
+            </p>
           </form>
         </>
       )}

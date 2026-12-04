@@ -26,9 +26,13 @@ export function isValidImageUrl(url: string): boolean {
   }
 }
 
+export function normalizarTelefoneWhatsApp(telefone: string): string {
+  const digitos = telefone.replace(/\D/g, '');
+  return digitos.length === 10 || digitos.length === 11 ? `55${digitos}` : digitos;
+}
+
 export function getWhatsAppLink(phone: string, text?: string): string {
-  const cleanPhone = phone.replace(/\D/g, '');
-  const withCountry = cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`;
+  const withCountry = normalizarTelefoneWhatsApp(phone);
   const encodedText = text ? encodeURIComponent(text) : '';
   return `https://wa.me/${withCountry}${encodedText ? `?text=${encodedText}` : ''}`;
 }
