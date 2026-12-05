@@ -47,6 +47,11 @@ public sealed partial class ImportacaoNegociosServico
         return erros;
     }
 
+    internal static string? MotivoNomeDivergente(string nomePlanilha, string nomeCadastrado) =>
+        ComparacaoNomePessoa.Compativel(nomePlanilha, nomeCadastrado)
+            ? null
+            : $"Nome diferente do cadastro (planilha: {ValorExibido(nomePlanilha)}; cadastro: {ValorExibido(nomeCadastrado)}).";
+
     private static string ValorExibido(string valor) => $"“{(valor.Length <= 80 ? valor : valor[..80] + "…")}”";
 
     private static decimal? ValidarPremio(string texto, List<string> erros)

@@ -41,7 +41,9 @@ public sealed record CriarDisparoWhatsAppRequest(
     IReadOnlyList<Guid> NegocioIds,
     string? Tipo = null,
     string? Parcela = null,
-    string? Seguro = null);
+    string? Seguro = null,
+    Guid? TemplateId = null,
+    IReadOnlyDictionary<string, string?>? Variaveis = null);
 
 public sealed record WhatsAppPreviewDestinatarioDto(
     Guid NegocioPublicId,
@@ -49,7 +51,8 @@ public sealed record WhatsAppPreviewDestinatarioDto(
     string Numero,
     string Mensagem,
     string Parcela,
-    string Seguro);
+    string Seguro,
+    IReadOnlyDictionary<string, string> Variaveis);
 
 public sealed record WhatsAppPreviewExcluidoDto(
     Guid NegocioPublicId,
@@ -63,7 +66,31 @@ public sealed record WhatsAppPreviewDto(
     int Excluidos,
     IReadOnlyList<WhatsAppPreviewDestinatarioDto> Destinatarios,
     IReadOnlyList<WhatsAppPreviewExcluidoDto> ItensExcluidos,
-    string MensagemTemplate);
+    string MensagemTemplate,
+    WhatsAppTemplateDto Template,
+    IReadOnlyList<string> VariaveisPendentes);
+
+public sealed record WhatsAppTemplateVariavelDto(
+    string Chave,
+    string Componente,
+    string? Exemplo,
+    string? CampoPadrao);
+
+public sealed record WhatsAppTemplateDto(
+    Guid? PublicId,
+    string Nome,
+    string Canal,
+    string Idioma,
+    string? Categoria,
+    string ParameterFormat,
+    string? Cabecalho,
+    string Corpo,
+    string? Rodape,
+    IReadOnlyList<WhatsAppTemplateVariavelDto> Variaveis,
+    bool Padrao);
+
+public sealed record WhatsAppImportacaoTemplatesDto(
+    int Inseridos, int Atualizados, int Ignorados, string? Mensagem = null);
 
 public sealed record WhatsAppDisparoResumoDto(
     Guid PublicId,

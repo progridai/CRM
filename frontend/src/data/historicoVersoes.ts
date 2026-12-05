@@ -34,6 +34,61 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-04',
+    itens: [
+      {
+        categoria: 'novidade',
+        titulo: 'Escolher a mensagem inicial do WhatsApp',
+        texto: 'Na ficha do negócio ou em WhatsApp > Novo disparo, escolha um modelo de mensagem. Confira a prévia e ajuste os campos antes de enviar.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Importar modelos de WhatsApp',
+        texto: 'Para administradores. Na página WhatsApp, use Importar templates (CSV) para carregar modelos de mensagem.',
+      },
+      {
+        categoria: 'correcao',
+        titulo: 'WhatsApp de clientes com DDD 55',
+        texto: 'O botão do WhatsApp agora abre a conversa no número correto para clientes com DDD 55, como no Rio Grande do Sul.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolher em quais negócios registrar a atividade',
+        texto: 'Ao cadastrar uma atividade para um cliente com mais de um negócio, todos começam marcados e a lista fica fechada. Clique na seta em Negócios de destino para abrir a lista e escolher só os que devem receber a atividade. Isso também vale para as atividades rápidas.',
+        imagens: [
+          { src: '/versoes/2026-12-04/atividade-negocios-lista.png', legenda: 'Resumo fechado, com todos os negócios marcados e a seta para abrir a lista' },
+          { src: '/versoes/2026-12-04/atividade-negocios-lista-aberta.png', legenda: 'Lista aberta para escolher os negócios, com rolagem quando há muitos' },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Editar as observações do negócio',
+        texto: 'Na ficha do negócio, clique no lápis ao lado de Observações para escrever, alterar ou apagar o texto. Clique em Salvar para registrar a alteração no histórico do negócio.',
+        imagens: [
+          { src: '/versoes/2026-12-04/ficha-observacoes-lapis.png', legenda: 'Lápis ao lado de Observações na ficha do negócio' },
+          { src: '/versoes/2026-12-04/ficha-observacoes-edicao.png', legenda: 'Campo para escrever ou apagar as observações, com os botões Cancelar e Salvar' },
+          { src: '/versoes/2026-12-04/ficha-observacoes-historico.png', legenda: 'Histórico do negócio com o registro de observações alteradas' },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Anexar planilhas no chat do suporte',
+        texto: 'No chat do Suporte você também pode anexar planilhas Excel e CSV (.xlsx, .xls e .csv), além de imagens e PDF. A planilha aparece na conversa com o nome do arquivo, pronta para baixar.',
+        imagens: [
+          { src: '/versoes/2026-12-04/suporte-anexo-planilha.png', legenda: 'Planilha anexada no chat do suporte' },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Conferência do nome na importação',
+        texto: 'Na importação, quando o CPF já está cadastrado e o nome da planilha é diferente, a linha aparece como rejeitada. O motivo mostra o nome da planilha e o nome cadastrado para facilitar a correção. As outras linhas seguem normalmente.',
+        imagens: [
+          { src: '/versoes/2026-12-04/importacao-nome-divergente.png', legenda: 'Linha rejeitada com o nome da planilha e o nome cadastrado' },
+        ],
+      },
+    ],
+  },
+  {
     data: '2026-12-03',
     itens: [
       {

@@ -15,7 +15,7 @@ public class WhatsAppMensagemTests
     [InlineData(" \t ", SeguroPadrao)]
     public void UsaDadosDoNegocioOuSeguroPadrao(string? origem, string seguroEsperado)
     {
-        var (mensagem, variaveis) = WhatsAppServico.MontarMensagem(
+        var (mensagem, variaveis) = MontarModeloPadrao(
             Template, "Elizabete", 2, 2026, origem, SeguroPadrao, null, null);
 
         Assert.Equal("Elizabete", variaveis["1"]);
@@ -33,9 +33,9 @@ public class WhatsAppMensagemTests
         string? parcela, string? seguro, string parcelaA, string seguroA, string parcelaB, string seguroB)
     {
         var (parcelaValidada, seguroValidado) = WhatsAppServico.ValidarSobrescritas(parcela, seguro);
-        var primeiro = WhatsAppServico.MontarMensagem(
+        var primeiro = MontarModeloPadrao(
             Template, "Ana", 2, 2026, "Associação A", SeguroPadrao, parcelaValidada, seguroValidado);
-        var segundo = WhatsAppServico.MontarMensagem(
+        var segundo = MontarModeloPadrao(
             Template, "Bia", 12, 2025, "Associação B", SeguroPadrao, parcelaValidada, seguroValidado);
 
         Assert.Equal(parcelaA, primeiro.Variaveis["2"]);
@@ -49,7 +49,7 @@ public class WhatsAppMensagemTests
     [Fact]
     public void InterpolaNomeLegadoETrataValoresComoTextoLiteral()
     {
-        var (mensagem, _) = WhatsAppServico.MontarMensagem(
+        var (mensagem, _) = MontarModeloPadrao(
             "{{NoMe}} - {{1}} - {{2}} - {{3}}", "Ana {{2}}", 2, 2026, null, SeguroPadrao, null, "$& {{nome}}");
 
         Assert.Equal("Ana {{2}} - Ana {{2}} - 02/2026 - $& {{nome}}", mensagem);
@@ -64,5 +64,17 @@ public class WhatsAppMensagemTests
             Assert.Throws<ArgumentException>(() => WhatsAppServico.ValidarSobrescritas("012/2026", null)).Message);
         Assert.Equal("O seguro deve ter no máximo 150 caracteres.",
             Assert.Throws<ArgumentException>(() => WhatsAppServico.ValidarSobrescritas(null, seguro + "A")).Message);
+    }
+
+    private static (string Mensagem, IReadOnlyDictionary<string, string> Variaveis) MontarModeloPadrao(
+        string corpo, string nome, short mes, short ano, string? origem, string seguroPadrao,
+        string? parcela, string? seguro)
+    {
+        var modelo = new WhatsAppTemplateDto(null, "inadimplentes_aviso_parcela", "551100000000", "pt_BR",
+            null, "POSITIONAL", null, corpo, null,
+            [new("1", "body", null, "nome_cliente"), new("2", "body", null, "parcela"), new("3", "body", null, "seguro")],
+            true);
+        return WhatsAppTemplateMensagem.Montar(modelo, new(nome, "Operadora", mes, ano, origem, seguroPadrao, parcela, seguro),
+            new Dictionary<string, string>());
     }
 }

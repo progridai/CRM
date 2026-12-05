@@ -15,6 +15,7 @@ public sealed class SisnetsulWhatsAppClient(
 
     public async Task<SisnetsulDisparoResultado> DispararAsync(
         WhatsAppConfiguracaoInterna configuracao,
+        WhatsAppTemplateDto template,
         string titulo,
         IReadOnlyList<WhatsAppDestinatarioPreparado> destinatarios,
         CancellationToken ct)
@@ -28,8 +29,8 @@ public sealed class SisnetsulWhatsAppClient(
         {
             titulo,
             canal = configuracao.Canal,
-            template = configuracao.TemplatePadrao,
-            templateLanguage = configuracao.TemplateLanguage,
+            template = template.Nome,
+            templateLanguage = template.Idioma,
             destinatarios = destinatarios.Select(destinatario => new
             {
                 numero = destinatario.Numero,
@@ -57,8 +58,8 @@ public sealed class SisnetsulWhatsAppClient(
             curl,
             titulo,
             configuracao.Canal,
-            configuracao.TemplatePadrao,
-            configuracao.TemplateLanguage,
+            template.Nome,
+            template.Idioma,
             destinatarios.Count,
             destinatarios.Select(destinatario => destinatario.Numero).ToArray(),
             ["numero", "nome", "mensagem", "variaveis"],
@@ -76,7 +77,7 @@ public sealed class SisnetsulWhatsAppClient(
             "Iniciando chamada Sisnetsul: endpoint={Endpoint}, destinatarios={Total}, template={Template}.",
             uri,
             destinatarios.Count,
-            configuracao.TemplatePadrao);
+            template.Nome);
 
         try
         {
