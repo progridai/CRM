@@ -46,6 +46,8 @@ public sealed class EtiquetasNegocioPostgresTests
                 .Options;
             await using var contexto = new CrmDbContext(contextoOpcoes);
             const string migration = "20261207120000_CriarEtiquetasNegocio";
+            const string configuracaoIndicadores = "20261207123000_CriarConfiguracaoIndicadores";
+            const string novosPadroes = "20261207130000_AdicionarEtiquetasPadraoNegocio";
             Assert.Contains(migration, contexto.Database.GetMigrations());
             var anteriores = contexto.Database.GetMigrations().TakeWhile(id => id != migration).ToArray();
             await db.ExecuteAsync("""
@@ -54,7 +56,9 @@ public sealed class EtiquetasNegocioPostgresTests
                 SELECT id, '10.0.12' FROM unnest(@anteriores::text[]) AS anterior(id);
                 """, new { anteriores });
             await contexto.Database.MigrateAsync();
-            Assert.Contains(migration, await contexto.Database.GetAppliedMigrationsAsync());
+            var aplicadas = await contexto.Database.GetAppliedMigrationsAsync();
+            Assert.Contains(migration, aplicadas);
+            Assert.Contains(novosPadroes, aplicadas);
             await using var app = await IniciarAsync(opcoes.ConnectionString);
             using var anonimo = app.GetTestClient();
             using var semAcesso = CriarCliente(app, "sem-acesso");
@@ -68,8 +72,11 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(HttpStatusCode.Forbidden, (await semAcesso.DeleteAsync(vinculo)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await semAcesso.PutAsJsonAsync(vinculo, new AplicarEtiquetaNegocioCommand(Guid.NewGuid()))).StatusCode);
             var padroes = await ListarCatalogo(usuario);
-            Assert.Equal(6, padroes.Length);
-            Assert.DoesNotContain(padroes, etiqueta => etiqueta.Nome.Equals("quer cancelar", StringComparison.OrdinalIgnoreCase));
+            Assert.Equal(8, padroes.Length);
+            var querCancelar = Assert.Single(padroes, etiqueta => etiqueta.Nome == "Quer cancelar");
+            Assert.Equal("rosa", querCancelar.Cor);
+            var falecido = Assert.Single(padroes, etiqueta => etiqueta.Nome == "Falecido");
+            Assert.Equal("cinza", falecido.Cor);
 
             var resposta = await usuario.PostAsJsonAsync(Catalogo, new SalvarEtiquetaNegocioCommand("  Em cartório  ", "rosa"));
             Assert.Equal(HttpStatusCode.Created, resposta.StatusCode);
@@ -115,6 +122,23 @@ public sealed class EtiquetasNegocioPostgresTests
                 "Etiqueta \"Novo retorno\" removida."
             }, historico);
             Assert.Equal(3, await db.ExecuteScalarAsync<int>("SELECT count(*) FROM crm.negocio_historico;"));
+
+            await contexto.Database.MigrateAsync(configuracaoIndicadores);
+            Assert.DoesNotContain(novosPadroes, await contexto.Database.GetAppliedMigrationsAsync());
+            await db.ExecuteAsync("""
+                UPDATE crm.etiqueta_negocio
+                SET nome = 'Quér cancelar', nome_normalizado = 'QUER CANCELAR', cor = 'verde'
+                WHERE public_id = @PublicId
+                """, new { querCancelar.PublicId });
+            await contexto.Database.MigrateAsync();
+            Assert.Contains(novosPadroes, await contexto.Database.GetAppliedMigrationsAsync());
+            var reprocessadas = await ListarCatalogo(usuario);
+            Assert.Equal(8, reprocessadas.Length);
+            var variante = Assert.Single(reprocessadas, etiqueta => etiqueta.Nome == "Quér cancelar");
+            Assert.Equal(querCancelar.PublicId, variante.PublicId);
+            Assert.Equal("verde", variante.Cor);
+            Assert.DoesNotContain(reprocessadas, etiqueta => etiqueta.Nome == "Quer cancelar");
+            Assert.Equal(falecido.PublicId, Assert.Single(reprocessadas, etiqueta => etiqueta.Nome == "Falecido").PublicId);
             await db.ExecuteAsync("DELETE FROM crm.negocio_historico WHERE tipo_evento = 'etiqueta_alterada';");
             await contexto.Database.MigrateAsync(anteriores[^1]);
             Assert.Null(await db.ExecuteScalarAsync<string?>("SELECT to_regclass('crm.etiqueta_negocio')::text"));
