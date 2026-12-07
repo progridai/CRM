@@ -27,6 +27,17 @@ public sealed class NegociosConsulta
         ORDER BY ordem ASC;
         """;
 
+    internal const string MesesCobrancaSql = """
+        ARRAY(
+            SELECT DISTINCT o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')
+            FROM crm.importacao_negocio i
+            INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
+            WHERE i.negocio_id = n.id AND o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
+                AND i.encerrado_por_operacao_id IS NULL
+            ORDER BY 1
+        )
+        """;
+
     private const string QueryNegocios = $"""
         WITH ultima_recuperacao AS (
             SELECT
@@ -45,14 +56,7 @@ public sealed class NegociosConsulta
             n.referencia      AS Referencia,
             n.competencia_mes AS CompetenciaMes,
             n.competencia_ano AS CompetenciaAno,
-            ARRAY(
-                SELECT DISTINCT o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')
-                FROM crm.importacao_negocio i
-                INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
-                WHERE i.negocio_id = n.id AND o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
-                    AND i.encerrado_por_operacao_id IS NULL
-                ORDER BY 1
-            ) AS MesesCobranca,
+            {MesesCobrancaSql} AS MesesCobranca,
             n.origem          AS Origem,
             n.notas           AS Notas,
             n.data_vencimento::timestamp AS DataVencimento,

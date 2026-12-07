@@ -25,6 +25,7 @@ internal static class IndicadoresXlsx
     private static IEnumerable<object?[]> Linhas(string aba, string nome, RelatorioIndicadores r, IndicadoresFiltro filtro)
     {
         yield return [nome];
+        yield return ["Mês de Cobrança", filtro.MesCobranca is { Length: 7 } mes ? $"{mes[5..]}/{mes[..4]}" : "Todos"];
         yield return ["Data inicial", r.Inicio, "Data de corte", r.Corte, "Meta (%)", r.MetaPercentual];
         if (filtro.Estipulante is { Length: > 0 })
             yield return ["Estipulante", NomeFiltro(r.Opcoes.Estipulantes, filtro.Estipulante)];

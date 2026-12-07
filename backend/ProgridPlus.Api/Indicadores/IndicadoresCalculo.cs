@@ -1,3 +1,4 @@
+using System.Globalization;
 using ProgridPlus.Api.Importacoes;
 
 namespace ProgridPlus.Api.Indicadores;
@@ -16,15 +17,23 @@ internal static class IndicadoresCalculo
         if (filtro.Etiqueta is { Length: > 0 } etiqueta && etiqueta != "sem-etiqueta" && !Guid.TryParse(etiqueta, out _))
             throw new ArgumentException("Filtro de etiqueta inválido.");
 
+        _ = MesCalendario(filtro.MesCobranca);
         var hoje = Dia(DateTime.UtcNow);
-        if (aba == "etiquetas" && filtro.SemPeriodo)
-            return (null, hoje);
-
-        var fim = filtro.Fim ?? hoje;
-        var inicio = filtro.Inicio ?? new DateOnly(fim.Year, fim.Month, 1);
-        if (inicio.Year < 2000 || inicio > fim || fim > hoje)
+        var corte = filtro.Fim ?? hoje;
+        if (filtro.Inicio is { Year: < 2000 } || corte.Year < 2000 || filtro.Inicio > corte || corte > hoje)
             throw new ArgumentException("Informe um período válido até hoje.");
-        return (inicio, fim);
+        return (filtro.Inicio, corte);
+    }
+
+    private static DateOnly? MesCalendario(string? mes)
+    {
+        if (string.IsNullOrEmpty(mes) || mes == "Todos")
+            return null;
+
+        if (!DateOnly.TryParseExact(mes + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var inicio)
+            || inicio.Year is < 2000 or > 2100)
+            throw new ArgumentException("Informe um mês de cobrança válido no formato AAAA-MM.");
+        return inicio;
     }
 
     internal static DateTime InicioUtc(DateOnly data)
@@ -46,12 +55,14 @@ internal static class IndicadoresCalculo
         var (inicio, corte) = periodo;
         var baseVisivel = negocios.Where(n => escopo == null || n.OperadorId == escopo)
             .Select(n => new Item(n)).ToArray();
-        var dimensoes = baseVisivel.Where(n => Coincide(n.ChaveEstipulante, filtro.Estipulante)
+        var mes = MesCalendario(filtro.MesCobranca);
+        var carteiraDoMes = baseVisivel.Where(n => mes is null || n.Linha.MesesCobranca.Contains(filtro.MesCobranca!));
+        var dimensoes = carteiraDoMes.Where(n => Coincide(n.ChaveEstipulante, filtro.Estipulante)
             && Coincide(n.Apolice, filtro.Apolice)
             && (filtro.Competencia is null || n.Linha.Competencia == filtro.Competencia)
             && CorrespondeEtiqueta(n.Linha.EtiquetaId, filtro.Etiqueta)).ToArray();
         var filtrados = dimensoes.Where(n => filtro.Cobrador is null || n.Linha.OperadorId == filtro.Cobrador).ToArray();
-        var coorte = filtrados.Where(n => NoPeriodo(n.Liberacao, inicio, corte)).ToArray();
+        var coorte = filtrados.Where(n => NoPeriodo(n.Liberacao, inicio, filtro.Fim)).ToArray();
 
         var idsVisiveis = baseVisivel.Select(n => n.Linha.Id).ToHashSet();
         var contatosVisiveis = Deduplicar(contatos.Where(c => idsVisiveis.Contains(c.NegocioId)
@@ -59,7 +70,7 @@ internal static class IndicadoresCalculo
         var negociosDosContatos = aba switch
         {
             "diario" => filtrados.Where(n => n.Liberacao <= corte),
-            "produtividade" => dimensoes.Where(n => NoPeriodo(n.Liberacao, inicio, corte)),
+            "produtividade" => dimensoes.Where(n => NoPeriodo(n.Liberacao, inicio, filtro.Fim)),
             _ => coorte.AsEnumerable(),
         };
         var porId = negociosDosContatos.ToDictionary(n => n.Linha.Id);
@@ -68,8 +79,15 @@ internal static class IndicadoresCalculo
 
         var totais = Somar(coorte, meta);
         var grupos = aba is "visao-geral" or "estipulantes" ? Grupos(coorte, totais.Carteira, meta) : [];
+        var periodoInformado = inicio.HasValue || filtro.Fim.HasValue;
+        var mesDiario = aba == "diario" && !periodoInformado ? mes : null;
+        if (mesDiario is { } primeiroDia)
+            contatosDoRecorte = contatosDoRecorte.Where(c =>
+                NoPeriodo(Dia(c.OcorridoEm), primeiroDia, FimDoMes(primeiroDia))).ToArray();
+
         var dias = aba is "visao-geral" or "diario"
-            ? Dias(inicio!.Value, corte, aba == "diario" ? filtrados : coorte, contatosDoRecorte, soQuitadosNoCorte: aba == "visao-geral")
+            ? Dias(inicio, corte, periodoInformado, mesDiario, aba == "diario" ? filtrados : coorte, contatosDoRecorte,
+                soQuitadosNoCorte: aba == "visao-geral")
             : [];
         var produtividade = aba == "produtividade" ? Produtividade(coorte, contatosDoRecorte, meta) : [];
         var totalPaginas = Math.Max(1, (coorte.Length + TamanhoPagina - 1) / TamanhoPagina);
@@ -93,7 +111,8 @@ internal static class IndicadoresCalculo
                 .Concat(aba == "produtividade" ? contatosVisiveis.Select(c => new OpcaoIndicador(c.UsuarioId.ToString(), c.Usuario)) : [])),
             Opcoes(baseVisivel.Where(n => n.Linha.EtiquetaId != null)
                 .Select(n => new OpcaoIndicador(n.Linha.EtiquetaId.ToString()!, n.Linha.Etiqueta!))),
-            baseVisivel.Select(n => n.Linha.Competencia).Distinct().OrderDescending().ToArray());
+            baseVisivel.Select(n => n.Linha.Competencia).Distinct().OrderDescending().ToArray(),
+            baseVisivel.SelectMany(n => n.Linha.MesesCobranca).Distinct().OrderDescending(StringComparer.Ordinal).ToArray());
         var atendidos = contatosDoRecorte.Select(c => porId[c.NegocioId].ChaveEstipulante)
             .Where(chave => chave != SemVinculo).Distinct().Count();
         return new RelatorioIndicadores(inicio, corte, meta, totais, ContarContatos(contatosDoRecorte), atendidos,
@@ -103,8 +122,10 @@ internal static class IndicadoresCalculo
             itens, pagina, totalPaginas);
     }
 
-    private static bool NoPeriodo(DateOnly data, DateOnly? inicio, DateOnly corte) =>
-        data <= corte && (inicio is null || data >= inicio.Value);
+    private static bool NoPeriodo(DateOnly data, DateOnly? inicio, DateOnly? fim) =>
+        (inicio is null || data >= inicio.Value) && (fim is null || data <= fim.Value);
+
+    private static DateOnly FimDoMes(DateOnly inicio) => inicio.AddMonths(1).AddDays(-1);
 
     private static bool Coincide(string chave, string? filtro) =>
         string.IsNullOrEmpty(filtro) || chave == filtro;
@@ -169,14 +190,23 @@ internal static class IndicadoresCalculo
                 Percentual(totais.Carteira, carteira), apolices);
         }).OrderByDescending(g => g.Totais.Carteira).ThenBy(g => g.Nome).ToArray();
 
-    private static DiaIndicadores[] Dias(DateOnly inicio, DateOnly fim, Item[] itens, ContatoIndicadorLinha[] contatos, bool soQuitadosNoCorte)
+    private static DiaIndicadores[] Dias(DateOnly? inicio, DateOnly corte, bool periodoInformado, DateOnly? mes,
+        Item[] itens, ContatoIndicadorLinha[] contatos, bool soQuitadosNoCorte)
     {
         var entradas = itens.GroupBy(n => n.Liberacao).ToDictionary(g => g.Key, g => g.Sum(n => n.Linha.Valor));
         var quitados = itens.Where(n => n.Linha.QuitadoEm.HasValue && (!soQuitadosNoCorte || n.Linha.QuitadoNoCorte))
             .GroupBy(n => Dia(n.Linha.QuitadoEm!.Value))
             .ToDictionary(g => g.Key, g => (Valor: g.Sum(n => n.Linha.Valor), Quantidade: g.Count()));
         var porDia = contatos.GroupBy(c => Dia(c.OcorridoEm)).ToDictionary(g => g.Key, g => g.Count());
-        return Enumerable.Range(inicio.DayNumber, fim.DayNumber - inicio.DayNumber + 1)
+        var diasComMovimento = entradas.Keys.Concat(quitados.Keys).Concat(porDia.Keys)
+            .Where(data => NoPeriodo(data, inicio, corte)).ToArray();
+        if (mes is null && !periodoInformado && diasComMovimento.Length == 0)
+            return [];
+
+        var de = mes ?? inicio ?? diasComMovimento.DefaultIfEmpty(corte).Min();
+        var ate = mes is { } primeiroDia ? FimDoMes(primeiroDia)
+            : periodoInformado ? corte : diasComMovimento.Max();
+        return Enumerable.Range(de.DayNumber, ate.DayNumber - de.DayNumber + 1)
             .Select(numero =>
             {
                 var dia = DateOnly.FromDayNumber(numero);

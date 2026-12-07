@@ -1,13 +1,13 @@
 namespace ProgridPlus.Api.Indicadores;
 
 public sealed record IndicadoresFiltro(DateOnly? Inicio, DateOnly? Fim, string? Estipulante, string? Apolice,
-    long? Cobrador, string? Etiqueta, int? Competencia, bool SemPeriodo = false, int Pagina = 1);
+    long? Cobrador, string? Etiqueta, int? Competencia, string? MesCobranca = null, int Pagina = 1);
 
 public sealed record MetaIndicadores(decimal Percentual);
 public sealed record OpcaoIndicador(string Valor, string Nome);
 public sealed record OpcoesIndicadores(IReadOnlyList<OpcaoIndicador> Estipulantes,
     IReadOnlyList<OpcaoIndicador> Apolices, IReadOnlyList<OpcaoIndicador> Cobradores,
-    IReadOnlyList<OpcaoIndicador> Etiquetas, IReadOnlyList<int> Competencias);
+    IReadOnlyList<OpcaoIndicador> Etiquetas, IReadOnlyList<int> Competencias, IReadOnlyList<string> MesesCobranca);
 
 public sealed record TotaisIndicadores(decimal Carteira, decimal Recuperado, decimal Pendente,
     decimal EncerradoSemPagamento, decimal? PercentualRecuperacao, decimal Meta,
@@ -42,6 +42,7 @@ internal sealed class NegocioIndicadorLinha
     public bool QuitadoNoCorte { get; init; }
     public DateTime? QuitadoEm { get; init; }
     public DateTime LiberadoEm { get; init; }
+    public string[] MesesCobranca { get; init; } = [];
     public DateTime? Prazo { get; init; }
     public Guid? EtiquetaId { get; init; }
     public string? Etiqueta { get; init; }

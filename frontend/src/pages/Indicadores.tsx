@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { BarChart3, Download, Filter, Target } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
+import { formatarPeriodo } from '../components/Negocios/negociosIndicators';
 import {
   competenciaBr, dataBr, GraficoDias, moeda, percentual, TabelaDiaria, TabelaEstipulantes,
   TabelaEtiquetas, TabelaProdutividade, VisaoGeral,
@@ -31,10 +32,9 @@ function hojeEmSaoPaulo() {
 }
 
 function filtrosIniciais(): IndicadoresFiltro {
-  const hoje = hojeEmSaoPaulo();
   return {
-    inicio: `${hoje.slice(0, 7)}-01`, fim: hoje, estipulante: '', apolice: '', cobrador: '',
-    etiqueta: '', competencia: '', semPeriodo: true,
+    inicio: '', fim: '', estipulante: '', apolice: '', cobrador: '',
+    etiqueta: '', competencia: '', mesCobranca: 'Todos',
   };
 }
 
@@ -114,6 +114,13 @@ export function IndicadoresPage() {
     setAplicados({ ...proximos });
   }
 
+  function selecionarMes(mesCobranca: string) {
+    iniciarConsulta();
+    setPagina(1);
+    setFiltros(atuais => ({ ...atuais, mesCobranca }));
+    setAplicados(atuais => ({ ...atuais, mesCobranca }));
+  }
+
   function trocarAba(chave: AbaIndicadores) {
     if (chave === aba) return;
     iniciarConsulta();
@@ -161,7 +168,6 @@ export function IndicadoresPage() {
     }
   }
 
-  const semPeriodo = aba === 'etiquetas' && filtros.semPeriodo;
   const titulo = abas.find(item => item.chave === aba)!.titulo;
   return (
     <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-5 px-1 text-slate-900 dark:text-slate-100">
@@ -201,25 +207,15 @@ export function IndicadoresPage() {
       </nav>
 
       <form className={`${painel} flex flex-col gap-3 p-4`} onSubmit={e => { e.preventDefault(); aplicar(filtros); }}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-semibold">{aba === 'diario' ? 'Período dos eventos' : 'Período de entrada da carteira'}</span>
-          {aba === 'diario' && <button type="button" className={botao} onClick={() => aplicar({ ...filtros, inicio: hoje, fim: hoje })}>Hoje</button>}
-          {aba === 'etiquetas' && (
-            <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-              <input type="checkbox" className="accent-indigo-600" checked={filtros.semPeriodo}
-                onChange={e => mudarFiltro('semPeriodo', e.target.checked)} />
-              Todos os períodos
-            </label>
-          )}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-7">
-          <label className={rotulo}>De
-            <input className={campo} type="date" required={!semPeriodo} disabled={semPeriodo}
-              value={filtros.inicio} max={filtros.fim || hoje} min="2000-01-01" onChange={e => mudarFiltro('inicio', e.target.value)} />
-          </label>
-          <label className={rotulo}>Até
-            <input className={campo} type="date" required={!semPeriodo} disabled={semPeriodo}
-              value={filtros.fim} max={hoje} min={filtros.inicio || '2000-01-01'} onChange={e => mudarFiltro('fim', e.target.value)} />
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-3">
+          <label className={rotulo}>
+            <span className="font-bold text-indigo-700 dark:text-indigo-300">Mês de Cobrança</span>
+            <select className={campo} value={filtros.mesCobranca} onChange={e => selecionarMes(e.target.value)}>
+              <option value="Todos">Todos</option>
+              {opcoes?.mesesCobranca.map(mes => <option key={mes} value={mes}>{formatarPeriodo(mes)}</option>)}
+              {filtros.mesCobranca !== 'Todos' && !opcoes?.mesesCobranca.includes(filtros.mesCobranca) &&
+                <option value={filtros.mesCobranca}>{formatarPeriodo(filtros.mesCobranca)}</option>}
+            </select>
           </label>
           <Selecao titulo="Estipulante" valor={filtros.estipulante} opcoes={opcoes?.estipulantes} onChange={v => mudarFiltro('estipulante', v)} />
           <Selecao titulo="Apólice / grupo" valor={filtros.apolice} opcoes={opcoes?.apolices} onChange={v => mudarFiltro('apolice', v)} />
@@ -229,15 +225,39 @@ export function IndicadoresPage() {
           <Selecao titulo="Etiqueta atual" valor={filtros.etiqueta} opcoes={opcoes?.etiquetas} onChange={v => mudarFiltro('etiqueta', v)}
             todos="Todas" extra={{ valor: 'sem-etiqueta', nome: 'Sem etiqueta' }} />
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           <button type="submit" className={principal}><Filter size={16} aria-hidden="true" /> Aplicar filtros</button>
-          <button type="button" className={botao} onClick={() => aplicar(filtrosIniciais())}>Limpar</button>
+          {aba === 'diario' && <button type="button" className={botao}
+            onClick={() => aplicar({ ...aplicados, inicio: hoje, fim: hoje })}>Hoje</button>}
+          <button type="button" className={botao} onClick={() => aplicar(filtrosIniciais())}>Limpar filtros</button>
           {relatorio && <span className="text-xs text-slate-500 dark:text-slate-400">Data de corte {dataBr(relatorio.corte)}</span>}
         </div>
+
+        <details className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700">
+          <summary className="cursor-pointer text-sm font-semibold">
+            Mais filtros{(aplicados.inicio || aplicados.fim) && <span className="ml-2 text-xs font-normal text-slate-600 dark:text-slate-300">
+              Período aplicado
+            </span>}
+          </summary>
+          <fieldset className="mt-3 grid gap-3 border-0 sm:grid-cols-2">
+            <legend className="pt-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
+              {aba === 'diario' ? 'Datas dos eventos (opcional)' : 'Datas de entrada da carteira (opcional)'}
+            </legend>
+            <label className={rotulo}>De
+              <input className={campo} type="date" value={filtros.inicio} max={filtros.fim || hoje}
+                min="2000-01-01" onChange={e => mudarFiltro('inicio', e.target.value)} />
+            </label>
+            <label className={rotulo}>Até
+              <input className={campo} type="date" value={filtros.fim} max={hoje}
+                min={filtros.inicio || '2000-01-01'} onChange={e => mudarFiltro('fim', e.target.value)} />
+            </label>
+          </fieldset>
+        </details>
       </form>
 
       <aside className="rounded-xl bg-indigo-50 px-4 py-3 text-sm leading-relaxed text-slate-700 dark:bg-indigo-950/50 dark:text-slate-300">
-        A carteira entra na primeira importação ou na criação manual. Quitado conta o valor integral na data do histórico do Kanban, no horário de São Paulo.
+        Os números são da carteira do Mês de Cobrança escolhido, o mesmo da tela Negócios. O período de datas é opcional.
+        Quitado conta o valor integral na data do histórico do Kanban, no horário de São Paulo.
         Apólice e grupo vêm do texto da origem. A etiqueta é a atual. {relatorio && <>Meta de {percentual(relatorio.metaPercentual)} da carteira{aba !== 'diario' && aba !== 'etiquetas' && <> ({moeda(relatorio.totais.meta)} no recorte)</>}. </>}
         Os contatos são tentativas atribuídas a quem fez a ação. O registro da integração prevalece quando coincide em até dois minutos com um registro manual da mesma pessoa, no mesmo negócio, canal e dia.
       </aside>

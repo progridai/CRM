@@ -10,7 +10,7 @@ export interface IndicadoresFiltro {
   cobrador: string;
   etiqueta: string;
   competencia: string;
-  semPeriodo: boolean;
+  mesCobranca: string;
 }
 
 export interface IndicadoresOpcao {
@@ -24,6 +24,7 @@ interface OpcoesIndicadores {
   cobradores: IndicadoresOpcao[];
   etiquetas: IndicadoresOpcao[];
   competencias: number[];
+  mesesCobranca: string[];
 }
 
 export interface TotaisIndicadores {
@@ -103,7 +104,7 @@ export interface RelatorioIndicadores {
   totalPaginas: number;
 }
 
-function parametros(aba: AbaIndicadores, filtro: IndicadoresFiltro) {
+function parametros(filtro: IndicadoresFiltro) {
   return {
     inicio: filtro.inicio || undefined,
     fim: filtro.fim || undefined,
@@ -112,13 +113,13 @@ function parametros(aba: AbaIndicadores, filtro: IndicadoresFiltro) {
     cobrador: filtro.cobrador || undefined,
     etiqueta: filtro.etiqueta || undefined,
     competencia: filtro.competencia || undefined,
-    semPeriodo: aba === 'etiquetas' && filtro.semPeriodo,
+    mesCobranca: filtro.mesCobranca,
   };
 }
 
 export async function consultarIndicadores(aba: AbaIndicadores, filtro: IndicadoresFiltro, pagina: number, signal: AbortSignal) {
   const { data } = await api.get<RelatorioIndicadores>(`/api/indicadores/${aba}`, {
-    params: { ...parametros(aba, filtro), pagina },
+    params: { ...parametros(filtro), pagina },
     signal,
   });
   return data;
@@ -126,7 +127,7 @@ export async function consultarIndicadores(aba: AbaIndicadores, filtro: Indicado
 
 export async function exportarIndicadores(aba: AbaIndicadores, filtro: IndicadoresFiltro, corte: string) {
   const { data } = await api.get<Blob>(`/api/indicadores/${aba}/excel`, {
-    params: parametros(aba, filtro),
+    params: parametros(filtro),
     responseType: 'blob',
   });
   const url = URL.createObjectURL(data);

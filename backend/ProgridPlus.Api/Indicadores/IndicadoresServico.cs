@@ -1,13 +1,14 @@
 using System.Data;
 using Dapper;
 using Npgsql;
+using ProgridPlus.Api.Negocios;
 using ProgridPlus.Api.Seguranca;
 
 namespace ProgridPlus.Api.Indicadores;
 
 public sealed class IndicadoresServico(IConfiguration configuration)
 {
-    private const string NegociosSql = """
+    private const string NegociosSql = $"""
         SELECT n.id, n.public_id AS PublicId, n.valor, n.origem, n.operador_id AS OperadorId,
                op.nome AS Operador, n.competencia_int AS Competencia, atual.nome AS Etapa,
                etapa_corte.codigo AS CodigoNoCorte,
@@ -15,6 +16,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
                (etapa_corte.codigo = 'quitado' AND etapa_corte.classificacao = 'fechada_positiva'
                    AND historico.ocorrido_em IS NOT NULL) AS QuitadoNoCorte,
                COALESCE(carga.data_hora, n.created_at) AS LiberadoEm,
+               {NegociosConsulta.MesesCobrancaSql} AS MesesCobranca,
                n.data_fim_cobranca::timestamp AS Prazo,
                etiqueta.public_id AS EtiquetaId, etiqueta.nome AS Etiqueta,
                COALESCE(etiqueta.nome_normalizado = 'boleto enviado', false) AS Boleto
@@ -64,20 +66,20 @@ public sealed class IndicadoresServico(IConfiguration configuration)
             WHERE a.tipo IN ('ligacao', 'whatsapp')
               AND (a.tipo <> 'whatsapp' OR a.titulo <> 'Mensagem inicial enviada'
                 OR COALESCE(a.descricao, '') NOT LIKE 'Mensagem inicial aceita pela Sisnetsul%')
-              AND a.ocorrido_em >= @Desde AND a.ocorrido_em < @Ate
+              AND a.ocorrido_em >= COALESCE(@Desde, '-infinity'::timestamptz) AND a.ocorrido_em < @Ate
             UNION ALL
             SELECT r.negocio_id, d.usuario_id, COALESCE(d.concluido_em, r.criado_em), 'whatsapp', true
             FROM crm.whatsapp_disparo_destinatario r JOIN crm.whatsapp_disparo d ON d.id = r.disparo_id
             WHERE r.status = 'aceito_fornecedor'
-              AND COALESCE(d.concluido_em, r.criado_em) >= @Desde AND COALESCE(d.concluido_em, r.criado_em) < @Ate
+              AND COALESCE(d.concluido_em, r.criado_em) >= COALESCE(@Desde, '-infinity'::timestamptz) AND COALESCE(d.concluido_em, r.criado_em) < @Ate
             UNION ALL
             SELECT r.negocio_id, d.usuario_id, r.criado_em, 'sms', true
             FROM crm.sms_destinatario r JOIN crm.sms_disparo d ON d.id = r.disparo_id
-            WHERE r.status = 'aceito' AND r.criado_em >= @Desde AND r.criado_em < @Ate
+            WHERE r.status = 'aceito' AND r.criado_em >= COALESCE(@Desde, '-infinity'::timestamptz) AND r.criado_em < @Ate
             UNION ALL
             SELECT v.negocio_id, v.usuario_id, v.criado_em, 'ligacao', true
             FROM crm.voip_chamada v
-            WHERE v.status = 'aceito' AND v.criado_em >= @Desde AND v.criado_em < @Ate
+            WHERE v.status = 'aceito' AND v.criado_em >= COALESCE(@Desde, '-infinity'::timestamptz) AND v.criado_em < @Ate
         )
         SELECT e.negocio_id AS NegocioId, e.usuario_id AS UsuarioId,
                COALESCE(u.nome, 'Usuário indisponível') AS Usuario,
@@ -99,7 +101,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         var parametros = new
         {
             Escopo = escopo,
-            Desde = IndicadoresCalculo.InicioUtc(periodo.Inicio ?? periodo.Corte),
+            Desde = periodo.Inicio is { } inicio ? IndicadoresCalculo.InicioUtc(inicio) : (DateTime?)null,
             Ate = IndicadoresCalculo.InicioUtc(periodo.Corte.AddDays(1)),
         };
 

@@ -97,17 +97,71 @@ public sealed class IndicadoresPostgresTests
             Assert.Equal(1, Assert.Single(restrito.Produtividade).Contatos.Ligacao);
             Assert.Single(restrito.Opcoes.Cobradores);
 
-            var etiquetas = await Consultar(admin, relatorio + "etiquetas?semPeriodo=true");
+            var etiquetas = await Consultar(admin, relatorio + "etiquetas");
             var marcado = Assert.Single(etiquetas.Negocios, n => n.Etiqueta == "Boleto enviado");
             Assert.Equal("Quitado", marcado.Etapa);
             Assert.Equal("11.222.333", marcado.Apolice);
             Assert.Equal(new DateOnly(2025, 9, 24), marcado.LiberadoEm);
-            var semEtiqueta = await Consultar(admin, relatorio + "etiquetas?semPeriodo=true&etiqueta=sem-etiqueta");
+            var semEtiqueta = await Consultar(admin, relatorio + "etiquetas?etiqueta=sem-etiqueta");
             Assert.All(semEtiqueta.Negocios, n => Assert.Null(n.Etiqueta));
             Assert.Equal(3, semEtiqueta.Negocios.Count);
-            using var excel = await admin.GetAsync(relatorio + "etiquetas/excel?semPeriodo=true");
+            using var excel = await admin.GetAsync(relatorio + "etiquetas/excel");
             Assert.Equal(HttpStatusCode.OK, excel.StatusCode);
             Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excel.Content.Headers.ContentType?.MediaType);
+
+            var semDatas = await Consultar(admin, relatorio + "visao-geral?mesCobranca=Todos");
+            Assert.Null(semDatas.Inicio);
+            Assert.Equal(IndicadoresCalculo.Dia(DateTime.UtcNow), semDatas.Corte);
+            Assert.Equal(950, semDatas.Totais.Carteira);
+            Assert.Equal(4, semDatas.Totais.Negocios);
+            Assert.Equal(new[] { "2025-10", "2025-09" }, semDatas.Opcoes.MesesCobranca);
+            const string outubro = "?mesCobranca=2025-10";
+            var mes = await Consultar(admin, relatorio + "visao-geral" + outubro);
+            Assert.Equal(600, mes.Totais.Carteira);
+            Assert.Equal(600, mes.Totais.Recuperado);
+            Assert.Equal(1, mes.Contatos.Total);
+            Assert.Equal(420, mes.Totais.Meta);
+            Assert.Equal(300, mes.Totais.TicketMedio);
+            Assert.Equal(1, mes.Totais.Boletos);
+            Assert.Equal(new[] { "2025-10", "2025-09" }, mes.Opcoes.MesesCobranca);
+            var porEstipulante = await Consultar(admin, relatorio + "estipulantes" + outubro);
+            Assert.Equal(600, porEstipulante.Grupos.Sum(g => g.Totais.Carteira));
+            var produtividadeMes = await Consultar(admin, relatorio + "produtividade" + outubro);
+            Assert.Equal(600, produtividadeMes.Produtividade.Sum(p => p.Totais.Carteira));
+            Assert.Equal(1, produtividadeMes.Produtividade.Sum(p => p.Contatos.Total));
+            var outubroEtiquetas = await Consultar(admin, relatorio + "etiquetas" + outubro);
+            var setembro = await Consultar(admin, relatorio + "etiquetas?mesCobranca=2025-09");
+            Assert.Equal(2, outubroEtiquetas.Negocios.Count);
+            Assert.Equal(marcado.PublicId, Assert.Single(setembro.Negocios).PublicId);
+            Assert.Contains(outubroEtiquetas.Negocios, n => n.PublicId == marcado.PublicId);
+            Assert.Empty((await Consultar(admin, relatorio + "etiquetas?mesCobranca=2025-11")).Negocios);
+            Assert.Empty((await Consultar(admin, relatorio + "etiquetas?mesCobranca=2025-12")).Negocios);
+            Assert.Equal(100, (await Consultar(admin, relatorio + "visao-geral" + outubro + "&cobrador=1")).Totais.PercentualRecuperacao);
+            Assert.Equal(200, (await Consultar(cobrador, relatorio + "visao-geral" + outubro)).Totais.Carteira);
+            var comDatas = await Consultar(admin, relatorio + "visao-geral" + outubro + "&inicio=2025-10-01&fim=2025-10-04");
+            Assert.Equal(400, comDatas.Totais.Carteira);
+            Assert.Equal(new DateOnly(2025, 10, 4), comDatas.Corte);
+            var soFim = await Consultar(admin, relatorio + "visao-geral" + outubro + "&fim=2025-10-02");
+            Assert.Equal(200, soFim.Totais.Carteira);
+            var diaMes = await Consultar(admin, relatorio + "diario" + outubro);
+            Assert.Equal(31, diaMes.Dias.Count);
+            Assert.Equal(400, diaMes.TotaisDiarios.Carteira);
+            Assert.Equal(600, diaMes.TotaisDiarios.Recuperado);
+            Assert.Equal(1, diaMes.TotaisDiarios.Contatos);
+            var diarioComDatas = await Consultar(admin, relatorio + "diario" + outubro + "&inicio=2025-10-01&fim=2025-10-04");
+            Assert.Equal(4, diarioComDatas.Dias.Count);
+            Assert.Equal(200, diarioComDatas.Dias[1].Recuperado);
+            var diarioAutomatico = await Consultar(admin, relatorio + "diario");
+            Assert.Equal(new DateOnly(2025, 9, 24), diarioAutomatico.Dias[0].Data);
+            Assert.Equal(new DateOnly(2025, 10, 6), diarioAutomatico.Dias[^1].Data);
+
+            using var excelMes = await admin.GetAsync(relatorio + "etiquetas/excel" + outubro);
+            excelMes.EnsureSuccessStatusCode();
+            using var zipMes = new System.IO.Compression.ZipArchive(await excelMes.Content.ReadAsStreamAsync());
+            using var xmlMes = new StreamReader(zipMes.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            Assert.Contains("10/2025", await xmlMes.ReadToEndAsync());
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await admin.GetAsync(relatorio + "diario?mesCobranca=2025-13")).StatusCode);
 
             Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync(relatorio + "meta", new MetaIndicadores(55.25m))).StatusCode);
             var atual = await Consultar(admin, relatorio + "visao-geral" + periodo);
@@ -180,8 +234,12 @@ public sealed class IndicadoresPostgresTests
         INSERT INTO crm.negocio_etapa VALUES
             (1, 'nova_posicao', 'Nova Posição', 'aberta'), (2, 'quitado', 'Quitado', 'fechada_positiva'),
             (3, 'encerrado_sem_pagamento', 'Encerrado sem Pagamento', 'fechada_negativa');
-        CREATE TABLE crm.etiqueta_negocio (id bigint PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(), nome text, nome_normalizado text);
-        INSERT INTO crm.etiqueta_negocio (id, nome, nome_normalizado) VALUES (1, 'Boleto enviado', 'boleto enviado');
+        CREATE TABLE crm.etiqueta_negocio (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(),
+            nome text, nome_normalizado text UNIQUE, cor text NOT NULL
+        );
+        INSERT INTO crm.etiqueta_negocio (nome, nome_normalizado, cor)
+        VALUES ('Boleto enviado', 'boleto enviado', 'indigo');
         CREATE TABLE crm.negocio (
             id bigint PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(), valor numeric, origem text,
             operador_id bigint, competencia_int int DEFAULT 202510, etapa_id bigint, data_fim_cobranca date,
@@ -192,12 +250,24 @@ public sealed class IndicadoresPostgresTests
             (2, 100, 'Estipulante Teste 11.222.333', 1, 1, NULL, '2025-10-02 01:30Z', '2025-10-02 01:30Z'),
             (3, 400, 'Grupo Teste', 2, 2, NULL, '2025-10-01 14:00Z', '2025-10-06 15:00Z'),
             (4, 250, '', 1, 3, NULL, '2025-10-02 15:00Z', '2025-10-03 15:00Z');
-        CREATE TABLE crm.importacao_operacao (id bigint PRIMARY KEY, data_hora timestamptz, resultado text, tipo_operacao text);
+        CREATE TABLE crm.importacao_operacao (
+            id bigint PRIMARY KEY, data_hora timestamptz, resultado text, tipo_operacao text,
+            ano_cobranca smallint, mes_cobranca smallint
+        );
         INSERT INTO crm.importacao_operacao VALUES
-            (1, '2025-09-24 14:00Z', 'SUCESSO', 'IMPORTACAO'), (2, '2025-10-03 17:00Z', 'SUCESSO', 'IMPORTACAO'),
-            (3, '2025-10-04 17:00Z', 'SUCESSO', 'IMPORTACAO');
-        CREATE TABLE crm.importacao_negocio (negocio_id bigint, importacao_operacao_id bigint);
-        INSERT INTO crm.importacao_negocio VALUES (1, 1), (3, 2), (3, 3);
+            (1, '2025-09-24 14:00Z', 'SUCESSO', 'IMPORTACAO', 2025, 9),
+            (2, '2025-10-03 17:00Z', 'SUCESSO', 'IMPORTACAO', 2025, 10),
+            (3, '2025-10-04 17:00Z', 'SUCESSO', 'IMPORTACAO', 2025, 10),
+            (4, '2025-10-05 17:00Z', 'SUCESSO', 'IMPORTACAO', 2025, 10),
+            (5, '2025-11-04 17:00Z', 'SUCESSO', 'IMPORTACAO', 2025, 11),
+            (6, '2025-12-04 17:00Z', 'ERRO', 'IMPORTACAO', 2025, 12),
+            (7, '2025-10-07 17:00Z', 'SUCESSO', 'IMPORTACAO', NULL, NULL);
+        CREATE TABLE crm.importacao_negocio (
+            negocio_id bigint, importacao_operacao_id bigint, encerrado_por_operacao_id bigint
+        );
+        INSERT INTO crm.importacao_negocio VALUES
+            (1, 1, NULL), (3, 2, NULL), (3, 3, NULL), (1, 4, NULL),
+            (3, 5, 4), (4, 6, NULL), (3, 7, NULL);
         CREATE TABLE crm.negocio_historico (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, negocio_id bigint, tipo_evento text,
             etapa_anterior_id bigint, etapa_nova_id bigint, ocorrido_em timestamptz
