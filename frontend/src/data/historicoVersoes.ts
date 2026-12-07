@@ -38,6 +38,11 @@ export const historicoVersoes: Versao[] = [
     itens: [
       {
         categoria: 'melhoria',
+        titulo: 'Envio de WhatsApp em três passos',
+        texto: 'Escolha o modelo, confira a prévia e revise todas as mensagens antes de confirmar. Você pode voltar um passo para fazer ajustes.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Confira as mensagens antes de enviar pelo WhatsApp',
         texto: 'Ao trocar de modelo, os dados disponíveis são preenchidos automaticamente. A mensagem pode reunir várias parcelas e mostrar os nomes dos seguros sem os códigos das apólices. No envio em massa, use Todas as mensagens para buscar e conferir o texto de cada cliente.',
       },
