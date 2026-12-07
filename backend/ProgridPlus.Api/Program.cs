@@ -1,3 +1,4 @@
+using ProgridPlus.Api.Infraestrutura;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -18,6 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllers();
+builder.Services.AdicionarCompressaoNegocios();
 builder.Services.AddEndpointsApiExplorer();
 
 // IHttpContextAccessor: necessario para o CrmAcessoHandler disponibilizar o UsuarioId
@@ -201,6 +203,7 @@ using (var scope = app.Services.CreateScope())
 app.UseCors("FrontendPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
+app.UsarCompressaoNegocios();
 app.MapControllers();
 
 app.Run();
