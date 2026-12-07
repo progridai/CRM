@@ -44,12 +44,20 @@ export interface TotaisIndicadores {
   semPrazo: number;
 }
 
+export interface MetaEstipulante {
+  valor: number | null;
+  percentual: number | null;
+  prazo: string | null;
+}
+
 export interface GrupoIndicadores {
   chave: string;
   nome: string;
   totais: TotaisIndicadores;
   participacao: number | null;
   apolices: GrupoIndicadores[];
+  metaEspecifica: MetaEstipulante | null;
+  diasParaMeta: number | null;
 }
 
 export interface DiaIndicadores {
@@ -140,4 +148,13 @@ export async function exportarIndicadores(aba: AbaIndicadores, filtro: Indicador
 
 export async function salvarMetaIndicadores(percentual: number) {
   await api.put('/api/indicadores/meta', { percentual });
+}
+
+
+export async function salvarMetaEstipulante(chaveEmpresa: string, mesCobranca: string, meta: MetaEstipulante) {
+  await api.put('/api/indicadores/meta-estipulante', { chaveEmpresa, mesCobranca, ...meta });
+}
+
+export async function removerMetaEstipulante(chaveEmpresa: string, mesCobranca: string) {
+  await api.delete('/api/indicadores/meta-estipulante', { params: { chaveEmpresa, mesCobranca } });
 }

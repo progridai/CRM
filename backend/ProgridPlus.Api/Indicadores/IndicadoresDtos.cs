@@ -4,6 +4,8 @@ public sealed record IndicadoresFiltro(DateOnly? Inicio, DateOnly? Fim, string? 
     long? Cobrador, string? Etiqueta, int? Competencia, string? MesCobranca = null, int Pagina = 1);
 
 public sealed record MetaIndicadores(decimal Percentual);
+public sealed record MetaEstipulante(decimal? Valor, decimal? Percentual, DateOnly? Prazo);
+public sealed record SalvarMetaEstipulante(string ChaveEmpresa, string MesCobranca, decimal? Valor, decimal? Percentual, DateOnly? Prazo);
 public sealed record OpcaoIndicador(string Valor, string Nome);
 public sealed record OpcoesIndicadores(IReadOnlyList<OpcaoIndicador> Estipulantes,
     IReadOnlyList<OpcaoIndicador> Apolices, IReadOnlyList<OpcaoIndicador> Cobradores,
@@ -14,7 +16,8 @@ public sealed record TotaisIndicadores(decimal Carteira, decimal Recuperado, dec
     decimal? AtingimentoMeta, decimal? TicketMedio, int Negocios, int Quitados, int Boletos,
     DateOnly? PrazoInicial, DateOnly? PrazoFinal, int SemPrazo);
 public sealed record GrupoIndicadores(string Chave, string Nome, TotaisIndicadores Totais,
-    decimal? Participacao, IReadOnlyList<GrupoIndicadores> Apolices);
+    decimal? Participacao, IReadOnlyList<GrupoIndicadores> Apolices,
+    MetaEstipulante? MetaEspecifica = null, int? DiasParaMeta = null);
 public sealed record DiaIndicadores(DateOnly Data, decimal Carteira, decimal Recuperado, int Contatos, int Quitados);
 public sealed record TotaisDiariosIndicadores(decimal Carteira, decimal Recuperado, int Contatos, int Quitados);
 public sealed record ContatosIndicadores(int Ligacao, int WhatsApp, int Sms, int Total);

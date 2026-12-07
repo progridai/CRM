@@ -57,6 +57,44 @@ public sealed class IndicadoresCalculoTests
     }
 
     [Fact]
+    public void AgrupaEFiltraPeloNomeCompletoDaEmpresaComApolicesPontuadasECurtas()
+    {
+        var negocios = new[]
+        {
+            Negocio(1, 120, origem: "Postalis Exemplo - 93.749.379"),
+            Negocio(2, 100, origem: "  postalis  exemplo / 93.749.380  "),
+            Negocio(3, 50, origem: "379 / Postalis Exemplo"),
+            Negocio(4, 10, origem: "Faec Exemplo"),
+        };
+        var geral = Gerar("visao-geral", negocios);
+        Assert.Equal(2, geral.Grupos.Count);
+        Assert.Equal(2, geral.Opcoes.Estipulantes.Count);
+        var filtrado = Gerar("estipulantes", negocios, filtro: Filtro with { Estipulante = "POSTALIS EXEMPLO" });
+        var empresa = Assert.Single(filtrado.Grupos);
+        Assert.Equal("Postalis Exemplo", empresa.Nome);
+        Assert.Equal(270, empresa.Totais.Carteira);
+        Assert.Equal(new[] { "93.749.379", "93.749.380", "379" }, empresa.Apolices.Select(a => a.Nome));
+        var curta = Gerar("estipulantes", negocios, filtro: Filtro with { Apolice = "379" });
+        Assert.Equal(50, curta.Totais.Carteira);
+    }
+
+    [Fact]
+    public void DiarioDoMesIncluiQuitacaoETentativaPosterioresAoMesCivil()
+    {
+        var entrada = new DateTime(2026, 9, 30, 15, 0, 0, DateTimeKind.Utc);
+        var quitacao = new DateTime(2026, 11, 1, 15, 0, 0, DateTimeKind.Utc);
+        var tentativa = quitacao.AddDays(1);
+        var negocio = Negocio(1, 250, liberacao: entrada, quitacao: quitacao, meses: ["2026-10"]);
+        var filtro = Filtro with { Inicio = null, Fim = null, MesCobranca = "2026-10" };
+        var r = IndicadoresCalculo.Gerar("diario", filtro, (null, new DateOnly(2026, 11, 5)),
+            70, null, [negocio], [Contato(1, 1, tentativa)]);
+        Assert.Equal(new DateOnly(2026, 9, 30), r.Dias[0].Data);
+        Assert.Equal(new DiaIndicadores(new DateOnly(2026, 11, 1), 0, 250, 0, 1), r.Dias[^2]);
+        Assert.Equal(new DiaIndicadores(new DateOnly(2026, 11, 2), 0, 0, 1, 0), r.Dias[^1]);
+        Assert.Equal(new TotaisDiariosIndicadores(250, 250, 1, 1), r.TotaisDiarios);
+    }
+
+    [Fact]
     public void InicioDoDiaRespeitaAMudancaHistoricaDoHorarioDeVerao()
     {
         var dia = new DateOnly(2018, 11, 4);
@@ -157,12 +195,12 @@ public sealed class IndicadoresCalculoTests
         IndicadoresCalculo.Gerar(aba, filtro ?? Filtro, (Inicio, Corte), meta, escopo, negocios, contatos ?? [], exportar);
 
     private static NegocioIndicadorLinha Negocio(long id, decimal valor, long operador = 1, DateTime? liberacao = null,
-        DateTime? quitacao = null, bool encerrado = false, string origem = "Estipulante Teste", DateTime? prazo = null) => new()
+        DateTime? quitacao = null, bool encerrado = false, string origem = "Estipulante Teste", DateTime? prazo = null, string[]? meses = null) => new()
     {
         Id = id, PublicId = Guid.NewGuid(), Valor = valor, OperadorId = operador, Operador = $"Cobrador Teste {operador}",
         Origem = origem, Competencia = 202610, LiberadoEm = liberacao ?? Momento(1), QuitadoEm = quitacao,
         QuitadoNoCorte = quitacao.HasValue, CodigoNoCorte = encerrado ? "encerrado_sem_pagamento" : null,
-        Boleto = id == 1, Prazo = prazo,
+        Boleto = id == 1, Prazo = prazo, MesesCobranca = meses ?? [],
     };
 
     private static ContatoIndicadorLinha Contato(long negocio, long autor, DateTime data, string canal = "ligacao",

@@ -26,7 +26,7 @@ internal static class IndicadoresXlsx
     {
         yield return [nome];
         yield return ["Mês de Cobrança", filtro.MesCobranca is { Length: 7 } mes ? $"{mes[5..]}/{mes[..4]}" : "Todos"];
-        yield return ["Data inicial", r.Inicio, "Data de corte", r.Corte, "Meta (%)", r.MetaPercentual];
+        yield return ["Data inicial", r.Inicio, "Data de corte", r.Corte, "Meta global (%)", r.MetaPercentual];
         if (filtro.Estipulante is { Length: > 0 })
             yield return ["Estipulante", NomeFiltro(r.Opcoes.Estipulantes, filtro.Estipulante)];
         if (filtro.Apolice is { Length: > 0 })
@@ -42,13 +42,14 @@ internal static class IndicadoresXlsx
         if (aba is "visao-geral" or "estipulantes")
         {
             yield return ["Estipulante", "Apólice/grupo", .. ColunasCarteira, "% da carteira",
-                "Primeiro prazo", "Último prazo", "Itens sem prazo"];
+                "Primeiro prazo de cobrança", "Último prazo de cobrança", "Itens sem prazo de cobrança",
+                "Origem da meta", "Prazo da meta", "Dias até o prazo da meta"];
             foreach (var grupo in r.Grupos)
             {
                 yield return LinhaGrupo(grupo.Nome, null, grupo);
                 if (aba == "estipulantes")
-                    foreach (var apolice in grupo.Apolices)
-                        yield return LinhaGrupo(grupo.Nome, apolice.Nome, apolice);
+                    foreach (var apolice in grupo.Apolices.Where(a => grupo.Apolices.Count > 1 || a.Chave != grupo.Chave))
+                        yield return LinhaGrupo(grupo.Nome, apolice.Chave == grupo.Chave ? "Sem número de apólice" : apolice.Nome, apolice);
             }
             yield return LinhaGrupo("Total", null, new GrupoIndicadores("", "", r.Totais, r.Totais.Carteira == 0 ? null : 100, []));
         }
@@ -92,12 +93,14 @@ internal static class IndicadoresXlsx
     private static string Competencia(int valor) => FormattableString.Invariant($"{valor % 100:00}/{valor / 100}");
 
     private static object?[] LinhaGrupo(string nome, string? apolice, GrupoIndicadores grupo) =>
-        [nome, apolice, .. ValoresCarteira(grupo.Totais), grupo.Participacao, grupo.Totais.PrazoInicial,
-            grupo.Totais.PrazoFinal, grupo.Totais.SemPrazo];
+        [nome, apolice, .. ValoresCarteira(grupo.Totais, apolice is null), grupo.Participacao, grupo.Totais.PrazoInicial,
+            grupo.Totais.PrazoFinal, grupo.Totais.SemPrazo,
+            apolice is not null || grupo.Chave.Length == 0 ? null : grupo.MetaEspecifica is null ? "Padrão global" : "Específica",
+            grupo.MetaEspecifica?.Prazo, grupo.DiasParaMeta is < 0 ? $"Venceu há {-grupo.DiasParaMeta} dias" : (object?)grupo.DiasParaMeta];
 
-    private static object?[] ValoresCarteira(TotaisIndicadores t) =>
-        [t.Carteira, t.Recuperado, t.Pendente, t.EncerradoSemPagamento, t.PercentualRecuperacao, t.Meta,
-            t.AtingimentoMeta, t.TicketMedio,
+    private static object?[] ValoresCarteira(TotaisIndicadores t, bool mostrarMeta = true) =>
+        [t.Carteira, t.Recuperado, t.Pendente, t.EncerradoSemPagamento, t.PercentualRecuperacao,
+            mostrarMeta ? t.Meta : null, mostrarMeta ? t.AtingimentoMeta : null, t.TicketMedio,
             t.Negocios, t.Quitados, t.Boletos];
 
     private static object?[] ValoresContatos(ContatosIndicadores c) => [c.Ligacao, c.WhatsApp, c.Sms, c.Total];

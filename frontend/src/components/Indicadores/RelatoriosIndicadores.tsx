@@ -1,8 +1,11 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type {
   ContatosIndicadores, DiaIndicadores, GrupoIndicadores, RelatorioIndicadores, TotaisIndicadores,
 } from '../../services/indicadoresService';
+
+import { removerMetaEstipulante, salvarMetaEstipulante } from '../../services/indicadoresService';
+import { formatarPeriodo } from '../Negocios/negociosIndicators';
 
 const real = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const decimal = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
@@ -17,20 +20,22 @@ export function competenciaBr(valor: number) {
 
 const painel = 'rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900';
 const linha = 'border-b border-slate-100 last:border-0 dark:border-slate-800';
-const celula = 'px-4 py-3 align-middle whitespace-nowrap';
+const celula = 'px-3 py-3 align-middle whitespace-nowrap';
 const total = 'border-t border-slate-200 bg-slate-50 font-semibold dark:border-slate-700 dark:bg-slate-800/60';
 
-function Tabela({ colunas, children, rodape, titulo }: {
+function Tabela({ colunas, children, rodape, titulo, compacta = false }: {
   colunas: string[];
   children: ReactNode;
   rodape?: ReactNode;
   titulo: string;
+  compacta?: boolean;
 }) {
+  const classeCelula = compacta ? 'px-2 py-3 align-middle' : celula;
   return (
     <div className={`${painel} overflow-x-auto`} tabIndex={0} role="region" aria-label={titulo}>
       <table className="min-w-full text-left text-sm tabular-nums">
         <thead className="bg-slate-50 text-xs font-semibold text-slate-600 dark:bg-slate-800/70 dark:text-slate-300">
-          <tr>{colunas.map(coluna => <th scope="col" className={celula} key={coluna}>{coluna}</th>)}</tr>
+          <tr>{colunas.map(coluna => <th scope="col" className={`${classeCelula} ${compacta ? 'whitespace-normal' : 'whitespace-nowrap'}`} key={coluna}>{coluna}</th>)}</tr>
         </thead>
         <tbody>{children}</tbody>
         {rodape && <tfoot className={total}>{rodape}</tfoot>}
@@ -58,52 +63,170 @@ function Prazo({ totais }: { totais: TotaisIndicadores }) {
   );
 }
 
-function valoresGrupo(t: TotaisIndicadores, participacao: number | null): ReactNode[] {
-  return [moeda(t.carteira), moeda(t.recuperado), moeda(t.pendente), moeda(t.encerradoSemPagamento),
-    percentual(t.percentualRecuperacao), percentual(participacao), quantidade(t.negocios), quantidade(t.quitados),
-    <Prazo totais={t} />, moeda(t.meta)];
+function valoresCarteira(t: TotaisIndicadores) {
+  return [moeda(t.carteira), moeda(t.recuperado), percentual(t.percentualRecuperacao)];
 }
 
-export function TabelaEstipulantes({ relatorio }: { relatorio: RelatorioIndicadores }) {
-  const [abertos, setAbertos] = useState<Set<string>>(new Set());
-  const colunas = ['Estipulante / Apólice', 'Carteira', 'Valor quitado', 'Saldo em aberto', 'Encerrado sem pagamento',
-    '% recuperação', '% da carteira', 'Negócios', 'Quitados', 'Prazo', 'Meta'];
+function valoresComplementares(t: TotaisIndicadores, participacao: number | null): ReactNode[] {
+  return [moeda(t.pendente), moeda(t.encerradoSemPagamento), percentual(participacao),
+    quantidade(t.negocios), quantidade(t.quitados), <Prazo totais={t} />];
+}
+
+function diasDaMeta(dias: number | null) {
+  if (dias === null) return '—';
+  if (dias === 0) return 'Vence hoje';
+  const duracao = `${quantidade(Math.abs(dias))} ${Math.abs(dias) === 1 ? 'dia' : 'dias'}`;
+  return dias < 0 ? `Venceu há ${duracao}` : duracao;
+}
+
+function EditorMeta({ grupo, mes, fechar, atualizar }: {
+  grupo: GrupoIndicadores;
+  mes: string;
+  fechar: () => void;
+  atualizar: () => void;
+}) {
+  const [valor, setValor] = useState(grupo.metaEspecifica?.valor?.toString() ?? '');
+  const [taxa, setTaxa] = useState(grupo.metaEspecifica?.percentual?.toString() ?? '');
+  const [prazo, setPrazo] = useState(grupo.metaEspecifica?.prazo ?? '');
+  const [erro, setErro] = useState('');
+  const [pendente, setPendente] = useState(false);
+  const primeiroCampo = useRef<HTMLInputElement>(null);
+  useEffect(() => primeiroCampo.current?.focus(), []);
+
+  const campo = 'block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950';
+  const botao = 'rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-700';
+
+  async function alterar(remover: boolean) {
+    setErro('');
+    if (!remover && !valor && !taxa) {
+      setErro('Informe a meta em reais ou em porcentagem.');
+      return;
+    }
+    setPendente(true);
+    try {
+      if (remover) await removerMetaEstipulante(grupo.chave, mes);
+      else await salvarMetaEstipulante(grupo.chave, mes, {
+        valor: valor ? Number(valor) : null, percentual: taxa ? Number(taxa) : null, prazo: prazo || null,
+      });
+      fechar();
+      atualizar();
+    } catch {
+      setErro(remover ? 'Não foi possível remover a meta.' : 'Não foi possível salvar a meta. Confira os campos e tente de novo.');
+    } finally {
+      setPendente(false);
+    }
+  }
+
+  function enviar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    void alterar(false);
+  }
+
   return (
-    <Tabela colunas={colunas} titulo="Resultado por estipulante e apólice" rodape={
-      <tr><th scope="row" className={celula}>Total</th>
-        <Celulas valores={valoresGrupo(relatorio.totais, relatorio.totais.carteira > 0 ? 100 : null)} />
-      </tr>
-    }>
-      {relatorio.grupos.length === 0 && <Vazio colunas={colunas.length} />}
-      {relatorio.grupos.map(grupo => {
-        const aberto = abertos.has(grupo.chave);
-        return (
-          <Fragment key={grupo.chave}>
-            <tr className={linha}>
-              <th scope="row" className={celula}>
-                <button type="button" aria-expanded={aberto} className="flex items-center gap-2 font-semibold hover:text-indigo-600 dark:hover:text-indigo-300"
-                  onClick={() => setAbertos(atuais => {
-                    const proximos = new Set(atuais);
-                    if (proximos.has(grupo.chave)) proximos.delete(grupo.chave);
-                    else proximos.add(grupo.chave);
-                    return proximos;
-                  })}>
-                  {aberto ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-                  {grupo.nome}
-                </button>
-              </th>
-              <Celulas valores={valoresGrupo(grupo.totais, grupo.participacao)} />
-            </tr>
-            {aberto && grupo.apolices.map(apolice => (
-              <tr className={`${linha} bg-slate-50/60 dark:bg-slate-800/35`} key={apolice.chave}>
-                <th scope="row" className={`${celula} pl-10 font-normal`}>{apolice.nome}</th>
-                <Celulas valores={valoresGrupo(apolice.totais, apolice.participacao)} />
+    <form onSubmit={enviar} className="space-y-3 text-sm">
+      <div className="font-semibold">Meta de {grupo.nome} · {formatarPeriodo(mes)}</div>
+      <p className="text-slate-600 dark:text-slate-300">Informe um valor ou percentual. Se preencher os dois, vale o valor em reais. O prazo é opcional.</p>
+      <fieldset disabled={pendente} className="grid max-w-2xl gap-3 sm:grid-cols-3">
+        <label>Meta em reais
+          <input ref={primeiroCampo} className={campo} type="number" min="0.01" max="99999999999999.99" step="0.01"
+            value={valor} onChange={e => setValor(e.target.value)} />
+        </label>
+        <label>Meta em porcentagem
+          <input className={campo} type="number" min="0.01" max="100" step="0.01"
+            value={taxa} onChange={e => setTaxa(e.target.value)} />
+        </label>
+        <label>Prazo da meta
+          <input className={campo} type="date" value={prazo} onChange={e => setPrazo(e.target.value)} />
+        </label>
+      </fieldset>
+      {erro && <p role="alert" className="text-rose-700 dark:text-rose-300">{erro}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+          type="submit" disabled={pendente}>{pendente ? 'Processando…' : 'Salvar meta'}</button>
+        {grupo.metaEspecifica && <button className={botao} type="button" disabled={pendente}
+          onClick={() => void alterar(true)}>Remover meta</button>}
+        <button className={botao} type="button" disabled={pendente} onClick={fechar}>Fechar</button>
+      </div>
+    </form>
+  );
+}
+
+export function TabelaEstipulantes({ relatorio, mes, isAdmin, atualizar }: {
+  relatorio: RelatorioIndicadores;
+  mes: string;
+  isAdmin: boolean;
+  atualizar: () => void;
+}) {
+  const [abertos, setAbertos] = useState<Set<string>>(new Set());
+  const [editando, setEditando] = useState<string | null>(null);
+  const podeEditar = isAdmin && mes !== 'Todos';
+  const colunas = ['Estipulante / Apólice', ...(podeEditar ? ['Ações'] : []),
+    'Enviado para cobrança', 'Valor quitado', '% recuperação', 'Meta (R$)', '% da meta', 'Prazo da meta',
+    'Dias até o prazo', 'Saldo em aberto', 'Encerrado sem pagamento', '% da carteira', 'Negócios',
+    'Quitados', 'Prazo de cobrança'];
+  const totais = relatorio.totais;
+
+  const grupoEditando = podeEditar ? relatorio.grupos.find(grupo => grupo.chave === editando) : undefined;
+  return (
+    <>
+      {isAdmin && !podeEditar && <p className="text-sm text-slate-600 dark:text-slate-300">
+        Escolha um Mês de Cobrança para configurar as metas por empresa.
+      </p>}
+      {grupoEditando && <div className={`${painel} p-4`}>
+        <EditorMeta key={`${mes}:${grupoEditando.chave}`} grupo={grupoEditando} mes={mes}
+          fechar={() => setEditando(null)} atualizar={atualizar} />
+      </div>}
+      <Tabela compacta colunas={colunas} titulo="Resultado por estipulante e apólice" rodape={
+        <tr><th scope="row" className={celula}>Total</th>
+          <Celulas valores={[...(podeEditar ? [null] : []), ...valoresCarteira(totais), moeda(totais.meta),
+            percentual(totais.atingimentoMeta), '—', '—', ...valoresComplementares(totais, totais.carteira > 0 ? 100 : null)]} />
+        </tr>
+      }>
+        {relatorio.grupos.length === 0 && <Vazio colunas={colunas.length} />}
+        {relatorio.grupos.map(grupo => {
+          const apolices = grupo.apolices.filter(a => grupo.apolices.length > 1 || a.chave !== grupo.chave);
+          const aberto = abertos.has(grupo.chave);
+          return (
+            <Fragment key={grupo.chave}>
+              <tr className={linha}>
+                <th scope="row" className="min-w-32 max-w-56 px-3 py-3 align-middle">
+                  {apolices.length ? <button type="button" aria-expanded={aberto} className="flex items-center gap-2 text-left font-semibold hover:text-indigo-600 dark:hover:text-indigo-300"
+                    onClick={() => setAbertos(atuais => {
+                      const proximos = new Set(atuais);
+                      if (proximos.has(grupo.chave)) proximos.delete(grupo.chave);
+                      else proximos.add(grupo.chave);
+                      return proximos;
+                    })}>
+                    {aberto ? <ChevronDown size={16} className="shrink-0" /> : <ChevronRight size={16} className="shrink-0" />}
+                    {grupo.nome}
+                  </button> : grupo.nome}
+                </th>
+                <Celulas valores={[
+                  ...(podeEditar ? [grupo.chave !== 'SEM VÍNCULO' && <button type="button"
+                    aria-label={`Editar meta de ${grupo.nome}`} className="font-semibold text-indigo-700 disabled:opacity-50 dark:text-indigo-300"
+                    disabled={editando !== null} onClick={() => setEditando(grupo.chave)}>Editar meta</button>] : []),
+                  ...valoresCarteira(grupo.totais),
+                  <>{moeda(grupo.totais.meta)}<span className="block text-xs text-slate-600 dark:text-slate-300">
+                    {grupo.metaEspecifica ? 'Meta específica' : 'Padrão global'}
+                  </span></>,
+                  percentual(grupo.totais.atingimentoMeta), grupo.metaEspecifica?.prazo ? dataBr(grupo.metaEspecifica.prazo) : '—',
+                  diasDaMeta(grupo.diasParaMeta), ...valoresComplementares(grupo.totais, grupo.participacao),
+                ]} />
               </tr>
-            ))}
-          </Fragment>
-        );
-      })}
-    </Tabela>
+              {aberto && apolices.map(apolice => (
+                <tr className={`${linha} bg-slate-50/60 dark:bg-slate-800/35`} key={apolice.chave}>
+                  <th scope="row" className={`${celula} pl-10 font-normal`}>
+                    {apolice.chave === grupo.chave ? 'Sem número de apólice' : apolice.nome}
+                  </th>
+                  <Celulas valores={[...(podeEditar ? [null] : []), ...valoresCarteira(apolice.totais),
+                    '—', '—', '—', '—', ...valoresComplementares(apolice.totais, apolice.participacao)]} />
+                </tr>
+              ))}
+            </Fragment>
+          );
+        })}
+      </Tabela>
+    </>
   );
 }
 
@@ -184,7 +307,8 @@ export function VisaoGeral({ relatorio: r }: { relatorio: RelatorioIndicadores }
     ['Saldo em aberto', moeda(t.pendente)],
     ['Encerrado sem pagamento', moeda(t.encerradoSemPagamento)],
     ['Taxa de recuperação', percentual(t.percentualRecuperacao)],
-    [`Atingimento da meta de ${percentual(r.metaPercentual)}`, percentual(t.atingimentoMeta)],
+    [r.grupos.some(grupo => grupo.metaEspecifica) ? 'Atingimento das metas' : `Atingimento da meta de ${percentual(r.metaPercentual)}`,
+      percentual(t.atingimentoMeta)],
     ['Ticket médio por quitação', moeda(t.ticketMedio)],
     ['Negócios na carteira', quantidade(t.negocios)],
     ['Negócios quitados', quantidade(t.quitados)],

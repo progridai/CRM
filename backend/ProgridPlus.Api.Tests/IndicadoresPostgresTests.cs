@@ -144,8 +144,9 @@ public sealed class IndicadoresPostgresTests
             var soFim = await Consultar(admin, relatorio + "visao-geral" + outubro + "&fim=2025-10-02");
             Assert.Equal(200, soFim.Totais.Carteira);
             var diaMes = await Consultar(admin, relatorio + "diario" + outubro);
-            Assert.Equal(31, diaMes.Dias.Count);
-            Assert.Equal(400, diaMes.TotaisDiarios.Carteira);
+            Assert.Equal(new DateOnly(2025, 9, 24), diaMes.Dias[0].Data);
+            Assert.Equal(new DateOnly(2025, 10, 31), diaMes.Dias[^1].Data);
+            Assert.Equal(mes.Totais.Carteira, diaMes.TotaisDiarios.Carteira);
             Assert.Equal(600, diaMes.TotaisDiarios.Recuperado);
             Assert.Equal(1, diaMes.TotaisDiarios.Contatos);
             var diarioComDatas = await Consultar(admin, relatorio + "diario" + outubro + "&inicio=2025-10-01&fim=2025-10-04");
@@ -167,6 +168,55 @@ public sealed class IndicadoresPostgresTests
             var atual = await Consultar(admin, relatorio + "visao-geral" + periodo);
             Assert.Equal(55.25m, atual.MetaPercentual);
             Assert.Equal(414.38m, atual.Totais.Meta);
+
+            var prazo = IndicadoresCalculo.Dia(DateTime.UtcNow).AddDays(-2);
+            var metaEmpresa = new SalvarMetaEstipulante("ESTIPULANTE TESTE", "2025-10", 300, 25, prazo);
+            const string metaRota = relatorio + "meta-estipulante";
+            const string deletarMeta = metaRota + "?chaveEmpresa=ESTIPULANTE%20TESTE&mesCobranca=2025-10";
+            Assert.Equal(HttpStatusCode.Forbidden, (await cobrador.PutAsJsonAsync(metaRota, metaEmpresa)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await cobrador.DeleteAsync(deletarMeta)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await admin.PutAsJsonAsync(metaRota, metaEmpresa with { Valor = null, Percentual = null })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await admin.PutAsJsonAsync(metaRota, metaEmpresa with { MesCobranca = "Todos" })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest,
+                (await admin.PutAsJsonAsync(metaRota, metaEmpresa with { Percentual = 100.01m })).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(metaRota, metaEmpresa)).StatusCode);
+
+            var metasOutubro = await Consultar(admin, relatorio + "estipulantes" + outubro);
+            var empresa = Assert.Single(metasOutubro.Grupos, g => g.Chave == metaEmpresa.ChaveEmpresa);
+            Assert.Equal("Estipulante Teste", empresa.Nome);
+            Assert.Equal(new MetaEstipulante(300, 25, prazo), empresa.MetaEspecifica);
+            Assert.Equal(300, empresa.Totais.Meta);
+            Assert.Equal(100m * 200 / 300, empresa.Totais.AtingimentoMeta);
+            Assert.Equal(-2, empresa.DiasParaMeta);
+            Assert.Equal(521, metasOutubro.Totais.Meta);
+            var leituraCobrador = await Consultar(cobrador, relatorio + "estipulantes" + outubro);
+            Assert.Equal(300, Assert.Single(leituraCobrador.Grupos).Totais.Meta);
+            var outroMes = await Consultar(admin, relatorio + "estipulantes?mesCobranca=2025-09");
+            Assert.Null(Assert.Single(outroMes.Grupos).MetaEspecifica);
+            Assert.Equal(110.50m, outroMes.Totais.Meta);
+            var todosMeses = await Consultar(admin, relatorio + "estipulantes?mesCobranca=Todos");
+            Assert.All(todosMeses.Grupos, g => Assert.Null(g.MetaEspecifica));
+
+            using var excelMetas = await admin.GetAsync(relatorio + "estipulantes/excel" + outubro);
+            excelMetas.EnsureSuccessStatusCode();
+            using var zipMetas = new System.IO.Compression.ZipArchive(await excelMetas.Content.ReadAsStreamAsync());
+            using var xmlMetas = new StreamReader(zipMetas.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            var planilhaMetas = await xmlMetas.ReadToEndAsync();
+            Assert.Contains("Prazo da meta", planilhaMetas);
+            Assert.Contains("Venceu há 2 dias", planilhaMetas);
+
+            Assert.Equal(HttpStatusCode.NoContent,
+                (await admin.PutAsJsonAsync(metaRota, metaEmpresa with { Valor = null, Prazo = null })).StatusCode);
+            var percentualEmpresa = await Consultar(admin, relatorio + "estipulantes" + outubro);
+            Assert.Equal(50, Assert.Single(percentualEmpresa.Grupos, g => g.Chave == metaEmpresa.ChaveEmpresa).Totais.Meta);
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(deletarMeta)).StatusCode);
+            var restaurada = await Consultar(admin, relatorio + "estipulantes" + outubro);
+            var empresaRestaurada = Assert.Single(restaurada.Grupos, g => g.Chave == metaEmpresa.ChaveEmpresa);
+            Assert.Null(empresaRestaurada.MetaEspecifica);
+            Assert.Null(empresaRestaurada.DiasParaMeta);
+            Assert.Equal(110.50m, empresaRestaurada.Totais.Meta);
         }
         finally
         {

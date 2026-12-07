@@ -115,10 +115,22 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         IEnumerable<ContatoIndicadorLinha> contatos = aba == "etiquetas"
             ? []
             : await db.QueryAsync<ContatoIndicadorLinha>(new CommandDefinition(ContatosSql, parametros, tx, cancellationToken: ct));
+        IReadOnlyDictionary<string, MetaEstipulante>? metas = null;
+        if (aba is "estipulantes" or "visao-geral" && IndicadoresCalculo.MesCalendario(filtro.MesCobranca) is not null)
+        {
+            var registros = await db.QueryAsync<(string Empresa, decimal? Valor, decimal? Percentual, DateTime? Prazo)>(
+                new CommandDefinition("""
+                    SELECT chave_empresa, valor, percentual, prazo::timestamp
+                    FROM crm.meta_indicador_estipulante
+                    WHERE mes_cobranca = @MesCobranca;
+                    """, new { filtro.MesCobranca }, tx, cancellationToken: ct));
+            metas = registros.ToDictionary(r => r.Empresa, r =>
+                new MetaEstipulante(r.Valor, r.Percentual, r.Prazo is { } prazo ? DateOnly.FromDateTime(prazo) : null));
+        }
         await tx.CommitAsync(ct);
 
         return IndicadoresCalculo.Gerar(aba, filtro, periodo, meta ?? IndicadoresCalculo.MetaPadrao,
-            escopo, negocios, contatos, exportar);
+            escopo, negocios, contatos, exportar, metas);
     }
 
     public async Task<MetaIndicadores> SalvarMetaAsync(MetaIndicadores meta, CancellationToken ct)
@@ -132,5 +144,43 @@ public sealed class IndicadoresServico(IConfiguration configuration)
             ON CONFLICT (id) DO UPDATE SET meta_percentual = excluded.meta_percentual;
             """, meta, cancellationToken: ct));
         return meta;
+    }
+
+    public async Task SalvarMetaEstipulanteAsync(SalvarMetaEstipulante meta, CancellationToken ct)
+    {
+        ValidarChaveMeta(meta.ChaveEmpresa, meta.MesCobranca);
+        if (meta.Valor is null && meta.Percentual is null)
+            throw new ArgumentException("Informe a meta em reais ou em porcentagem.");
+        if (meta.Valor is { } valor && (valor <= 0 || valor > 99_999_999_999_999.99m || decimal.Round(valor, 2) != valor))
+            throw new ArgumentException("Informe um valor em reais positivo com até duas casas decimais.");
+        if (meta.Percentual is { } percentual && (percentual <= 0 || percentual > 100 || decimal.Round(percentual, 2) != percentual))
+            throw new ArgumentException("Informe um percentual maior que zero e de até 100, com até duas casas decimais.");
+
+        await using var db = Conectar();
+        await db.ExecuteAsync(new CommandDefinition("""
+            INSERT INTO crm.meta_indicador_estipulante (chave_empresa, mes_cobranca, valor, percentual, prazo)
+            VALUES (@ChaveEmpresa, @MesCobranca, @Valor, @Percentual, CAST(@Prazo AS date))
+            ON CONFLICT (mes_cobranca, chave_empresa) DO UPDATE
+            SET valor = excluded.valor, percentual = excluded.percentual, prazo = excluded.prazo;
+            """, new { meta.ChaveEmpresa, meta.MesCobranca, meta.Valor, meta.Percentual,
+                Prazo = meta.Prazo?.ToDateTime(TimeOnly.MinValue) }, cancellationToken: ct));
+    }
+
+    public async Task RemoverMetaEstipulanteAsync(string chaveEmpresa, string mesCobranca, CancellationToken ct)
+    {
+        ValidarChaveMeta(chaveEmpresa, mesCobranca);
+        await using var db = Conectar();
+        await db.ExecuteAsync(new CommandDefinition("""
+            DELETE FROM crm.meta_indicador_estipulante WHERE chave_empresa = @chaveEmpresa AND mes_cobranca = @mesCobranca;
+            """, new { chaveEmpresa, mesCobranca }, cancellationToken: ct));
+    }
+
+    private static void ValidarChaveMeta(string chaveEmpresa, string mesCobranca)
+    {
+        if (IndicadoresCalculo.MesCalendario(mesCobranca) is null)
+            throw new ArgumentException("Escolha um mês de cobrança para configurar a meta.");
+        var chaveNormalizada = OrigemIndicadores.Ler(chaveEmpresa).ChaveEmpresa;
+        if (chaveEmpresa != chaveNormalizada || chaveEmpresa == OrigemIndicadores.SemVinculo)
+            throw new ArgumentException("Escolha um estipulante válido para configurar a meta.");
     }
 }

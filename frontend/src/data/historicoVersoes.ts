@@ -54,7 +54,7 @@ export const historicoVersoes: Versao[] = [
       {
         categoria: 'novidade',
         titulo: 'Acompanhe a cobrança em Indicadores',
-        texto: 'Escolha o Mês de Cobrança para ver carteira e quitações por estipulante e apólice, acompanhar o que foi quitado no dia e encontrar negócios por etiqueta. Administradores podem ajustar a meta e baixar os relatórios em Excel.',
+        texto: 'Escolha o Mês de Cobrança para ver carteira e quitações por estipulante e apólice, acompanhar o que foi quitado no dia e encontrar negócios por etiqueta. Administradores podem definir metas com prazo por empresa e mês e baixar os relatórios em Excel.',
       },
       {
         categoria: 'novidade',

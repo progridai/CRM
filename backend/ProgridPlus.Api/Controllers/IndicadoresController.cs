@@ -33,6 +33,30 @@ public sealed class IndicadoresController(IndicadoresServico servico) : Controll
         }
     }
 
+    [HttpPut("meta-estipulante")]
+    [Authorize(Policy = "Administrador")]
+    public Task<IActionResult> SalvarMetaEstipulante(SalvarMetaEstipulante meta, CancellationToken ct) =>
+        AlterarMetaEstipulante(() => servico.SalvarMetaEstipulanteAsync(meta, ct));
+
+    [HttpDelete("meta-estipulante")]
+    [Authorize(Policy = "Administrador")]
+    public Task<IActionResult> RemoverMetaEstipulante([FromQuery] string chaveEmpresa, [FromQuery] string mesCobranca,
+        CancellationToken ct) =>
+        AlterarMetaEstipulante(() => servico.RemoverMetaEstipulanteAsync(chaveEmpresa, mesCobranca, ct));
+
+    private async Task<IActionResult> AlterarMetaEstipulante(Func<Task> alterar)
+    {
+        try
+        {
+            await alterar();
+            return NoContent();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     private async Task<IActionResult> ExecutarAsync(string aba, IndicadoresFiltro filtro, bool exportar, CancellationToken ct)
     {
         if (HttpContext.Items["UsuarioAcesso"] is not UsuarioAcesso acesso)

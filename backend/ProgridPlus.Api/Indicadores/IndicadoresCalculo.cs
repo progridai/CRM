@@ -1,12 +1,10 @@
 using System.Globalization;
-using ProgridPlus.Api.Importacoes;
 
 namespace ProgridPlus.Api.Indicadores;
 
 internal static class IndicadoresCalculo
 {
     internal const decimal MetaPadrao = 70;
-    private const string SemVinculo = "Sem vínculo";
     private const int TamanhoPagina = 50;
     private static readonly TimeZoneInfo Fuso = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
 
@@ -25,7 +23,7 @@ internal static class IndicadoresCalculo
         return (filtro.Inicio, corte);
     }
 
-    private static DateOnly? MesCalendario(string? mes)
+    internal static DateOnly? MesCalendario(string? mes)
     {
         if (string.IsNullOrEmpty(mes) || mes == "Todos")
             return null;
@@ -50,7 +48,8 @@ internal static class IndicadoresCalculo
 
     internal static RelatorioIndicadores Gerar(string aba, IndicadoresFiltro filtro, (DateOnly? Inicio, DateOnly Corte) periodo,
         decimal meta, long? escopo, IEnumerable<NegocioIndicadorLinha> negocios,
-        IEnumerable<ContatoIndicadorLinha> contatos, bool exportar = false)
+        IEnumerable<ContatoIndicadorLinha> contatos, bool exportar = false,
+        IReadOnlyDictionary<string, MetaEstipulante>? metas = null)
     {
         var (inicio, corte) = periodo;
         var baseVisivel = negocios.Where(n => escopo == null || n.OperadorId == escopo)
@@ -78,12 +77,16 @@ internal static class IndicadoresCalculo
             && (aba != "produtividade" || filtro.Cobrador is null || c.UsuarioId == filtro.Cobrador)).ToArray();
 
         var totais = Somar(coorte, meta);
-        var grupos = aba is "visao-geral" or "estipulantes" ? Grupos(coorte, totais.Carteira, meta) : [];
+        var grupos = aba is "visao-geral" or "estipulantes"
+            ? Grupos(coorte, totais.Carteira, meta, mes is null ? null : metas)
+            : [];
+        if (grupos.Any(g => g.MetaEspecifica is not null))
+        {
+            var valorMeta = grupos.Sum(g => g.Totais.Meta);
+            totais = totais with { Meta = valorMeta, AtingimentoMeta = Percentual(totais.Recuperado, valorMeta) };
+        }
         var periodoInformado = inicio.HasValue || filtro.Fim.HasValue;
         var mesDiario = aba == "diario" && !periodoInformado ? mes : null;
-        if (mesDiario is { } primeiroDia)
-            contatosDoRecorte = contatosDoRecorte.Where(c =>
-                NoPeriodo(Dia(c.OcorridoEm), primeiroDia, FimDoMes(primeiroDia))).ToArray();
 
         var dias = aba is "visao-geral" or "diario"
             ? Dias(inicio, corte, periodoInformado, mesDiario, aba == "diario" ? filtrados : coorte, contatosDoRecorte,
@@ -114,7 +117,7 @@ internal static class IndicadoresCalculo
             baseVisivel.Select(n => n.Linha.Competencia).Distinct().OrderDescending().ToArray(),
             baseVisivel.SelectMany(n => n.Linha.MesesCobranca).Distinct().OrderDescending(StringComparer.Ordinal).ToArray());
         var atendidos = contatosDoRecorte.Select(c => porId[c.NegocioId].ChaveEstipulante)
-            .Where(chave => chave != SemVinculo).Distinct().Count();
+            .Where(chave => chave != OrigemIndicadores.SemVinculo).Distinct().Count();
         return new RelatorioIndicadores(inicio, corte, meta, totais, ContarContatos(contatosDoRecorte), atendidos,
             contatosDoRecorte.Select(c => c.UsuarioId).Distinct().Count(), opcoes, grupos, dias,
             new TotaisDiariosIndicadores(dias.Sum(d => d.Carteira), dias.Sum(d => d.Recuperado),
@@ -161,13 +164,13 @@ internal static class IndicadoresCalculo
     private static decimal? Percentual(decimal valor, decimal baseCalculo) =>
         baseCalculo == 0 ? null : 100 * valor / baseCalculo;
 
-    private static TotaisIndicadores Somar(Item[] itens, decimal metaPercentual)
+    private static TotaisIndicadores Somar(Item[] itens, decimal metaPercentual, decimal? metaEmReais = null)
     {
         var carteira = itens.Sum(n => n.Linha.Valor);
         var quitados = itens.Where(n => n.Linha.QuitadoNoCorte).ToArray();
         var recuperado = quitados.Sum(n => n.Linha.Valor);
         var encerrado = itens.Where(n => n.Linha.CodigoNoCorte == "encerrado_sem_pagamento").Sum(n => n.Linha.Valor);
-        var meta = decimal.Round(carteira * metaPercentual / 100, 2, MidpointRounding.AwayFromZero);
+        var meta = metaEmReais ?? decimal.Round(carteira * metaPercentual / 100, 2, MidpointRounding.AwayFromZero);
         var prazos = itens.Select(n => n.Linha.Prazo).OfType<DateTime>().Select(DateOnly.FromDateTime).ToArray();
         return new TotaisIndicadores(carteira, recuperado, Math.Max(0, carteira - recuperado - encerrado),
             encerrado, Percentual(recuperado, carteira), meta, Percentual(recuperado, meta),
@@ -176,10 +179,15 @@ internal static class IndicadoresCalculo
             prazos.Length == 0 ? null : prazos.Max(), itens.Length - prazos.Length);
     }
 
-    private static GrupoIndicadores[] Grupos(Item[] itens, decimal carteira, decimal meta) =>
-        itens.GroupBy(n => n.ChaveEstipulante).Select(grupo =>
+    private static GrupoIndicadores[] Grupos(Item[] itens, decimal carteira, decimal meta,
+        IReadOnlyDictionary<string, MetaEstipulante>? metas)
+    {
+        var hoje = Dia(DateTime.UtcNow);
+        return itens.GroupBy(n => n.ChaveEstipulante).Select(grupo =>
         {
-            var totais = Somar(grupo.ToArray(), meta);
+            var metaEspecifica = metas?.GetValueOrDefault(grupo.Key);
+            var totais = Somar(grupo.ToArray(), metaEspecifica?.Percentual ?? meta, metaEspecifica?.Valor);
+            int? diasParaMeta = metaEspecifica?.Prazo is { } prazo ? prazo.DayNumber - hoje.DayNumber : null;
             var apolices = grupo.GroupBy(n => n.Apolice).Select(apolice =>
             {
                 var subtotal = Somar(apolice.ToArray(), meta);
@@ -187,8 +195,9 @@ internal static class IndicadoresCalculo
                     Percentual(subtotal.Carteira, carteira), []);
             }).OrderByDescending(a => a.Totais.Carteira).ThenBy(a => a.Nome).ToArray();
             return new GrupoIndicadores(grupo.Key, grupo.First().Estipulante, totais,
-                Percentual(totais.Carteira, carteira), apolices);
+                Percentual(totais.Carteira, carteira), apolices, metaEspecifica, diasParaMeta);
         }).OrderByDescending(g => g.Totais.Carteira).ThenBy(g => g.Nome).ToArray();
+    }
 
     private static DiaIndicadores[] Dias(DateOnly? inicio, DateOnly corte, bool periodoInformado, DateOnly? mes,
         Item[] itens, ContatoIndicadorLinha[] contatos, bool soQuitadosNoCorte)
@@ -203,9 +212,14 @@ internal static class IndicadoresCalculo
         if (mes is null && !periodoInformado && diasComMovimento.Length == 0)
             return [];
 
-        var de = mes ?? inicio ?? diasComMovimento.DefaultIfEmpty(corte).Min();
-        var ate = mes is { } primeiroDia ? FimDoMes(primeiroDia)
-            : periodoInformado ? corte : diasComMovimento.Max();
+        var de = inicio ?? diasComMovimento.DefaultIfEmpty(mes ?? corte).Min();
+        var ate = periodoInformado ? corte : diasComMovimento.DefaultIfEmpty(mes ?? corte).Max();
+        if (mes is { } primeiroDia)
+        {
+            var ultimoDia = FimDoMes(primeiroDia);
+            de = de < primeiroDia ? de : primeiroDia;
+            ate = ate > ultimoDia ? ate : ultimoDia;
+        }
         return Enumerable.Range(de.DayNumber, ate.DayNumber - de.DayNumber + 1)
             .Select(numero =>
             {
@@ -236,10 +250,11 @@ internal static class IndicadoresCalculo
     {
         public NegocioIndicadorLinha Linha { get; } = linha;
         public DateOnly Liberacao { get; } = Dia(linha.LiberadoEm);
-        public string Estipulante { get; } = string.IsNullOrWhiteSpace(linha.Origem) ? SemVinculo : linha.Origem.Trim();
-        public string ChaveEstipulante { get; } = string.IsNullOrWhiteSpace(linha.Origem) ? SemVinculo : linha.Origem.Trim().ToUpperInvariant();
-        public string Apolice { get; } = string.IsNullOrWhiteSpace(linha.Origem) ? SemVinculo : ImportacaoNegociosServico.ChaveApolice(linha.Origem);
-        public string NomeApolice => Apolice == ChaveEstipulante ? Estipulante : Apolice;
+        private OrigemIndicadores Origem { get; } = OrigemIndicadores.Ler(linha.Origem);
+        public string Estipulante => Origem.Empresa;
+        public string ChaveEstipulante => Origem.ChaveEmpresa;
+        public string Apolice => Origem.Apolice;
+        public string NomeApolice => Origem.NomeApolice;
         public string Operador => string.IsNullOrWhiteSpace(Linha.Operador) ? "Sem responsável" : Linha.Operador;
     }
 }

@@ -258,7 +258,7 @@ export function IndicadoresPage() {
       <aside className="rounded-xl bg-indigo-50 px-4 py-3 text-sm leading-relaxed text-slate-700 dark:bg-indigo-950/50 dark:text-slate-300">
         Os números são da carteira do Mês de Cobrança escolhido, o mesmo da tela Negócios. O período de datas é opcional.
         Quitado conta o valor integral na data do histórico do Kanban, no horário de São Paulo.
-        Apólice e grupo vêm do texto da origem. A etiqueta é a atual. {relatorio && <>Meta de {percentual(relatorio.metaPercentual)} da carteira{aba !== 'diario' && aba !== 'etiquetas' && <> ({moeda(relatorio.totais.meta)} no recorte)</>}. </>}
+        Apólice e grupo vêm do texto da origem. A etiqueta é a atual. {relatorio && <>Meta global de {percentual(relatorio.metaPercentual)} da carteira{aba !== 'diario' && aba !== 'etiquetas' && <> (meta no recorte {moeda(relatorio.totais.meta)})</>}. </>}
         Os contatos são tentativas atribuídas a quem fez a ação. O registro da integração prevalece quando coincide em até dois minutos com um registro manual da mesma pessoa, no mesmo negócio, canal e dia.
       </aside>
 
@@ -280,7 +280,8 @@ export function IndicadoresPage() {
         </>}
         {carregando && <p role="status" className="px-1 py-4 text-sm text-slate-500 dark:text-slate-400">Carregando indicadores…</p>}
         {relatorio && aba === 'visao-geral' && <VisaoGeral relatorio={relatorio} />}
-        {relatorio && aba === 'estipulantes' && <TabelaEstipulantes relatorio={relatorio} />}
+        {relatorio && aba === 'estipulantes' && <TabelaEstipulantes relatorio={relatorio} mes={aplicados.mesCobranca}
+          isAdmin={isAdmin} atualizar={() => { iniciarConsulta(); setAtualizacao(valor => valor + 1); }} />}
         {relatorio && aba === 'diario' && <>
           <GraficoDias dias={relatorio.dias} carteira />
           <TabelaDiaria dias={relatorio.dias} totais={relatorio.totaisDiarios} />
