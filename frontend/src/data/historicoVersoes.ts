@@ -37,6 +37,11 @@ export const historicoVersoes: Versao[] = [
     data: '2026-12-07',
     itens: [
       {
+        categoria: 'novidade',
+        titulo: 'Etiquetas coloridas nos negócios',
+        texto: 'Passe o mouse sobre um cartão do Kanban e clique em + Tag na linha do negócio. Você pode escolher uma etiqueta ou criar uma nova. A etiqueta fica visível no cartão e você pode usar o filtro Etiqueta para encontrar os negócios marcados.',
+      },
+      {
         categoria: 'correcao',
         titulo: 'Mensagens e prints no chat de suporte',
         texto: 'O chat de suporte agora envia ao atendimento só as mensagens mais recentes da conversa, para que a sua mensagem nova chegue completa. Você também pode colar prints com Ctrl+V em qualquer parte do chat.',
