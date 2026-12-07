@@ -93,13 +93,17 @@ public sealed class NegociosConsulta
                 SELECT COUNT(*)
                 FROM crm.atividade a
                 WHERE a.negocio_id = n.id
-            ) AS AtividadesCount
+            ) AS AtividadesCount,
+            etiqueta.public_id AS PublicId,
+            etiqueta.nome AS Nome,
+            etiqueta.cor AS Cor
         FROM crm.negocio n
         INNER JOIN crm.negocio_etapa e ON e.id = n.etapa_id
         INNER JOIN cadastro.cliente cl ON cl.id = n.cliente_id
         INNER JOIN core.pessoa p ON p.id = cl.pessoa_id
         LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
         LEFT JOIN ultima_recuperacao ur ON ur.negocio_id = n.id
+        LEFT JOIN crm.etiqueta_negocio etiqueta ON etiqueta.id = n.etiqueta_id
         WHERE n.ativo = true AND n.deleted_at IS NULL
         ORDER BY n.created_at DESC;
         """;
@@ -115,8 +119,13 @@ public sealed class NegociosConsulta
     public async Task<IReadOnlyList<NegocioListaDto>> ListarNegociosAsync(CancellationToken ct = default)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
-        var rows = await conn.QueryAsync<NegocioListaDto>(
-            new CommandDefinition(QueryNegocios, cancellationToken: ct));
+        var rows = await conn.QueryAsync<NegocioListaDto, EtiquetaNegocioDto, NegocioListaDto>(
+            new CommandDefinition(QueryNegocios, cancellationToken: ct),
+            (negocio, etiqueta) =>
+            {
+                negocio.Etiqueta = etiqueta;
+                return negocio;
+            }, splitOn: "PublicId");
         return rows.AsList();
     }
 
@@ -245,4 +254,5 @@ public sealed class NegocioListaDto
     public long? OperadorId { get; set; }
     public string? NomeOperador { get; set; }
     public int AtividadesCount { get; set; }
+    public EtiquetaNegocioDto? Etiqueta { get; set; }
 }
