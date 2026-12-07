@@ -38,6 +38,11 @@ export const historicoVersoes: Versao[] = [
     itens: [
       {
         categoria: 'novidade',
+        titulo: 'Acompanhe a cobrança em Indicadores',
+        texto: 'Veja carteira e quitações por estipulante e apólice, acompanhe o que foi quitado no dia e encontre os negócios por etiqueta. Administradores podem ajustar a meta e baixar os relatórios em Excel.',
+      },
+      {
+        categoria: 'novidade',
         titulo: 'Etiquetas coloridas nos negócios',
         texto: 'Passe o mouse sobre um cartão do Kanban e clique em + Tag na linha do negócio. Você pode escolher uma etiqueta ou criar uma nova. A etiqueta fica visível no cartão e você pode usar o filtro Etiqueta para encontrar os negócios marcados.',
       },

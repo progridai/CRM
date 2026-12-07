@@ -1,0 +1,142 @@
+import { api } from './api';
+
+export type AbaIndicadores = 'visao-geral' | 'estipulantes' | 'diario' | 'produtividade' | 'etiquetas';
+
+export interface IndicadoresFiltro {
+  inicio: string;
+  fim: string;
+  estipulante: string;
+  apolice: string;
+  cobrador: string;
+  etiqueta: string;
+  competencia: string;
+  semPeriodo: boolean;
+}
+
+export interface IndicadoresOpcao {
+  valor: string;
+  nome: string;
+}
+
+interface OpcoesIndicadores {
+  estipulantes: IndicadoresOpcao[];
+  apolices: IndicadoresOpcao[];
+  cobradores: IndicadoresOpcao[];
+  etiquetas: IndicadoresOpcao[];
+  competencias: number[];
+}
+
+export interface TotaisIndicadores {
+  carteira: number;
+  recuperado: number;
+  pendente: number;
+  encerradoSemPagamento: number;
+  percentualRecuperacao: number | null;
+  meta: number;
+  atingimentoMeta: number | null;
+  ticketMedio: number | null;
+  negocios: number;
+  quitados: number;
+  boletos: number;
+  prazoInicial: string | null;
+  prazoFinal: string | null;
+  semPrazo: number;
+}
+
+export interface GrupoIndicadores {
+  chave: string;
+  nome: string;
+  totais: TotaisIndicadores;
+  participacao: number | null;
+  apolices: GrupoIndicadores[];
+}
+
+export interface DiaIndicadores {
+  data: string;
+  carteira: number;
+  recuperado: number;
+  contatos: number;
+  quitados: number;
+}
+
+export interface ContatosIndicadores {
+  ligacao: number;
+  whatsApp: number;
+  sms: number;
+  total: number;
+}
+
+interface ProdutividadeIndicadores {
+  cobradorId: number | null;
+  cobrador: string;
+  totais: TotaisIndicadores;
+  contatos: ContatosIndicadores;
+}
+
+interface NegocioIndicadores {
+  publicId: string;
+  etapa: string;
+  cobrador: string;
+  estipulante: string;
+  apolice: string;
+  competencia: number;
+  valor: number;
+  etiqueta: string | null;
+  liberadoEm: string;
+}
+
+export interface RelatorioIndicadores {
+  inicio: string | null;
+  corte: string;
+  metaPercentual: number;
+  totais: TotaisIndicadores;
+  contatos: ContatosIndicadores;
+  estipulantesAtendidos: number;
+  cobradores: number;
+  opcoes: OpcoesIndicadores;
+  grupos: GrupoIndicadores[];
+  dias: DiaIndicadores[];
+  totaisDiarios: Omit<DiaIndicadores, 'data'>;
+  produtividade: ProdutividadeIndicadores[];
+  negocios: NegocioIndicadores[];
+  pagina: number;
+  totalPaginas: number;
+}
+
+function parametros(aba: AbaIndicadores, filtro: IndicadoresFiltro) {
+  return {
+    inicio: filtro.inicio || undefined,
+    fim: filtro.fim || undefined,
+    estipulante: filtro.estipulante || undefined,
+    apolice: filtro.apolice || undefined,
+    cobrador: filtro.cobrador || undefined,
+    etiqueta: filtro.etiqueta || undefined,
+    competencia: filtro.competencia || undefined,
+    semPeriodo: aba === 'etiquetas' && filtro.semPeriodo,
+  };
+}
+
+export async function consultarIndicadores(aba: AbaIndicadores, filtro: IndicadoresFiltro, pagina: number, signal: AbortSignal) {
+  const { data } = await api.get<RelatorioIndicadores>(`/api/indicadores/${aba}`, {
+    params: { ...parametros(aba, filtro), pagina },
+    signal,
+  });
+  return data;
+}
+
+export async function exportarIndicadores(aba: AbaIndicadores, filtro: IndicadoresFiltro, corte: string) {
+  const { data } = await api.get<Blob>(`/api/indicadores/${aba}/excel`, {
+    params: parametros(aba, filtro),
+    responseType: 'blob',
+  });
+  const url = URL.createObjectURL(data);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `indicadores-${aba}-${corte}.xlsx`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function salvarMetaIndicadores(percentual: number) {
+  await api.put('/api/indicadores/meta', { percentual });
+}
