@@ -33,12 +33,19 @@ export function limiteVariavel(variavel: WhatsAppTemplateVariavelDto): number {
   }
 }
 
+export function motivoBloqueioTemplate(template: WhatsAppTemplateDto, destinatariosAptos: number) {
+  if (destinatariosAptos > 1 && template.variaveis.some(({ campoPadrao }) => !campoPadrao?.trim())) {
+    return 'Tem variável sem preenchimento automático. Use só no envio individual.';
+  }
+}
+
 export function obterSobrescritas(
-  edicoes: Record<string, string>, valoresPadrao: Record<string, string>, individual: boolean,
+  edicoes: Record<string, string>, valoresPadrao: Record<string, string>, destinatariosAptos: number,
 ): Record<string, string> {
+  if (destinatariosAptos !== 1) return {};
   return Object.fromEntries(Object.entries(edicoes).flatMap(([chave, texto]) => {
     const valor = limparTexto(texto);
-    return valor && (!individual || valor !== valoresPadrao[chave]) ? [[chave, valor]] : [];
+    return valor && valor !== valoresPadrao[chave] ? [[chave, valor]] : [];
   }));
 }
 

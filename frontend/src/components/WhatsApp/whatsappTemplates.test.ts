@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { WhatsAppTemplateDto } from '../../services/whatsappService.ts';
-import { filtrarTemplates, limiteVariavel, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates.ts';
+import { filtrarTemplates, limiteVariavel, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates.ts';
 
 const template: WhatsAppTemplateDto = {
   publicId: 'modelo-1', nome: 'aviso_parcela', canal: '551100000000', idioma: 'pt_BR',
@@ -24,11 +24,22 @@ test('mapeia rótulos e limites de campos padrão e livres', () => {
   assert.equal(rotuloVariavel({ chave: 'valor_parcela', componente: 'body', exemplo: null, campoPadrao: null }), 'Valor parcela');
 });
 
-test('sobrescreve somente valores preenchidos e mantém padrão de massa por destinatário', () => {
+test('só sobrescreve valores preenchidos e diferentes do padrão quando há um destinatário apto', () => {
   const edicoes = { '1': 'Ana', '2': '\u0085 01/2027 ', '3': '\t' };
   const padrao = { '1': 'Ana', '2': '12/2026' };
-  assert.deepEqual(obterSobrescritas(edicoes, padrao, true), { '2': '01/2027' });
-  assert.deepEqual(obterSobrescritas(edicoes, padrao, false), { '1': 'Ana', '2': '01/2027' });
+  assert.deepEqual(obterSobrescritas(edicoes, padrao, 1), { '2': '01/2027' });
+  assert.deepEqual(obterSobrescritas(edicoes, padrao, 2), {});
+  assert.deepEqual(obterSobrescritas(edicoes, padrao, 0), {});
+});
+
+test('bloqueia modelos com preenchimento manual apenas para mais de um destinatário apto', () => {
+  const manual: WhatsAppTemplateDto = {
+    ...template,
+    variaveis: [...template.variaveis, { chave: '3', componente: 'body', exemplo: null, campoPadrao: null }],
+  };
+  assert.equal(motivoBloqueioTemplate(template, 2), undefined);
+  assert.equal(motivoBloqueioTemplate(manual, 1), undefined);
+  assert.match(motivoBloqueioTemplate(manual, 2) ?? '', /sem preenchimento automático/);
 });
 
 test('renderiza parâmetros posicionais, nomeados e legado sem reinterpretar valores', () => {

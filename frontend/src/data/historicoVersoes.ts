@@ -41,6 +41,11 @@ export const historicoVersoes: Versao[] = [
         titulo: 'Mensagens e prints no chat de suporte',
         texto: 'O chat de suporte agora envia ao atendimento só as mensagens mais recentes da conversa, para que a sua mensagem nova chegue completa. Você também pode colar prints com Ctrl+V em qualquer parte do chat.',
       },
+      {
+        categoria: 'melhoria',
+        titulo: 'Mensagens do WhatsApp com os dados de cada cliente',
+        texto: 'Ao enviar para vários clientes, o WhatsApp preenche o nome, a parcela e o seguro com os dados de cada pessoa. Esses campos ficam travados para evitar que todos recebam o mesmo texto. Ao enviar para uma pessoa só, você ainda pode ajustar a mensagem.',
+      },
     ],
   },
   {

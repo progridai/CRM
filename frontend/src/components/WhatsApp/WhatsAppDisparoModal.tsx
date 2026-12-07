@@ -8,7 +8,7 @@ import {
   type WhatsAppPreviewDto,
   type WhatsAppTemplateDto,
 } from '../../services/whatsappService';
-import { filtrarTemplates, limiteVariavel, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates';
+import { filtrarTemplates, limiteVariavel, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates';
 
 interface WhatsAppDisparoModalProps {
   isOpen: boolean;
@@ -38,6 +38,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
   const [templates, setTemplates] = useState<WhatsAppTemplateDto[] | null>(null);
   const [template, setTemplate] = useState<WhatsAppTemplateDto | null>(null);
   const [busca, setBusca] = useState('');
+  const [indicePreview, setIndicePreview] = useState(0);
   const [edicoes, setEdicoes] = useState<Record<string, string>>({});
   const [consulta, setConsulta] = useState<{
     negocioIds: string[];
@@ -47,7 +48,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<WhatsAppDisparoResumoDto | null>(null);
-  const individual = tipo === 'individual' || negocioIds.length === 1;
+  const templateConsulta = template ?? templates?.[0];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -64,52 +65,61 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
   }, []);
 
   useEffect(() => {
-    if (!template || !negocioIds.length) return;
+    if (!templateConsulta || !negocioIds.length) return;
     const controller = new AbortController();
-    prepararDisparoWhatsApp({ titulo: tituloInicial, negocioIds, tipo, templateId: template.publicId ?? undefined }, controller.signal)
+    prepararDisparoWhatsApp({ titulo: tituloInicial, negocioIds, tipo, templateId: templateConsulta.publicId ?? undefined }, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setConsulta({ negocioIds, preview: data });
+        if (controller.signal.aborted) return;
+        setIndicePreview(0);
+        setEdicoes({});
+        setConsulta({ negocioIds, preview: data });
       })
       .catch((requestError) => {
         if (!controller.signal.aborted) setConsulta({ negocioIds, erro: getErrorMessage(requestError) });
       });
     return () => controller.abort();
-  }, [template, negocioIds, tipo, tituloInicial]);
+  }, [templateConsulta, negocioIds, tipo, tituloInicial]);
 
   const consultaAtual = consulta?.negocioIds === negocioIds ? consulta : null;
   const preview = consultaAtual?.preview;
   const erroPreview = consultaAtual?.erro;
-  const opcoes = filtrarTemplates(templates ?? [], busca);
-  const primeiro = preview?.destinatarios[0];
-  const valoresPadrao = primeiro?.variaveis ?? {};
-  const sobrescritas = obterSobrescritas(edicoes, valoresPadrao, individual);
-  const modeloPreview = preview?.template;
+  const aptos = preview?.aptos ?? 0;
+  const emMassa = aptos > 1;
+  const editavel = aptos === 1;
+  const modeloPreview = template ? preview?.template : undefined;
+  const motivoBloqueio = modeloPreview && motivoBloqueioTemplate(modeloPreview, aptos);
+  const destinatario = template && !motivoBloqueio ? preview?.destinatarios[indicePreview] : undefined;
+  const valoresPadrao = destinatario?.variaveis ?? {};
+  const sobrescritas = obterSobrescritas(edicoes, valoresPadrao, aptos);
   const variaveis = modeloPreview?.variaveis.filter((variavel, i, lista) =>
     lista.findIndex((item) => item.chave === variavel.chave) === i) ?? [];
   const pendentes = variaveis.filter(({ chave }) =>
     preview?.variaveisPendentes.includes(chave) && !Object.hasOwn(sobrescritas, chave));
-  const mensagem = preview && primeiro && renderizarMensagem(
+  const mensagem = preview && destinatario && (emMassa ? destinatario.mensagem : renderizarMensagem(
     preview.mensagemTemplate, { ...valoresPadrao, ...sobrescritas },
     modeloPreview?.padrao && modeloPreview.parameterFormat === 'POSITIONAL',
-  );
+  ));
+  const resultadosBusca = filtrarTemplates(templates ?? [], busca);
+  const opcoes = template && !resultadosBusca.includes(template) ? [template, ...resultadosBusca] : resultadosBusca;
+  const carregandoPreview = !!templateConsulta && !consultaAtual;
 
   const selecionarTemplate = (id: string) => {
     const escolhido = templates?.find((item) => (item.publicId ?? 'padrao') === id);
-    if (!escolhido || escolhido === template) return;
+    if (!escolhido || motivoBloqueioTemplate(escolhido, aptos)) return;
     setTemplate(escolhido);
-    setConsulta(null);
+    if (escolhido !== templateConsulta) setConsulta(null);
     setError(null);
     setEdicoes({});
   };
 
   const enviar = async () => {
-    if (sending || !titulo.trim() || !preview?.aptos || pendentes.length) return;
+    if (sending || !titulo.trim() || !preview?.aptos || !template || motivoBloqueio || pendentes.length) return;
     setSending(true);
     setError(null);
     try {
       const data = await criarDisparoWhatsApp({
         titulo: titulo.trim(), negocioIds, tipo,
-        templateId: preview.template.publicId ?? undefined, variaveis: sobrescritas,
+        templateId: preview.template.publicId ?? undefined, variaveis: editavel ? sobrescritas : undefined,
       });
       setResultado(data);
       onCompleted?.(data);
@@ -172,19 +182,24 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                   </label>
                   <label className="block">
                     <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Modelo de mensagem</span>
-                    <select value={template ? (template.publicId ?? 'padrao') : ''} onChange={(event) => selecionarTemplate(event.target.value)} disabled={sending || !templates.length} className={classeCampo}>
+                    <select value={template ? (template.publicId ?? 'padrao') : ''} onChange={(event) => selecionarTemplate(event.target.value)} disabled={sending || carregandoPreview || !templates.length} className={classeCampo}>
                       <option value="" disabled>{templates.length ? 'Selecione um modelo' : 'Nenhum modelo disponível'}</option>
-                      {template && !opcoes.includes(template) && (
-                        <option value={template.publicId ?? 'padrao'}>{template.nome} ({template.idioma})</option>
-                      )}
-                      {opcoes.map((item) => (
-                        <option key={item.publicId ?? 'padrao'} value={item.publicId ?? 'padrao'}>
-                          {item.nome} ({item.idioma}){item.padrao ? ' · Padrão' : ''}
-                        </option>
-                      ))}
+                      {opcoes.map((item) => {
+                        const motivo = motivoBloqueioTemplate(item, aptos);
+                        return (
+                          <option key={item.publicId ?? 'padrao'} value={item.publicId ?? 'padrao'} disabled={!!motivo}>
+                            {item.nome} ({item.idioma}){item.padrao ? ' · Padrão' : ''}{motivo ? ` · ${motivo}` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </label>
-                  {busca.trim() && !opcoes.length && <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum modelo encontrado para esta busca.</p>}
+                  {busca.trim() && !resultadosBusca.length && <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum modelo encontrado para esta busca.</p>}
+                  {motivoBloqueio ? (
+                    <p role="alert" className="text-xs font-semibold text-amber-700 dark:text-amber-300">{motivoBloqueio} Escolha outro modelo.</p>
+                  ) : opcoes.some((item) => motivoBloqueioTemplate(item, aptos)) && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">Modelos indisponíveis têm variável sem preenchimento automático. Use-os só no envio individual.</p>
+                  )}
                 </div>
               ) : !error && (
                 <div role="status" className="flex items-center gap-2 py-4 text-sm text-slate-500 dark:text-slate-400">
@@ -192,7 +207,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                 </div>
               )}
 
-              {template && !preview && !erroPreview && (
+              {carregandoPreview && (
                 <div role="status" className="flex items-center gap-2 py-4 text-sm text-slate-500 dark:text-slate-400">
                   <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> Preparando destinatários…
                 </div>
@@ -206,42 +221,55 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                     <div className="rounded-xl border border-amber-200 p-3 dark:border-amber-900"><p className="text-[10px] font-bold uppercase text-amber-600">Excluídos</p><p className="mt-1 text-xl font-extrabold text-amber-600">{preview.excluidos}</p></div>
                   </div>
 
-                  {primeiro && (
+                  {destinatario && (
                     <>
                       {variaveis.length > 0 && (
                         <div>
                           <div className="grid gap-3 sm:grid-cols-2">
                             {variaveis.map((variavel) => {
-                              const { chave, campoPadrao, exemplo } = variavel;
-                              const valorPadrao = individual && Object.hasOwn(valoresPadrao, chave) ? valoresPadrao[chave] : '';
+                              const { chave, exemplo } = variavel;
+                              const valorPadrao = Object.hasOwn(valoresPadrao, chave) ? valoresPadrao[chave] : '';
                               return (
                                 <label key={chave} className="block">
                                   <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{rotuloVariavel(variavel)}</span>
                                   <input
-                                    value={Object.hasOwn(edicoes, chave) ? edicoes[chave] : valorPadrao}
+                                    value={editavel && Object.hasOwn(edicoes, chave) ? edicoes[chave] : valorPadrao}
                                     onChange={(event) => setEdicoes({ ...edicoes, [chave]: event.target.value })}
                                     maxLength={limiteVariavel(variavel)}
-                                    placeholder={!individual && campoPadrao ? 'Valor de cada destinatário' : exemplo ?? undefined}
+                                    placeholder={editavel ? exemplo ?? undefined : undefined}
+                                    readOnly={!editavel}
                                     disabled={sending}
-                                    className={classeCampo}
+                                    className={`${classeCampo} read-only:bg-slate-100 dark:read-only:bg-slate-800`}
                                   />
+                                  {emMassa && <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">Preenchido por cliente</span>}
                                 </label>
                               );
                             })}
                           </div>
-                          {!individual && (
-                            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Um valor preenchido vale para todos. Campos vazios usam os dados de cada destinatário quando disponíveis.</p>
-                          )}
                           {pendentes.length > 0 && (
                             <p role="status" className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                              Preencha {pendentes.map(rotuloVariavel).join(', ')} para habilitar o envio.
+                              {emMassa
+                                ? `Há clientes sem dados para ${pendentes.map(rotuloVariavel).join(', ')}. Confira os cadastros para habilitar o envio.`
+                                : `Preencha ${pendentes.map(rotuloVariavel).join(', ')} para habilitar o envio.`}
                             </p>
                           )}
                         </div>
                       )}
                       <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/50">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Prévia da primeira mensagem</p>
-                        <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-700 dark:text-slate-300">{mensagem}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Prévia da mensagem</p>
+                          {emMassa && (
+                            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                              <button type="button" onClick={() => setIndicePreview(indicePreview - 1)} disabled={sending || indicePreview === 0} className="rounded-md px-2 py-1 font-semibold hover:bg-slate-200 disabled:opacity-50 dark:hover:bg-slate-800">Anterior</button>
+                              <span>{indicePreview + 1} de {aptos}</span>
+                              <button type="button" onClick={() => setIndicePreview(indicePreview + 1)} disabled={sending || indicePreview + 1 === aptos} className="rounded-md px-2 py-1 font-semibold hover:bg-slate-200 disabled:opacity-50 dark:hover:bg-slate-800">Próximo</button>
+                            </div>
+                          )}
+                        </div>
+                        <div aria-live={emMassa ? 'polite' : undefined}>
+                          {emMassa && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">Exemplo com o {indicePreview + 1}º cliente; cada cliente recebe os próprios dados.</p>}
+                          <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-700 dark:text-slate-300">{mensagem}</p>
+                        </div>
                       </div>
                     </>
                   )}
@@ -273,7 +301,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
         <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4 dark:border-slate-800">
           <button type="button" onClick={fechar} disabled={sending} className="h-9 rounded-xl border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">{resultado ? 'Fechar' : 'Cancelar'}</button>
           {!resultado && (
-            <button type="button" onClick={() => void enviar()} disabled={sending || !preview?.aptos || !titulo.trim() || pendentes.length > 0} className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="button" onClick={() => void enviar()} disabled={sending || !preview?.aptos || !template || !!motivoBloqueio || !titulo.trim() || pendentes.length > 0} className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40">
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
               {sending ? 'Enviando…' : `Confirmar envio${preview?.aptos ? ` (${preview.aptos})` : ''}`}
             </button>
