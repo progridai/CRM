@@ -29,7 +29,7 @@ public sealed class SuporteTests
         Assert.Equal(esperado, SuporteBearer.Validar(authorization, chave));
 
     [Fact]
-    public void CriaPayloadComUrlsAbsolutasEHistoricoOrdenado()
+    public async Task CriaPayloadComUrlsAbsolutasEHistoricoOrdenado()
     {
         var conversa = new SuporteConversa
         {
@@ -51,8 +51,9 @@ public sealed class SuporteTests
             ConversaId = conversa.Id, Autor = "assistente", Texto = "Entendido.", CriadoEm = inicio.AddSeconds(5)
         };
         var contexto = new SuporteContextoEnvio("https://crm.example.test/", "2026.12", ["admin"]);
-        var payload = SuportePayloadBuilder.Criar(conversa, mensagem, contexto,
-            [SuporteMensagemDto.DeEntidade(resposta), SuporteMensagemDto.DeEntidade(mensagem)]);
+        var envio = SuportePayloadBuilder.Criar(conversa, mensagem, contexto,
+            [SuporteMensagemDto.DeEntidade(resposta), SuporteMensagemDto.DeEntidade(mensagem)], 2, new SuporteOpcoes());
+        var payload = envio.Payload;
 
         Assert.Equal(conversa.Id, payload.ConversaId);
         Assert.Equal(mensagem.Id, payload.MensagemId);
@@ -69,7 +70,15 @@ public sealed class SuporteTests
         Assert.Equal($"https://crm.example.test/api/suporte/anexos/publico/{token}", anexo.UrlPublica);
         Assert.True(Uri.IsWellFormedUriString(anexo.UrlPublica, UriKind.Absolute));
 
-        var json = JsonSerializer.SerializeToElement(payload, JsonSerializerOptions.Web);
+        using var conteudo = envio.CriarConteudo();
+        Assert.Equal("application/json; charset=utf-8", conteudo.Headers.ContentType?.ToString());
+        Assert.Equal(envio.Json.Length, conteudo.Headers.ContentLength);
+        Assert.Equal(envio.Json, await conteudo.ReadAsByteArrayAsync());
+        using var documento = JsonDocument.Parse(envio.Json);
+        var json = documento.RootElement;
+        Assert.Equal(2, json.GetProperty("totalMensagens").GetInt32());
+        Assert.Equal(2, json.GetProperty("mensagensEnviadas").GetInt32());
+        Assert.False(json.GetProperty("historicoParcial").GetBoolean());
         Assert.Equal(payload.CallbackUrl, json.GetProperty("callbackUrl").GetString());
         Assert.Equal(inicio, json.GetProperty("mensagens")[0].GetProperty("criadoEm").GetDateTime());
         Assert.Equal(anexo.UrlPublica, json.GetProperty("mensagens")[0].GetProperty("anexos")[0].GetProperty("urlPublica").GetString());

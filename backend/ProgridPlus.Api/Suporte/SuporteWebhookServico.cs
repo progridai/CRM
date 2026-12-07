@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -59,10 +60,7 @@ internal sealed class SuporteWebhookServico(
 
         var mensagem = pendentes[0];
         var conversa = await db.Set<SuporteConversa>().SingleAsync(c => c.Id == mensagem.ConversaId, ct);
-        var historico = await db.Set<SuporteMensagem>().Where(m => m.ConversaId == conversa.Id)
-            .OrderBy(m => m.CriadoEm).ThenBy(m => m.Id).Select(SuporteMensagemDto.Projetar).ToListAsync(ct);
-
-        mensagem.ErroEnvio = await DispararAsync(conversa, mensagem, historico, ct);
+        mensagem.ErroEnvio = await DispararAsync(db, conversa, mensagem, ct);
         mensagem.StatusEnvio = mensagem.ErroEnvio is null ? "enviado" : "erro";
         await db.SaveChangesAsync(ct);
         await transacao.CommitAsync(ct);
@@ -71,22 +69,40 @@ internal sealed class SuporteWebhookServico(
         return true;
     }
 
-    private async Task<string?> DispararAsync(SuporteConversa conversa, SuporteMensagem mensagem,
-        List<SuporteMensagemDto> historico, CancellationToken ct)
+    private async Task<string?> DispararAsync(CrmDbContext db, SuporteConversa conversa, SuporteMensagem mensagem,
+        CancellationToken ct)
     {
+        var cronometro = Stopwatch.StartNew();
+        SuporteWebhookEnvio? envio = null;
+        int? statusHttp = null;
+        int? total = null;
         try
         {
             var contexto = JsonSerializer.Deserialize<SuporteContextoEnvio>(mensagem.ContextoEnvio ?? "null");
             if (contexto is null)
                 return "Contexto do envio indisponível.";
 
-            var payload = SuportePayloadBuilder.Criar(conversa, mensagem, contexto, historico);
+            var mensagens = db.Set<SuporteMensagem>().Where(m => m.ConversaId == conversa.Id);
+            var historico = await CarregarHistoricoAsync(mensagens, mensagem, opcoes.Value, ct);
+            total = await mensagens.CountAsync(ct);
+            envio = SuportePayloadBuilder.Criar(conversa, mensagem, contexto, historico, total.Value, opcoes.Value);
+            if (envio.Payload.HistoricoParcial)
+                logger.LogWarning("Payload de suporte parcial. ConversaId={ConversaId}, MensagemId={MensagemId}, Total={Total}, Enviadas={Enviadas}, TextosTruncados={TextosTruncados}, Bytes={Bytes}.",
+                    conversa.Id, mensagem.Id, total, envio.Payload.MensagensEnviadas,
+                    envio.Payload.Mensagens.Count(m => m.TextoTruncado), envio.Json.Length);
+
             using var client = clients.CreateClient(NomeHttpClient);
             using var request = new HttpRequestMessage(HttpMethod.Post, opcoes.Value.WebhookUrl);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opcoes.Value.WebhookSecret);
-            request.Content = JsonContent.Create(payload);
+            request.Content = envio.CriarConteudo();
+            cronometro.Restart();
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            return response.IsSuccessStatusCode ? null : $"Webhook HTTP {(int)response.StatusCode}.";
+            statusHttp = (int)response.StatusCode;
+            return response.IsSuccessStatusCode ? null : $"Webhook HTTP {statusHttp}.";
+        }
+        catch (SuportePayloadExcedeLimiteException)
+        {
+            return "Os dados obrigatórios do webhook não cabem no limite configurado.";
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -100,5 +116,59 @@ internal sealed class SuporteWebhookServico(
         {
             return "Configuração ou dados de envio inválidos.";
         }
+        finally
+        {
+            logger.LogInformation("Envio do webhook de suporte. ConversaId={ConversaId}, MensagemId={MensagemId}, Total={Total}, Enviadas={Enviadas}, Bytes={Bytes}, StatusHttp={StatusHttp}, DuracaoMs={DuracaoMs}.",
+                conversa.Id, mensagem.Id, total, envio?.Payload.MensagensEnviadas ?? 0, envio?.Json.Length ?? 0,
+                statusHttp, cronometro.ElapsedMilliseconds);
+        }
     }
+
+    internal static async Task<List<SuporteMensagemDto>> CarregarHistoricoAsync(IQueryable<SuporteMensagem> mensagens,
+        SuporteMensagem nova, SuporteOpcoes opcoes, CancellationToken ct)
+    {
+        // Mesmo sem texto ou anexos, a estrutura JSON de uma mensagem ocupa mais de 100 bytes.
+        var capacidade = Math.Max(1, opcoes.PayloadMaxBytes / 100);
+        var recente = mensagens.OrderByDescending(m => m.CriadoEm).ThenByDescending(m => m.Id);
+        var respostas = recente.Where(m => m.Autor == "assistente");
+        var ultimaResposta = await respostas.Select(SuporteMensagemDto.Projetar).FirstOrDefaultAsync(ct);
+        var novaDto = await mensagens.Where(m => m.Id == nova.Id).Select(SuporteMensagemDto.Projetar).SingleAsync(ct);
+        var antesDaNova = AnterioresA(recente, nova.CriadoEm, nova.Id);
+        var ultimaAntesDaNova = ultimaResposta;
+        if (ultimaResposta is not null &&
+            (ultimaResposta.CriadoEm, ultimaResposta.Id).CompareTo((nova.CriadoEm, nova.Id)) >= 0)
+            ultimaAntesDaNova = await antesDaNova.Where(m => m.Autor == "assistente")
+                .Select(SuporteMensagemDto.Projetar).FirstOrDefaultAsync(ct);
+
+        var pendentes = antesDaNova.Where(m => m.Autor == "usuario");
+        if (ultimaAntesDaNova is not null)
+        {
+            pendentes = PosterioresA(pendentes, ultimaAntesDaNova.CriadoEm, ultimaAntesDaNova.Id);
+        }
+
+        var historico = await pendentes.Take(capacidade).Select(SuporteMensagemDto.Projetar).ToListAsync(ct);
+        historico.Add(novaDto);
+        if (ultimaResposta is not null) historico.Add(ultimaResposta);
+
+        var vagas = Math.Min(opcoes.HistoricoMaxMensagens, capacidade) - historico.Count;
+        if (vagas > 0)
+        {
+            var ids = historico.Select(m => m.Id).ToArray();
+            historico.AddRange(await recente.Where(m => !ids.Contains(m.Id)).Take(vagas)
+                .Select(SuporteMensagemDto.Projetar).ToListAsync(ct));
+        }
+
+        // O builder precisa da fronteira do bloco pendente mesmo se ela ficar fora do payload final.
+        if (ultimaAntesDaNova is not null && ultimaAntesDaNova.Id != ultimaResposta?.Id)
+            historico.Add(ultimaAntesDaNova);
+        return historico;
+    }
+
+    internal static IQueryable<SuporteMensagem> AnterioresA(IQueryable<SuporteMensagem> mensagens, DateTime criadoEm, Guid id) =>
+        mensagens.Where(m => EF.Functions.LessThan(new ValueTuple<DateTime, Guid>(m.CriadoEm, m.Id),
+            new ValueTuple<DateTime, Guid>(criadoEm, id)));
+
+    internal static IQueryable<SuporteMensagem> PosterioresA(IQueryable<SuporteMensagem> mensagens, DateTime criadoEm, Guid id) =>
+        mensagens.Where(m => EF.Functions.GreaterThan(new ValueTuple<DateTime, Guid>(m.CriadoEm, m.Id),
+            new ValueTuple<DateTime, Guid>(criadoEm, id)));
 }
