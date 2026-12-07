@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { WhatsAppTemplateDto } from '../../services/whatsappService.ts';
-import { filtrarTemplates, limiteVariavel, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates.ts';
+import { filtrarTemplates, formatarAvisoPreviewEmMassa, limiteVariavel, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates.ts';
 
 const template: WhatsAppTemplateDto = {
   publicId: 'modelo-1', nome: 'aviso_parcela', canal: '551100000000', idioma: 'pt_BR',
@@ -22,6 +22,20 @@ test('mapeia rótulos e limites de campos padrão e livres', () => {
   assert.equal(rotuloVariavel(template.variaveis[0]), 'Parcela / competência');
   assert.equal(limiteVariavel(template.variaveis[0]), 7);
   assert.equal(rotuloVariavel({ chave: 'valor_parcela', componente: 'body', exemplo: null, campoPadrao: null }), 'Valor parcela');
+});
+
+test('aviso da prévia usa a quantidade de aptos e os rótulos do modelo', () => {
+  const variaveis: WhatsAppTemplateDto['variaveis'] = [
+    ...template.variaveis,
+    { chave: '3', componente: 'body', exemplo: null, campoPadrao: 'nome_operador' },
+  ];
+  assert.equal(formatarAvisoPreviewEmMassa(3, variaveis),
+    'Esta prévia é só um exemplo com os dados de um cliente. Cada um dos 3 clientes selecionados vai receber a mensagem com os próprios dados (Parcela / competência, Nome do operador). Use Anterior e Próximo para conferir.');
+});
+
+test('aviso da prévia para modelo sem variáveis dispensa a lista de rótulos', () => {
+  assert.equal(formatarAvisoPreviewEmMassa(2, []),
+    'Esta prévia é só um exemplo da mensagem. Cada um dos 2 clientes selecionados vai receber a mensagem deste modelo. Use Anterior e Próximo para conferir.');
 });
 
 test('só sobrescreve valores preenchidos e diferentes do padrão quando há um destinatário apto', () => {

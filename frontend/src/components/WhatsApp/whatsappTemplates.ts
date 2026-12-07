@@ -25,6 +25,16 @@ export function rotuloVariavel(variavel: WhatsAppTemplateVariavelDto): string {
   return /^\d+$/.test(chave) ? `Variável ${chave}` : chave[0].toLocaleUpperCase('pt-BR') + chave.slice(1).replace(/_/g, ' ');
 }
 
+export function formatarAvisoPreviewEmMassa(aptos: number, variaveis: WhatsAppTemplateVariavelDto[]): string {
+  const rotulos = variaveis.map(rotuloVariavel).join(', ');
+  const destinatarios = `Cada um dos ${aptos} clientes selecionados vai receber a mensagem`;
+  const orientacao = 'Use Anterior e Próximo para conferir.';
+
+  return rotulos
+    ? `Esta prévia é só um exemplo com os dados de um cliente. ${destinatarios} com os próprios dados (${rotulos}). ${orientacao}`
+    : `Esta prévia é só um exemplo da mensagem. ${destinatarios} deste modelo. ${orientacao}`;
+}
+
 export function limiteVariavel(variavel: WhatsAppTemplateVariavelDto): number {
   switch (variavel.campoPadrao) {
     case 'parcela': return 7;

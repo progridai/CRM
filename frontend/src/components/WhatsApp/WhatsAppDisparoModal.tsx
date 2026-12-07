@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, MessageCircle, Send, X, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Info, Loader2, MessageCircle, Send, X, XCircle } from 'lucide-react';
 import {
   criarDisparoWhatsApp,
   listarTemplatesWhatsApp,
@@ -8,7 +8,7 @@ import {
   type WhatsAppPreviewDto,
   type WhatsAppTemplateDto,
 } from '../../services/whatsappService';
-import { filtrarTemplates, limiteVariavel, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates';
+import { filtrarTemplates, formatarAvisoPreviewEmMassa, limiteVariavel, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates';
 
 interface WhatsAppDisparoModalProps {
   isOpen: boolean;
@@ -266,8 +266,13 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                             </div>
                           )}
                         </div>
+                        {emMassa && (
+                          <div className="mt-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium leading-5 text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                            <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+                            <p>{formatarAvisoPreviewEmMassa(aptos, variaveis)}</p>
+                          </div>
+                        )}
                         <div aria-live={emMassa ? 'polite' : undefined}>
-                          {emMassa && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">Exemplo com o {indicePreview + 1}º cliente; cada cliente recebe os próprios dados.</p>}
                           <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-700 dark:text-slate-300">{mensagem}</p>
                         </div>
                       </div>
