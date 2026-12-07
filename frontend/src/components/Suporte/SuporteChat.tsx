@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent, PointerEvent } from 'react';
+import type { ClipboardEvent, FormEvent, PointerEvent } from 'react';
 import { Camera, Headset, Minus, Paperclip, Plus, Send, X } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { aceitarAnexos, maxAnexosSuporte, validarAnexos } from '../../services/suporteService';
 import { AnexoRascunho } from './AnexosSuporte';
 import { capturarTela } from './capturaTela';
+import { imagensDaAreaDeTransferencia } from './imagensDaAreaDeTransferencia';
 import { INDISPONIVEL } from './useSuporteChat';
 import type { EstadoSuporteChat } from './useSuporteChat';
 import type { MensagemNaoLidaSuporte } from '../../services/suporteService';
@@ -107,6 +108,14 @@ export function SuporteChat({ chat, avisos, mensagemEmFoco, abrirAviso, exibicao
     atualizarRascunho({ arquivos: [...arquivos, ...entradas], erroAnexos: '' });
   }
 
+  function colarImagens(evento: ClipboardEvent<HTMLElement>) {
+    if (!chat.sessao || composerDesabilitado) return;
+    const imagens = imagensDaAreaDeTransferencia(evento.clipboardData, arquivos.map(({ arquivo }) => arquivo.name), new Date());
+    if (!imagens.length) return;
+    if (!evento.clipboardData.getData('text/plain')) evento.preventDefault();
+    adicionarArquivos(imagens);
+  }
+
   async function adicionarCaptura() {
     if (composerDesabilitado) return;
     if (arquivos.length >= maxAnexosSuporte) {
@@ -150,7 +159,7 @@ export function SuporteChat({ chat, avisos, mensagemEmFoco, abrirAviso, exibicao
   }
 
   return (
-    <section id="crm-suporte" ref={painel} aria-label="Chat de suporte" data-html2canvas-ignore
+    <section id="crm-suporte" ref={painel} aria-label="Chat de suporte" tabIndex={0} onPaste={colarImagens} data-html2canvas-ignore
       style={posicao ? { ...posicao, right: 'auto', bottom: 'auto' } : undefined}
       className="fixed right-4 bottom-4 z-50 flex h-[min(36rem,calc(100dvh-2rem))] w-[min(25rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
       <header onPointerDown={iniciarArrasto} onPointerMove={moverPainel} onLostPointerCapture={() => { arrastando.current = null; }}
@@ -254,13 +263,6 @@ export function SuporteChat({ chat, avisos, mensagemEmFoco, abrirAviso, exibicao
                   if (evento.key === 'Enter' && !evento.shiftKey && !evento.nativeEvent.isComposing) {
                     evento.preventDefault();
                     evento.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                onPaste={(evento) => {
-                  const imagens = Array.from(evento.clipboardData.files).filter((arquivo) => arquivo.type.startsWith('image/'));
-                  if (imagens.length) {
-                    evento.preventDefault();
-                    adicionarArquivos(imagens);
                   }
                 }}
                 className="min-w-0 flex-1 resize-none rounded-lg border border-slate-300 px-2.5 py-2 text-sm focus:border-indigo-500 focus:outline-none disabled:opacity-70 dark:border-slate-700 dark:bg-slate-800" />

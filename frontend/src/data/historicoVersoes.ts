@@ -34,6 +34,16 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-07',
+    itens: [
+      {
+        categoria: 'correcao',
+        titulo: 'Mensagens e prints no chat de suporte',
+        texto: 'O chat de suporte agora envia ao atendimento só as mensagens mais recentes da conversa, para que a sua mensagem nova chegue completa. Você também pode colar prints com Ctrl+V em qualquer parte do chat.',
+      },
+    ],
+  },
+  {
     data: '2026-12-04',
     itens: [
       {
