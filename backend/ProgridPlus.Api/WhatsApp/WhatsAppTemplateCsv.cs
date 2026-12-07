@@ -145,7 +145,7 @@ internal static class WhatsAppTemplateCsv
                 exemplo = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
             }
 
-            variaveis.Add(new(chave, tipo, exemplo, WhatsAppTemplateMensagem.CampoPadrao(nome, formato, chave)));
+            variaveis.Add(new(chave, tipo, exemplo, WhatsAppTemplateMensagem.CampoPadrao(nome, formato, chave, texto, exemplo)));
         }
         return true;
     }

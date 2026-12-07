@@ -597,6 +597,7 @@ public sealed partial class WhatsAppServico
             SELECT
                 n.id AS NegocioId,
                 n.public_id AS NegocioPublicId,
+                n.cliente_id AS ClienteId,
                 n.competencia_mes AS CompetenciaMes,
                 n.competencia_ano AS CompetenciaAno,
                 n.origem AS Origem,
@@ -626,7 +627,31 @@ public sealed partial class WhatsAppServico
             query,
             new { Ids = ids },
             cancellationToken: ct))).AsList();
-        var preparacao = PrepararDestinatarios(ids, rows, template, request, usuarioNome, configuracao.SeguroPadrao, paraEnvio);
+        IReadOnlyList<NegocioWhatsAppRow> outrosNegocios = [];
+        if (EhIndividual(request) && rows.Count > 0 &&
+            template.Variaveis.Any(variavel => variavel.CampoPadrao is WhatsAppTemplateMensagem.Parcela or WhatsAppTemplateMensagem.Seguro))
+        {
+            const string queryOutros = """
+                SELECT n.cliente_id AS ClienteId,
+                       n.competencia_mes AS CompetenciaMes,
+                       n.competencia_ano AS CompetenciaAno,
+                       n.origem AS Origem
+                FROM crm.negocio n
+                INNER JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
+                WHERE n.cliente_id = ANY(@Clientes)
+                  AND n.ativo = true
+                  AND n.deleted_at IS NULL
+                  AND etapa.classificacao = 'aberta'
+                  AND NOT (n.public_id = ANY(@Ids))
+                ORDER BY n.competencia_ano, n.competencia_mes, n.id;
+                """;
+            outrosNegocios = (await connection.QueryAsync<NegocioWhatsAppRow>(new CommandDefinition(
+                queryOutros, new { Clientes = rows.Select(row => row.ClienteId).Distinct().ToArray(), Ids = ids },
+                cancellationToken: ct))).AsList();
+        }
+
+        var preparacao = PrepararDestinatarios(
+            ids, rows, template, request, usuarioNome, configuracao.SeguroPadrao, paraEnvio, outrosNegocios);
         return (template, preparacao);
     }
 
@@ -637,7 +662,8 @@ public sealed partial class WhatsAppServico
         CriarDisparoWhatsAppRequest request,
         string usuarioNome,
         string seguroPadrao,
-        bool paraEnvio)
+        bool paraEnvio,
+        IReadOnlyList<NegocioWhatsAppRow>? outrosNegocios = null)
     {
         var encontrados = rows.Select(row => row.NegocioPublicId).ToHashSet();
         var excluidos = ids
@@ -682,12 +708,16 @@ public sealed partial class WhatsAppServico
         var sobrescritas = WhatsAppTemplateMensagem.ValidarSobrescritas(template, request.Variaveis);
         var destinatarios = new List<WhatsAppDestinatarioPreparado>();
         var variaveisPendentes = new HashSet<string>(StringComparer.Ordinal);
+        var outrosPorCliente = (EhIndividual(request) ? outrosNegocios ?? [] : []).ToLookup(row => row.ClienteId);
         foreach (var (numero, negociosDoNumero) in porNumero)
         {
             var principal = negociosDoNumero[0];
+            // Um número compartilhado não deve misturar parcelas de clientes diferentes na mesma mensagem.
+            var negociosDoCliente = negociosDoNumero.Where(row => row.ClienteId == principal.ClienteId)
+                .Concat(outrosPorCliente[principal.ClienteId]).ToArray();
             var dados = new WhatsAppTemplateDados(principal.Nome, usuarioNome,
-                principal.CompetenciaMes, principal.CompetenciaAno, principal.Origem,
-                seguroPadrao, parcela, seguro);
+                parcela ?? WhatsAppDadosCobranca.FormatarParcelas(negociosDoCliente.Select(row => (row.CompetenciaMes, row.CompetenciaAno))),
+                seguro ?? WhatsAppDadosCobranca.FormatarSeguro(negociosDoCliente.Select(row => row.Origem), seguroPadrao));
             var (mensagem, variaveis) = WhatsAppTemplateMensagem.Montar(template, dados, sobrescritas);
             foreach (var (chave, valor) in variaveis)
             {
@@ -718,12 +748,15 @@ public sealed partial class WhatsAppServico
         return new PreparacaoDestinatarios(ids.Length, destinatarios, excluidos, variaveisPendentes.Order().ToArray());
     }
 
+    private static bool EhIndividual(CriarDisparoWhatsAppRequest request) =>
+        string.Equals(request.Tipo, "individual", StringComparison.OrdinalIgnoreCase);
+
     internal static (string? Parcela, string? Seguro) ValidarSobrescritas(string? parcela, string? seguro)
     {
         parcela = TextoOpcional(parcela);
         seguro = TextoOpcional(seguro);
-        if (parcela?.Length > 7)
-            throw new ArgumentException("A parcela deve ter no máximo 7 caracteres.");
+        if (parcela?.Length > WhatsAppDadosCobranca.LimiteParcela)
+            throw new ArgumentException($"A parcela deve ter no máximo {WhatsAppDadosCobranca.LimiteParcela} caracteres.");
         if (seguro?.Length > 150)
             throw new ArgumentException("O seguro deve ter no máximo 150 caracteres.");
         return (parcela, seguro);
@@ -903,6 +936,7 @@ public sealed partial class WhatsAppServico
     internal sealed class NegocioWhatsAppRow
     {
         public long NegocioId { get; init; }
+        public long ClienteId { get; init; }
         public Guid NegocioPublicId { get; init; }
         public short CompetenciaMes { get; init; }
         public short CompetenciaAno { get; init; }

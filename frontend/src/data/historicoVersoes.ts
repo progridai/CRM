@@ -37,6 +37,11 @@ export const historicoVersoes: Versao[] = [
     data: '2026-12-07',
     itens: [
       {
+        categoria: 'melhoria',
+        titulo: 'Confira as mensagens antes de enviar pelo WhatsApp',
+        texto: 'Ao trocar de modelo, os dados disponíveis são preenchidos automaticamente. A mensagem pode reunir várias parcelas e mostrar os nomes dos seguros sem os códigos das apólices. No envio em massa, use Todas as mensagens para buscar e conferir o texto de cada cliente.',
+      },
+      {
         categoria: 'novidade',
         titulo: 'Acompanhe a cobrança em Indicadores',
         texto: 'Escolha o Mês de Cobrança para ver carteira e quitações por estipulante e apólice, acompanhar o que foi quitado no dia e encontrar negócios por etiqueta. Administradores podem ajustar a meta e baixar os relatórios em Excel.',

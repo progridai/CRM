@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { isCancel } from 'axios';
 import { AlertCircle, CheckCircle2, Info, Loader2, MessageCircle, Send, X, XCircle } from 'lucide-react';
 import {
   criarDisparoWhatsApp,
@@ -10,6 +11,10 @@ import {
 } from '../../services/whatsappService';
 import { filtrarTemplates, formatarAvisoPreviewEmMassa, limiteVariavel, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates';
 
+import { ErroRequisicaoWhatsApp } from './ErroRequisicaoWhatsApp';
+import { detalharErroWhatsApp, type ErroWhatsApp } from './erroWhatsApp';
+import { TodasMensagensWhatsApp } from './TodasMensagensWhatsApp';
+
 interface WhatsAppDisparoModalProps {
   isOpen: boolean;
   negocioIds: string[];
@@ -18,9 +23,6 @@ interface WhatsAppDisparoModalProps {
   onClose: () => void;
   onCompleted?: (resultado: WhatsAppDisparoResumoDto) => void;
 }
-
-const getErrorMessage = (error: any) =>
-  error?.response?.data?.message ?? error?.message ?? 'Não foi possível preparar o disparo.';
 
 const classeCampo = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
 
@@ -42,13 +44,13 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
   const [edicoes, setEdicoes] = useState<Record<string, string>>({});
   const [consulta, setConsulta] = useState<{
     negocioIds: string[];
+    template: WhatsAppTemplateDto;
     preview?: WhatsAppPreviewDto;
-    erro?: string;
+    erro?: ErroWhatsApp;
   } | null>(null);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErroWhatsApp | null>(null);
   const [resultado, setResultado] = useState<WhatsAppDisparoResumoDto | null>(null);
-  const templateConsulta = template ?? templates?.[0];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -56,39 +58,44 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
       .then((modelos) => {
         if (controller.signal.aborted) return;
         setTemplates(modelos);
-        setTemplate(modelos.find((item) => item.padrao) ?? null);
+        setTemplate(modelos.find((item) => item.padrao) ?? modelos[0] ?? null);
       })
       .catch((requestError) => {
-        if (!controller.signal.aborted) setError(getErrorMessage(requestError));
+        if (!controller.signal.aborted && !isCancel(requestError)) {
+          setError(detalharErroWhatsApp(requestError, 'carregar os modelos de WhatsApp', '/api/whatsapp/templates', 'GET'));
+        }
       });
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    if (!templateConsulta || !negocioIds.length) return;
+    if (!template || !negocioIds.length) return;
     const controller = new AbortController();
-    prepararDisparoWhatsApp({ titulo: tituloInicial, negocioIds, tipo, templateId: templateConsulta.publicId ?? undefined }, controller.signal)
+    prepararDisparoWhatsApp({ titulo: tituloInicial, negocioIds, tipo, templateId: template.publicId ?? undefined }, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
         setIndicePreview(0);
         setEdicoes({});
-        setConsulta({ negocioIds, preview: data });
+        setConsulta({ negocioIds, template, preview: data });
       })
       .catch((requestError) => {
-        if (!controller.signal.aborted) setConsulta({ negocioIds, erro: getErrorMessage(requestError) });
+        if (!controller.signal.aborted && !isCancel(requestError)) {
+          setConsulta({ negocioIds, template, erro: detalharErroWhatsApp(requestError,
+            'preparar a prévia do disparo', '/api/whatsapp/disparos/preview', 'POST') });
+        }
       });
     return () => controller.abort();
-  }, [templateConsulta, negocioIds, tipo, tituloInicial]);
+  }, [template, negocioIds, tipo, tituloInicial]);
 
-  const consultaAtual = consulta?.negocioIds === negocioIds ? consulta : null;
+  const consultaAtual = consulta?.negocioIds === negocioIds && consulta.template === template ? consulta : null;
   const preview = consultaAtual?.preview;
-  const erroPreview = consultaAtual?.erro;
+  const erroVisivel = error ?? consultaAtual?.erro;
   const aptos = preview?.aptos ?? 0;
   const emMassa = aptos > 1;
   const editavel = aptos === 1;
-  const modeloPreview = template ? preview?.template : undefined;
+  const modeloPreview = preview?.template;
   const motivoBloqueio = modeloPreview && motivoBloqueioTemplate(modeloPreview, aptos);
-  const destinatario = template && !motivoBloqueio ? preview?.destinatarios[indicePreview] : undefined;
+  const destinatario = !motivoBloqueio ? preview?.destinatarios[indicePreview] : undefined;
   const valoresPadrao = destinatario?.variaveis ?? {};
   const sobrescritas = obterSobrescritas(edicoes, valoresPadrao, aptos);
   const variaveis = modeloPreview?.variaveis.filter((variavel, i, lista) =>
@@ -101,13 +108,13 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
   ));
   const resultadosBusca = filtrarTemplates(templates ?? [], busca);
   const opcoes = template && !resultadosBusca.includes(template) ? [template, ...resultadosBusca] : resultadosBusca;
-  const carregandoPreview = !!templateConsulta && !consultaAtual;
+  const carregandoPreview = !!template && !consultaAtual;
 
   const selecionarTemplate = (id: string) => {
     const escolhido = templates?.find((item) => (item.publicId ?? 'padrao') === id);
-    if (!escolhido || motivoBloqueioTemplate(escolhido, aptos)) return;
+    if (!escolhido || escolhido === template || motivoBloqueioTemplate(escolhido, aptos)) return;
     setTemplate(escolhido);
-    if (escolhido !== templateConsulta) setConsulta(null);
+    setConsulta(null);
     setError(null);
     setEdicoes({});
   };
@@ -124,7 +131,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
       setResultado(data);
       onCompleted?.(data);
     } catch (requestError) {
-      setError(getErrorMessage(requestError));
+      setError(detalharErroWhatsApp(requestError, 'confirmar o disparo', '/api/whatsapp/disparos', 'POST', true));
     } finally {
       setSending(false);
     }
@@ -276,6 +283,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                           <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-700 dark:text-slate-300">{mensagem}</p>
                         </div>
                       </div>
+                      {emMassa && <TodasMensagensWhatsApp destinatarios={preview.destinatarios} />}
                     </>
                   )}
 
@@ -300,7 +308,9 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
             </div>
           )}
 
-          {(error || erroPreview) && <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"><AlertCircle className="h-4 w-4 shrink-0" />{error || erroPreview}</div>}
+          {erroVisivel && (
+            <div className="mt-4"><ErroRequisicaoWhatsApp erro={erroVisivel} /></div>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4 dark:border-slate-800">

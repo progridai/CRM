@@ -2,8 +2,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { WhatsAppTemplateDto } from '../../services/whatsappService.ts';
-import { filtrarTemplates, formatarAvisoPreviewEmMassa, limiteVariavel, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates.ts';
+import type { WhatsAppPreviewDestinatarioDto, WhatsAppTemplateDto } from '../../services/whatsappService.ts';
+import { filtrarMensagens, filtrarTemplates, formatarAvisoPreviewEmMassa, limiteVariavel, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates.ts';
 
 const template: WhatsAppTemplateDto = {
   publicId: 'modelo-1', nome: 'aviso_parcela', canal: '551100000000', idioma: 'pt_BR',
@@ -18,9 +18,21 @@ test('filtra por nome e por conteúdo sem distinguir acentos ou caixa', () => {
   assert.deepEqual(filtrarTemplates([template], 'outro assunto'), []);
 });
 
+test('busca mensagens por nome, telefone formatado ou texto sem acentos', () => {
+  const destinatarios: WhatsAppPreviewDestinatarioDto[] = [
+    { negocioPublicId: 'a', nome: 'Lía', numero: '5551990000001', mensagem: 'Parcela 10/2026', parcela: '', seguro: '', variaveis: {} },
+    { negocioPublicId: 'b', nome: 'Caio', numero: '5554990000002', mensagem: 'Sua competência é 11/2026', parcela: '', seguro: '', variaveis: {} },
+  ];
+  assert.deepEqual(filtrarMensagens(destinatarios, ' LIA '), [destinatarios[0]]);
+  assert.deepEqual(filtrarMensagens(destinatarios, '+55 (54) 99000-0002'), [destinatarios[1]]);
+  assert.deepEqual(filtrarMensagens(destinatarios, 'competencia'), [destinatarios[1]]);
+  assert.deepEqual(filtrarMensagens(destinatarios, ''), destinatarios);
+  assert.deepEqual(filtrarMensagens(destinatarios, 'inexistente'), []);
+});
+
 test('mapeia rótulos e limites de campos padrão e livres', () => {
   assert.equal(rotuloVariavel(template.variaveis[0]), 'Parcela / competência');
-  assert.equal(limiteVariavel(template.variaveis[0]), 7);
+  assert.equal(limiteVariavel(template.variaveis[0]), 60);
   assert.equal(rotuloVariavel({ chave: 'valor_parcela', componente: 'body', exemplo: null, campoPadrao: null }), 'Valor parcela');
 });
 

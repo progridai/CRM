@@ -284,8 +284,8 @@ function parseResponseBody(body?: string) {
   }
 }
 
-export async function listarDisparosWhatsApp(limite = 100): Promise<WhatsAppDisparoResumoDto[]> {
-  const { data } = await api.get<WhatsAppDisparoResumoDto[]>(`/api/whatsapp/disparos?limite=${limite}`);
+export async function listarDisparosWhatsApp(limite = 100, signal?: AbortSignal): Promise<WhatsAppDisparoResumoDto[]> {
+  const { data } = await api.get<WhatsAppDisparoResumoDto[]>(`/api/whatsapp/disparos?limite=${limite}`, { signal });
   return data;
 }
 

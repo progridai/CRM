@@ -1,4 +1,4 @@
-import type { WhatsAppTemplateDto, WhatsAppTemplateVariavelDto } from '../../services/whatsappService.ts';
+import type { WhatsAppPreviewDestinatarioDto, WhatsAppTemplateDto, WhatsAppTemplateVariavelDto } from '../../services/whatsappService.ts';
 
 const limparTexto = (texto: string) => texto.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
 
@@ -11,6 +11,15 @@ export function filtrarTemplates(templates: WhatsAppTemplateDto[], busca: string
     const texto = normalizarBusca([template.nome, template.cabecalho, template.corpo, template.rodape].join(' '));
     return termos.every((termo) => texto.includes(termo));
   });
+}
+
+export function filtrarMensagens(destinatarios: WhatsAppPreviewDestinatarioDto[], busca: string) {
+  const termo = normalizarBusca(limparTexto(busca));
+  if (!termo) return destinatarios;
+  const digitos = /^[+()\d.\s-]+$/.test(termo) ? termo.replace(/\D/g, '') : '';
+  return destinatarios.filter(({ nome, numero, mensagem }) =>
+    normalizarBusca(nome).includes(termo) || normalizarBusca(mensagem).includes(termo) ||
+    (digitos && numero.includes(digitos)));
 }
 
 export function rotuloVariavel(variavel: WhatsAppTemplateVariavelDto): string {
@@ -37,7 +46,7 @@ export function formatarAvisoPreviewEmMassa(aptos: number, variaveis: WhatsAppTe
 
 export function limiteVariavel(variavel: WhatsAppTemplateVariavelDto): number {
   switch (variavel.campoPadrao) {
-    case 'parcela': return 7;
+    case 'parcela': return 60;
     case 'seguro': return 150;
     default: return 1024;
   }
