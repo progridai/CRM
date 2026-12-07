@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { ArrowUpDown, Search, Kanban, List, Plus } from 'lucide-react';
 import { NegociosOriginFilter } from './NegociosOriginFilter';
+import { listarEtiquetasDosNegocios, SEM_ETIQUETA } from './etiquetasNegocio';
 import type { NegociosSort, ViewMode } from '../../types';
 import { formatCurrency, formatarData } from '../../utils';
 import type { NegocioDto } from '../../services/negociosService';
@@ -37,6 +38,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
   carregando = false,
 }) => {
   const ind = useMemo(() => computeIndicators(negocios), [negocios]);
+  const etiquetas = useMemo(() => listarEtiquetasDosNegocios(todosNegocios), [todosNegocios]);
 
   const competenceOptions = useMemo(
     () => [...new Set(todosNegocios.map(getCompetenceValue))].sort().reverse(),
@@ -144,6 +146,23 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
               {ownerOptions.map((owner) => (
                 <option key={owner} value={owner}>{owner}</option>
               ))}
+            </select>
+          </label>
+
+          <label className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 dark:border-slate-700/80 dark:bg-slate-800/80">
+            <span className="text-xs text-slate-500 dark:text-slate-400">Etiqueta:</span>
+            <select
+              aria-label="Filtrar por etiqueta"
+              value={filters.etiqueta}
+              onChange={(event) => onFiltersChange({ ...filters, etiqueta: event.target.value })}
+              className="max-w-36 cursor-pointer bg-transparent text-xs font-semibold text-slate-800 focus-visible:outline-indigo-500 dark:text-slate-100 dark:[color-scheme:dark]"
+            >
+              <option value="">Todas</option>
+              <option value={SEM_ETIQUETA}>Sem etiqueta</option>
+              {filters.etiqueta && filters.etiqueta !== SEM_ETIQUETA && !etiquetas.some(item => item.publicId === filters.etiqueta) && (
+                <option value={filters.etiqueta}>Sem negócios</option>
+              )}
+              {etiquetas.map(etiqueta => <option key={etiqueta.publicId} value={etiqueta.publicId}>{etiqueta.nome}</option>)}
             </select>
           </label>
 

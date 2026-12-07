@@ -1,3 +1,4 @@
+import { EtiquetaNegocioChip } from './EtiquetaNegocioChip';
 import React, { useMemo, useState } from 'react';
 import { ExternalLink, MessageCircle } from 'lucide-react';
 import type { EtapaDto, NegocioDto } from '../../services/negociosService';
@@ -145,6 +146,7 @@ export const NegociosListView: React.FC<NegociosListViewProps> = ({
 
                   <td className="p-3 font-bold text-slate-900 dark:text-slate-100">
                     {formatCurrency(negocio.valor)}
+                    {negocio.etiqueta && <div className="mt-0.5 max-w-36"><EtiquetaNegocioChip etiqueta={negocio.etiqueta} /></div>}
                   </td>
 
                   <td className="p-3" onClick={(event) => event.stopPropagation()}>

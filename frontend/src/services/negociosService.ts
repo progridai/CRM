@@ -1,3 +1,4 @@
+import type { EtiquetaNegocio } from '../components/Negocios/etiquetasNegocio';
 import { api } from './api';
 
 // ─── DTOs ────────────────────────────────────────────────────────────────────
@@ -56,6 +57,7 @@ export interface NegocioDto {
   operadorId?: number;
   nomeOperador?: string;
   atividadesCount: number;
+  etiqueta?: EtiquetaNegocio | null;
 }
 
 export interface NegocioImportacaoDto {

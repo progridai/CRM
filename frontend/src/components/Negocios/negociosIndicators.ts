@@ -1,4 +1,5 @@
 import type { NegocioDto } from '../../services/negociosService';
+import { correspondeFiltroEtiqueta } from './etiquetasNegocio';
 
 export interface NegociosFilters {
   search: string;
@@ -7,6 +8,7 @@ export interface NegociosFilters {
   competence: string;
   origins: string[];
   owner: string;
+  etiqueta: string;
 }
 
 export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
@@ -16,6 +18,7 @@ export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   competence: 'Todas',
   origins: [],
   owner: 'Todos',
+  etiqueta: '',
 };
 
 const normalizeSearchValue = (value?: string | null) =>
@@ -65,7 +68,8 @@ export function filterNegocios(
     const matchesOwner =
       filters.owner === 'Todos' || negocio.nomeOperador === filters.owner;
 
-    return matchesSearch && matchesMesCobranca && matchesFimCobranca && matchesCompetence && matchesOrigin && matchesOwner;
+    return matchesSearch && matchesMesCobranca && matchesFimCobranca && matchesCompetence && matchesOrigin && matchesOwner
+      && correspondeFiltroEtiqueta(negocio.etiqueta, filters.etiqueta);
   });
 }
 

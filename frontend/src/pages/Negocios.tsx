@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { useAuth } from '../auth/AuthProvider';
+import { GerenciarEtiquetaModal } from '../components/Negocios/GerenciarEtiquetaModal';
 import { useSearchParams } from 'react-router-dom';
 import { listarEtapas, listarNegocios, moverEtapa, type EtapaDto, type NegocioDto } from '../services/negociosService';
 import { NegociosHeader } from '../components/Negocios/NegociosHeader';
@@ -17,6 +19,8 @@ import {
 import type { NegociosSort, ViewMode } from '../types';
 
 export const NegociosPage: React.FC = () => {
+  const { user } = useAuth();
+  const [negocioEtiquetaId, setNegocioEtiquetaId] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const operadorFiltroInicial = searchParams.get('operador')?.trim();
   const negocioSelecionadoId = searchParams.get('negocio')?.trim();
@@ -43,6 +47,7 @@ export const NegociosPage: React.FC = () => {
   const selectedNegocio = negocioAberto
     ? negocios.find(negocio => negocio.publicId === negocioAberto.publicId) ?? negocioAberto
     : null;
+  const negocioEtiqueta = negocios.find(negocio => negocio.publicId === negocioEtiquetaId);
   const clienteSelecionadoId = selectedNegocio?.clientePublicId;
   const negociosCliente = useMemo(() => clienteSelecionadoId
     ? negocios.filter(negocio => negocio.clientePublicId === clienteSelecionadoId)
@@ -170,7 +175,8 @@ export const NegociosPage: React.FC = () => {
         <KanbanBoard 
           etapas={etapas} 
           negocios={negociosFiltrados}
-          onCardClick={setSelectedNegocio} 
+          onCardClick={setSelectedNegocio}
+          onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
           onDropCard={handleDropCards}
           onOpenQuickActivitiesManager={() => setQuickActivitiesOpen(true)}
           onOpenWhatsApp={setWhatsAppNegocioIds}
@@ -206,11 +212,18 @@ export const NegociosPage: React.FC = () => {
           mesCobrancaDaTela={filtrosAplicados.mesCobranca}
           etapas={etapas}
           onClose={() => setSelectedNegocio(null)}
+          onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
           onUpdateEtapa={(id, etapa) => handleDropCards([id], etapa)}
           onAtividadeRegistrada={carregarDados}
           onTelefonesAtualizados={carregarDados}
           onResponsavelAtualizado={carregarDados}
         />
+      )}
+
+      {negocioEtiqueta && (
+        <GerenciarEtiquetaModal key={`etiqueta-${negocioEtiqueta.publicId}`} negocio={negocioEtiqueta}
+          administrador={user?.isAdmin === true} onClose={() => setNegocioEtiquetaId(null)}
+          onAtualizado={carregarDados} />
       )}
 
       <QuickActivitiesDrawer 

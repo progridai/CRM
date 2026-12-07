@@ -7,11 +7,13 @@ import { useQuickActivityTemplates } from '../../hooks/useQuickActivityTemplates
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { getNameInitial } from '../../utils';
 import type { NegociosSort } from '../../types';
+import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 
 interface KanbanBoardProps {
   etapas: EtapaDto[];
   negocios: NegocioDto[];
   onCardClick: (negocio: NegocioDto) => void;
+  onGerenciarEtiqueta: (negocio: NegocioDto) => void;
   onDropCard: (negocioPublicIds: string[], novaEtapaCodigo: string) => void;
   onOpenQuickActivitiesManager: () => void;
   onOpenWhatsApp: (negocioIds: string[]) => void;
@@ -43,7 +45,7 @@ function resumirCompetenciasAntigas(grupo: NegocioDto[], primeiroMesRecente: num
   return { quantidade: competencias.size, maisAntiga };
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCardClick, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[]>([]);
@@ -860,6 +862,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         ? `${MESES_ABREV[negocio.competenciaMes - 1]}/${negocio.competenciaAno}` 
                                         : '—'}
                                   </span>
+                                </div>
+                                <div className="mx-2 flex min-w-0 flex-1 justify-center">
+                                  <BotaoEtiquetaNegocio
+                                    etiqueta={negocio.etiqueta}
+                                    rotulo={`Gerenciar etiqueta de ${negocio.nomeCliente}, negócio ${idx + 1}`}
+                                    aoClicar={() => onGerenciarEtiqueta(negocio)}
+                                    noKanban
+                                  />
                                 </div>
                                 <span className="font-display font-bold text-[13px] tracking-tight shrink-0 text-slate-900 dark:text-slate-100">
                                   {formatCurrency(negocio.valor)}
