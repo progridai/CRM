@@ -1,0 +1,231 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Dapper;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using ProgridPlus.Api.Controllers;
+using ProgridPlus.Api.Data;
+using ProgridPlus.Api.Indicadores;
+using ProgridPlus.Api.Seguranca;
+using Xunit;
+
+namespace ProgridPlus.Api.Tests;
+
+public sealed class IndicadoresPostgresTests
+{
+    [EtiquetasPostgresLocalFact]
+    public async Task ConsultaComHistoricoImportacaoCanaisETestaPermissoesPelaApi()
+    {
+        const int porta = 55494;
+        var socket = Environment.GetEnvironmentVariable(EtiquetasNegocioPostgresTests.VariavelSocket)!;
+        Assert.StartsWith("/tmp/crm-etiquetas-pg.", socket);
+        Assert.True(File.Exists(Path.Combine(socket, $".s.PGSQL.{porta}")));
+        var opcoes = new NpgsqlConnectionStringBuilder
+        {
+            Host = socket, Port = porta, Database = "indicadores_test", Username = Environment.UserName,
+        };
+        await using var db = new NpgsqlConnection(opcoes.ConnectionString);
+        await db.OpenAsync();
+        await db.ExecuteAsync(BaseDeTeste);
+        try
+        {
+            var contextoOpcoes = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseNpgsql(opcoes.ConnectionString, pg => pg.MigrationsHistoryTable("__efmigrationshistory", "crm"))
+                .Options;
+            await using var contexto = new CrmDbContext(contextoOpcoes);
+            const string migration = "20261207123000_CriarConfiguracaoIndicadores";
+            var anteriores = contexto.Database.GetMigrations().TakeWhile(id => id != migration).ToArray();
+            await db.ExecuteAsync("""
+                CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
+                INSERT INTO crm.__efmigrationshistory SELECT id, '10.0.12' FROM unnest(@anteriores::text[]) AS anterior(id);
+                """, new { anteriores });
+            await contexto.Database.MigrateAsync();
+            Assert.Contains(migration, await contexto.Database.GetAppliedMigrationsAsync());
+
+            await using var app = await IniciarApp(opcoes.ConnectionString);
+            using var anonimo = app.GetTestClient();
+            using var semAcesso = Cliente(app, "sem-acesso");
+            using var admin = Cliente(app, "admin");
+            using var cobrador = Cliente(app, "cobrador");
+
+            const string relatorio = "/api/indicadores/";
+            const string periodo = "?inicio=2025-10-01&fim=2025-10-04";
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonimo.GetAsync(relatorio + "visao-geral" + periodo)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await semAcesso.GetAsync(relatorio + "visao-geral" + periodo)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await cobrador.GetAsync(relatorio + "etiquetas/excel" + periodo)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await cobrador.PutAsJsonAsync(relatorio + "meta", new MetaIndicadores(50))).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(relatorio + "meta", new MetaIndicadores(101))).StatusCode);
+
+            var global = await Consultar(admin, relatorio + "visao-geral" + periodo);
+            Assert.Equal(750, global.Totais.Carteira);
+            Assert.Equal(400, global.Totais.Recuperado);
+            Assert.Equal(100, global.Totais.Pendente);
+            Assert.Equal(250, global.Totais.EncerradoSemPagamento);
+            Assert.Equal(70, global.MetaPercentual);
+            Assert.Equal(525, global.Totais.Meta);
+            Assert.Equal(3, global.Totais.Negocios);
+            Assert.Equal(2, global.Contatos.Total);
+
+            var corteAntigo = await Consultar(admin, relatorio + "visao-geral?inicio=2025-10-01&fim=2025-10-02");
+            Assert.Equal(0, corteAntigo.Totais.Quitados);
+            Assert.Equal(350, corteAntigo.Totais.Pendente);
+
+            var diario = await Consultar(admin, relatorio + "diario" + periodo);
+            Assert.Equal(new DateOnly(2025, 10, 1), diario.Dias[0].Data);
+            Assert.Equal(100, diario.Dias[0].Carteira);
+            Assert.Equal(250, diario.Dias[1].Carteira);
+            Assert.Equal(200, diario.Dias[1].Recuperado);
+            Assert.Equal(400, diario.Dias[2].Carteira);
+            Assert.Equal(400, diario.Dias[3].Recuperado);
+            Assert.Equal(600, diario.TotaisDiarios.Recuperado);
+            Assert.Equal(3, diario.TotaisDiarios.Contatos);
+
+            var restrito = await Consultar(cobrador, relatorio + "produtividade" + periodo);
+            Assert.Equal(350, restrito.Totais.Carteira);
+            Assert.Equal(1, restrito.Contatos.Total);
+            Assert.Equal(1, Assert.Single(restrito.Produtividade).CobradorId);
+            Assert.Equal(1, Assert.Single(restrito.Produtividade).Contatos.Ligacao);
+            Assert.Single(restrito.Opcoes.Cobradores);
+
+            var etiquetas = await Consultar(admin, relatorio + "etiquetas?semPeriodo=true");
+            var marcado = Assert.Single(etiquetas.Negocios, n => n.Etiqueta == "Boleto enviado");
+            Assert.Equal("Quitado", marcado.Etapa);
+            Assert.Equal("11.222.333", marcado.Apolice);
+            Assert.Equal(new DateOnly(2025, 9, 24), marcado.LiberadoEm);
+            var semEtiqueta = await Consultar(admin, relatorio + "etiquetas?semPeriodo=true&etiqueta=sem-etiqueta");
+            Assert.All(semEtiqueta.Negocios, n => Assert.Null(n.Etiqueta));
+            Assert.Equal(3, semEtiqueta.Negocios.Count);
+            using var excel = await admin.GetAsync(relatorio + "etiquetas/excel?semPeriodo=true");
+            Assert.Equal(HttpStatusCode.OK, excel.StatusCode);
+            Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excel.Content.Headers.ContentType?.MediaType);
+
+            Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync(relatorio + "meta", new MetaIndicadores(55.25m))).StatusCode);
+            var atual = await Consultar(admin, relatorio + "visao-geral" + periodo);
+            Assert.Equal(55.25m, atual.MetaPercentual);
+            Assert.Equal(414.38m, atual.Totais.Meta);
+        }
+        finally
+        {
+            await db.ExecuteAsync("DROP SCHEMA crm, seguranca CASCADE;");
+        }
+    }
+
+    private static async Task<RelatorioIndicadores> Consultar(HttpClient cliente, string rota) =>
+        Assert.IsType<RelatorioIndicadores>(await cliente.GetFromJsonAsync<RelatorioIndicadores>(rota));
+
+    private static HttpClient Cliente(WebApplication app, string perfil)
+    {
+        var cliente = app.GetTestClient();
+        cliente.DefaultRequestHeaders.Add("X-Test-Access", perfil);
+        return cliente;
+    }
+
+    private static async Task<WebApplication> IniciarApp(string conexao)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Configuration["ConnectionStrings:DefaultConnection"] = conexao;
+        builder.Services.AddScoped<IndicadoresServico>();
+        builder.Services.AddControllers().AddApplicationPart(typeof(IndicadoresController).Assembly);
+        builder.Services.AddAuthentication("teste")
+            .AddScheme<AuthenticationSchemeOptions, AuthTeste>("teste", _ => { });
+        builder.Services.AddAuthorization(options =>
+        {
+            options.DefaultPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim("crm").Build();
+            options.AddPolicy("Administrador", policy => policy.RequireClaim("crm").RequireRole("admin"));
+        });
+        var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapControllers();
+        await app.StartAsync();
+        return app;
+    }
+
+    private sealed class AuthTeste(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            var perfil = Request.Headers["X-Test-Access"].ToString();
+            if (perfil.Length == 0) return Task.FromResult(AuthenticateResult.NoResult());
+            var admin = perfil == "admin";
+            var identidade = new ClaimsIdentity([new Claim(ClaimTypes.Role, perfil)], Scheme.Name);
+            if (perfil != "sem-acesso")
+            {
+                identidade.AddClaim(new Claim("crm", "1"));
+                Context.Items["UsuarioAcesso"] = new UsuarioAcesso(admin ? 2 : 1, "Cobrador Teste", "", "", true, admin,
+                    true, false, false, false, false, false, false);
+            }
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identidade), Scheme.Name)));
+        }
+    }
+
+    private const string BaseDeTeste = """
+        CREATE SCHEMA crm;
+        CREATE SCHEMA seguranca;
+        CREATE TABLE seguranca.usuario (id bigint PRIMARY KEY, nome text);
+        INSERT INTO seguranca.usuario VALUES (1, 'Cobrador Teste A'), (2, 'Cobrador Teste B');
+        CREATE TABLE crm.negocio_etapa (id bigint PRIMARY KEY, codigo text, nome text, classificacao text);
+        INSERT INTO crm.negocio_etapa VALUES
+            (1, 'nova_posicao', 'Nova Posição', 'aberta'), (2, 'quitado', 'Quitado', 'fechada_positiva'),
+            (3, 'encerrado_sem_pagamento', 'Encerrado sem Pagamento', 'fechada_negativa');
+        CREATE TABLE crm.etiqueta_negocio (id bigint PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(), nome text, nome_normalizado text);
+        INSERT INTO crm.etiqueta_negocio (id, nome, nome_normalizado) VALUES (1, 'Boleto enviado', 'boleto enviado');
+        CREATE TABLE crm.negocio (
+            id bigint PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(), valor numeric, origem text,
+            operador_id bigint, competencia_int int DEFAULT 202510, etapa_id bigint, data_fim_cobranca date,
+            etiqueta_id bigint, ativo bool DEFAULT true, deleted_at timestamptz, created_at timestamptz, updated_at timestamptz
+        );
+        INSERT INTO crm.negocio (id, valor, origem, operador_id, etapa_id, etiqueta_id, created_at, updated_at) VALUES
+            (1, 200, 'Estipulante Teste 11.222.333', 1, 2, 1, '2025-09-23 12:00Z', '2025-10-04 18:00Z'),
+            (2, 100, 'Estipulante Teste 11.222.333', 1, 1, NULL, '2025-10-02 01:30Z', '2025-10-02 01:30Z'),
+            (3, 400, 'Grupo Teste', 2, 2, NULL, '2025-10-01 14:00Z', '2025-10-06 15:00Z'),
+            (4, 250, '', 1, 3, NULL, '2025-10-02 15:00Z', '2025-10-03 15:00Z');
+        CREATE TABLE crm.importacao_operacao (id bigint PRIMARY KEY, data_hora timestamptz, resultado text, tipo_operacao text);
+        INSERT INTO crm.importacao_operacao VALUES
+            (1, '2025-09-24 14:00Z', 'SUCESSO', 'IMPORTACAO'), (2, '2025-10-03 17:00Z', 'SUCESSO', 'IMPORTACAO'),
+            (3, '2025-10-04 17:00Z', 'SUCESSO', 'IMPORTACAO');
+        CREATE TABLE crm.importacao_negocio (negocio_id bigint, importacao_operacao_id bigint);
+        INSERT INTO crm.importacao_negocio VALUES (1, 1), (3, 2), (3, 3);
+        CREATE TABLE crm.negocio_historico (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, negocio_id bigint, tipo_evento text,
+            etapa_anterior_id bigint, etapa_nova_id bigint, ocorrido_em timestamptz
+        );
+        INSERT INTO crm.negocio_historico (negocio_id, tipo_evento, etapa_anterior_id, etapa_nova_id, ocorrido_em) VALUES
+            (1, 'criado', NULL, 1, '2025-09-23 12:00Z'),
+            (1, 'mudanca_etapa', 1, 2, '2025-10-03 01:00Z'),
+            (3, 'criado', NULL, 1, '2025-10-01 14:00Z'),
+            (3, 'mudanca_etapa', 1, 2, '2025-10-04 12:00Z'),
+            (3, 'mudanca_etapa', 2, 1, '2025-10-05 12:00Z'),
+            (3, 'mudanca_etapa', 1, 2, '2025-10-06 12:00Z'),
+            (4, 'criado', NULL, 1, '2025-10-02 15:00Z'),
+            (4, 'mudanca_etapa', 1, 3, '2025-10-03 15:00Z');
+        CREATE TABLE crm.atividade (negocio_id bigint, usuario_id bigint, ocorrido_em timestamptz, tipo text, titulo text, descricao text);
+        INSERT INTO crm.atividade VALUES
+            (2, 1, '2025-10-02 13:00Z', 'ligacao', 'Ligação teste', NULL),
+            (4, 2, '2025-10-02 13:01Z', 'whatsapp', 'Mensagem inicial enviada', 'Mensagem inicial aceita pela Sisnetsul.'),
+            (2, 1, '2025-10-03 13:00Z', 'pagamento', 'Pagamento teste', NULL);
+        CREATE TABLE crm.voip_chamada (negocio_id bigint, usuario_id bigint, criado_em timestamptz, status text);
+        INSERT INTO crm.voip_chamada VALUES (2, 1, '2025-10-02 13:01Z', 'aceito'), (2, 1, '2025-10-02 16:00Z', 'erro');
+        CREATE TABLE crm.whatsapp_disparo (id bigint, usuario_id bigint, concluido_em timestamptz);
+        CREATE TABLE crm.whatsapp_disparo_destinatario (disparo_id bigint, negocio_id bigint, criado_em timestamptz, status text);
+        INSERT INTO crm.whatsapp_disparo VALUES (1, 2, '2025-10-02 13:00Z');
+        INSERT INTO crm.whatsapp_disparo_destinatario VALUES (1, 2, '2025-10-02 12:55Z', 'aceito_fornecedor');
+        CREATE TABLE crm.sms_disparo (id bigint, usuario_id bigint);
+        CREATE TABLE crm.sms_destinatario (disparo_id bigint, negocio_id bigint, criado_em timestamptz, status text);
+        INSERT INTO crm.sms_disparo VALUES (1, 1);
+        INSERT INTO crm.sms_destinatario VALUES
+            (1, 1, '2025-10-03 14:00Z', 'aceito'), (1, NULL, '2025-10-03 14:00Z', 'aceito');
+        """;
+}

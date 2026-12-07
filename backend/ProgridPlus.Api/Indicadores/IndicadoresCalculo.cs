@@ -1,0 +1,215 @@
+using ProgridPlus.Api.Importacoes;
+
+namespace ProgridPlus.Api.Indicadores;
+
+internal static class IndicadoresCalculo
+{
+    internal const decimal MetaPadrao = 70;
+    private const string SemVinculo = "Sem vínculo";
+    private const int TamanhoPagina = 50;
+    private static readonly TimeZoneInfo Fuso = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
+
+    internal static (DateOnly? Inicio, DateOnly Corte) Validar(string aba, IndicadoresFiltro filtro)
+    {
+        if (aba is not ("visao-geral" or "estipulantes" or "diario" or "produtividade" or "etiquetas"))
+            throw new ArgumentException("Aba de indicadores inválida.");
+        if (filtro.Etiqueta is { Length: > 0 } etiqueta && etiqueta != "sem-etiqueta" && !Guid.TryParse(etiqueta, out _))
+            throw new ArgumentException("Filtro de etiqueta inválido.");
+
+        var hoje = Dia(DateTime.UtcNow);
+        if (aba == "etiquetas" && filtro.SemPeriodo)
+            return (null, hoje);
+
+        var fim = filtro.Fim ?? hoje;
+        var inicio = filtro.Inicio ?? new DateOnly(fim.Year, fim.Month, 1);
+        if (inicio.Year < 2000 || inicio > fim || fim > hoje)
+            throw new ArgumentException("Informe um período válido até hoje.");
+        return (inicio, fim);
+    }
+
+    internal static DateTime InicioUtc(DateOnly data)
+    {
+        var inicio = data.ToDateTime(TimeOnly.MinValue);
+        // Em São Paulo, a entrada do horário de verão já pulou diretamente de 23h59 para 01h.
+        if (Fuso.IsInvalidTime(inicio))
+            inicio = inicio.AddHours(1);
+        return TimeZoneInfo.ConvertTimeToUtc(inicio, Fuso);
+    }
+
+    internal static DateOnly Dia(DateTime utc) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, Fuso));
+
+    internal static RelatorioIndicadores Gerar(string aba, IndicadoresFiltro filtro, (DateOnly? Inicio, DateOnly Corte) periodo,
+        decimal meta, long? escopo, IEnumerable<NegocioIndicadorLinha> negocios,
+        IEnumerable<ContatoIndicadorLinha> contatos, bool exportar = false)
+    {
+        var (inicio, corte) = periodo;
+        var baseVisivel = negocios.Where(n => escopo == null || n.OperadorId == escopo)
+            .Select(n => new Item(n)).ToArray();
+        var dimensoes = baseVisivel.Where(n => Coincide(n.ChaveEstipulante, filtro.Estipulante)
+            && Coincide(n.Apolice, filtro.Apolice)
+            && (filtro.Competencia is null || n.Linha.Competencia == filtro.Competencia)
+            && CorrespondeEtiqueta(n.Linha.EtiquetaId, filtro.Etiqueta)).ToArray();
+        var filtrados = dimensoes.Where(n => filtro.Cobrador is null || n.Linha.OperadorId == filtro.Cobrador).ToArray();
+        var coorte = filtrados.Where(n => NoPeriodo(n.Liberacao, inicio, corte)).ToArray();
+
+        var idsVisiveis = baseVisivel.Select(n => n.Linha.Id).ToHashSet();
+        var contatosVisiveis = Deduplicar(contatos.Where(c => idsVisiveis.Contains(c.NegocioId)
+            && (escopo == null || c.UsuarioId == escopo) && NoPeriodo(Dia(c.OcorridoEm), inicio, corte)));
+        var negociosDosContatos = aba switch
+        {
+            "diario" => filtrados.Where(n => n.Liberacao <= corte),
+            "produtividade" => dimensoes.Where(n => NoPeriodo(n.Liberacao, inicio, corte)),
+            _ => coorte.AsEnumerable(),
+        };
+        var porId = negociosDosContatos.ToDictionary(n => n.Linha.Id);
+        var contatosDoRecorte = contatosVisiveis.Where(c => porId.ContainsKey(c.NegocioId)
+            && (aba != "produtividade" || filtro.Cobrador is null || c.UsuarioId == filtro.Cobrador)).ToArray();
+
+        var totais = Somar(coorte, meta);
+        var grupos = aba is "visao-geral" or "estipulantes" ? Grupos(coorte, totais.Carteira, meta) : [];
+        var dias = aba is "visao-geral" or "diario"
+            ? Dias(inicio!.Value, corte, aba == "diario" ? filtrados : coorte, contatosDoRecorte, soQuitadosNoCorte: aba == "visao-geral")
+            : [];
+        var produtividade = aba == "produtividade" ? Produtividade(coorte, contatosDoRecorte, meta) : [];
+        var totalPaginas = Math.Max(1, (coorte.Length + TamanhoPagina - 1) / TamanhoPagina);
+        var pagina = Math.Clamp(filtro.Pagina, 1, totalPaginas);
+
+        NegocioIndicadores[] itens = [];
+        if (aba == "etiquetas")
+        {
+            IEnumerable<Item> ordenados = coorte.OrderByDescending(n => n.Linha.LiberadoEm).ThenBy(n => n.Linha.PublicId);
+            if (!exportar)
+                ordenados = ordenados.Skip((pagina - 1) * TamanhoPagina).Take(TamanhoPagina);
+            itens = ordenados.Select(n => new NegocioIndicadores(n.Linha.PublicId, n.Linha.Etapa, n.Operador,
+                n.Estipulante, n.NomeApolice, n.Linha.Competencia, n.Linha.Valor, n.Linha.Etiqueta, n.Liberacao)).ToArray();
+        }
+
+        var opcoes = new OpcoesIndicadores(
+            Opcoes(baseVisivel.Select(n => new OpcaoIndicador(n.ChaveEstipulante, n.Estipulante))),
+            Opcoes(baseVisivel.Select(n => new OpcaoIndicador(n.Apolice, n.NomeApolice))),
+            Opcoes(baseVisivel.Where(n => n.Linha.OperadorId.HasValue)
+                .Select(n => new OpcaoIndicador(n.Linha.OperadorId!.Value.ToString(), n.Operador))
+                .Concat(aba == "produtividade" ? contatosVisiveis.Select(c => new OpcaoIndicador(c.UsuarioId.ToString(), c.Usuario)) : [])),
+            Opcoes(baseVisivel.Where(n => n.Linha.EtiquetaId != null)
+                .Select(n => new OpcaoIndicador(n.Linha.EtiquetaId.ToString()!, n.Linha.Etiqueta!))),
+            baseVisivel.Select(n => n.Linha.Competencia).Distinct().OrderDescending().ToArray());
+        var atendidos = contatosDoRecorte.Select(c => porId[c.NegocioId].ChaveEstipulante)
+            .Where(chave => chave != SemVinculo).Distinct().Count();
+        return new RelatorioIndicadores(inicio, corte, meta, totais, ContarContatos(contatosDoRecorte), atendidos,
+            contatosDoRecorte.Select(c => c.UsuarioId).Distinct().Count(), opcoes, grupos, dias,
+            new TotaisDiariosIndicadores(dias.Sum(d => d.Carteira), dias.Sum(d => d.Recuperado),
+                dias.Sum(d => d.Contatos), dias.Sum(d => d.Quitados)), produtividade,
+            itens, pagina, totalPaginas);
+    }
+
+    private static bool NoPeriodo(DateOnly data, DateOnly? inicio, DateOnly corte) =>
+        data <= corte && (inicio is null || data >= inicio.Value);
+
+    private static bool Coincide(string chave, string? filtro) =>
+        string.IsNullOrEmpty(filtro) || chave == filtro;
+
+    private static bool CorrespondeEtiqueta(Guid? etiqueta, string? filtro) =>
+        string.IsNullOrEmpty(filtro) || (filtro == "sem-etiqueta"
+            ? etiqueta is null
+            : Guid.TryParse(filtro, out var id) && etiqueta == id);
+
+    private static OpcaoIndicador[] Opcoes(IEnumerable<OpcaoIndicador> opcoes) =>
+        opcoes.DistinctBy(o => o.Valor).OrderBy(o => o.Nome, StringComparer.Create(new("pt-BR"), true)).ToArray();
+
+    internal static ContatoIndicadorLinha[] Deduplicar(IEnumerable<ContatoIndicadorLinha> contatos)
+    {
+        var resultado = new List<ContatoIndicadorLinha>();
+        foreach (var grupo in contatos.GroupBy(c => (c.NegocioId, c.UsuarioId, c.Canal, Dia(c.OcorridoEm))))
+        {
+            var integracoes = grupo.Where(c => c.Integracao).OrderBy(c => c.OcorridoEm).ToArray();
+            resultado.AddRange(integracoes);
+            var indice = 0;
+            foreach (var manual in grupo.Where(c => !c.Integracao).OrderBy(c => c.OcorridoEm))
+            {
+                var limite = manual.OcorridoEm.AddMinutes(-2);
+                while (indice < integracoes.Length && integracoes[indice].OcorridoEm < limite)
+                    indice++;
+                if (indice == integracoes.Length || integracoes[indice].OcorridoEm > manual.OcorridoEm.AddMinutes(2))
+                    resultado.Add(manual);
+            }
+        }
+        return resultado.ToArray();
+    }
+
+    private static decimal? Percentual(decimal valor, decimal baseCalculo) =>
+        baseCalculo == 0 ? null : 100 * valor / baseCalculo;
+
+    private static TotaisIndicadores Somar(Item[] itens, decimal metaPercentual)
+    {
+        var carteira = itens.Sum(n => n.Linha.Valor);
+        var quitados = itens.Where(n => n.Linha.QuitadoNoCorte).ToArray();
+        var recuperado = quitados.Sum(n => n.Linha.Valor);
+        var encerrado = itens.Where(n => n.Linha.CodigoNoCorte == "encerrado_sem_pagamento").Sum(n => n.Linha.Valor);
+        var meta = decimal.Round(carteira * metaPercentual / 100, 2, MidpointRounding.AwayFromZero);
+        var prazos = itens.Select(n => n.Linha.Prazo).OfType<DateTime>().Select(DateOnly.FromDateTime).ToArray();
+        return new TotaisIndicadores(carteira, recuperado, Math.Max(0, carteira - recuperado - encerrado),
+            encerrado, Percentual(recuperado, carteira), meta, Percentual(recuperado, meta),
+            quitados.Length == 0 ? null : recuperado / quitados.Length, itens.Length, quitados.Length,
+            itens.Count(n => n.Linha.Boleto), prazos.Length == 0 ? null : prazos.Min(),
+            prazos.Length == 0 ? null : prazos.Max(), itens.Length - prazos.Length);
+    }
+
+    private static GrupoIndicadores[] Grupos(Item[] itens, decimal carteira, decimal meta) =>
+        itens.GroupBy(n => n.ChaveEstipulante).Select(grupo =>
+        {
+            var totais = Somar(grupo.ToArray(), meta);
+            var apolices = grupo.GroupBy(n => n.Apolice).Select(apolice =>
+            {
+                var subtotal = Somar(apolice.ToArray(), meta);
+                return new GrupoIndicadores(apolice.Key, apolice.First().NomeApolice, subtotal,
+                    Percentual(subtotal.Carteira, carteira), []);
+            }).OrderByDescending(a => a.Totais.Carteira).ThenBy(a => a.Nome).ToArray();
+            return new GrupoIndicadores(grupo.Key, grupo.First().Estipulante, totais,
+                Percentual(totais.Carteira, carteira), apolices);
+        }).OrderByDescending(g => g.Totais.Carteira).ThenBy(g => g.Nome).ToArray();
+
+    private static DiaIndicadores[] Dias(DateOnly inicio, DateOnly fim, Item[] itens, ContatoIndicadorLinha[] contatos, bool soQuitadosNoCorte)
+    {
+        var entradas = itens.GroupBy(n => n.Liberacao).ToDictionary(g => g.Key, g => g.Sum(n => n.Linha.Valor));
+        var quitados = itens.Where(n => n.Linha.QuitadoEm.HasValue && (!soQuitadosNoCorte || n.Linha.QuitadoNoCorte))
+            .GroupBy(n => Dia(n.Linha.QuitadoEm!.Value))
+            .ToDictionary(g => g.Key, g => (Valor: g.Sum(n => n.Linha.Valor), Quantidade: g.Count()));
+        var porDia = contatos.GroupBy(c => Dia(c.OcorridoEm)).ToDictionary(g => g.Key, g => g.Count());
+        return Enumerable.Range(inicio.DayNumber, fim.DayNumber - inicio.DayNumber + 1)
+            .Select(numero =>
+            {
+                var dia = DateOnly.FromDayNumber(numero);
+                var (valor, quantidade) = quitados.GetValueOrDefault(dia);
+                return new DiaIndicadores(dia, entradas.GetValueOrDefault(dia), valor, porDia.GetValueOrDefault(dia), quantidade);
+            }).ToArray();
+    }
+
+    private static ContatosIndicadores ContarContatos(ContatoIndicadorLinha[] contatos) =>
+        new(contatos.Count(c => c.Canal == "ligacao"), contatos.Count(c => c.Canal == "whatsapp"),
+            contatos.Count(c => c.Canal == "sms"), contatos.Length);
+
+    private static ProdutividadeIndicadores[] Produtividade(Item[] carteira, ContatoIndicadorLinha[] contatos, decimal meta)
+    {
+        var porResponsavel = carteira.ToLookup(n => n.Linha.OperadorId);
+        var porAutor = contatos.ToLookup(c => (long?)c.UsuarioId);
+        return porResponsavel.Select(g => g.Key).Union(porAutor.Select(g => g.Key)).Select(id =>
+        {
+            var itens = porResponsavel[id].ToArray();
+            var eventos = porAutor[id].ToArray();
+            var nome = itens.FirstOrDefault()?.Operador ?? eventos.First().Usuario;
+            return new ProdutividadeIndicadores(id, nome, Somar(itens, meta), ContarContatos(eventos));
+        }).OrderBy(p => p.Cobrador).ToArray();
+    }
+
+    private sealed class Item(NegocioIndicadorLinha linha)
+    {
+        public NegocioIndicadorLinha Linha { get; } = linha;
+        public DateOnly Liberacao { get; } = Dia(linha.LiberadoEm);
+        public string Estipulante { get; } = string.IsNullOrWhiteSpace(linha.Origem) ? SemVinculo : linha.Origem.Trim();
+        public string ChaveEstipulante { get; } = string.IsNullOrWhiteSpace(linha.Origem) ? SemVinculo : linha.Origem.Trim().ToUpperInvariant();
+        public string Apolice { get; } = string.IsNullOrWhiteSpace(linha.Origem) ? SemVinculo : ImportacaoNegociosServico.ChaveApolice(linha.Origem);
+        public string NomeApolice => Apolice == ChaveEstipulante ? Estipulante : Apolice;
+        public string Operador => string.IsNullOrWhiteSpace(Linha.Operador) ? "Sem responsável" : Linha.Operador;
+    }
+}

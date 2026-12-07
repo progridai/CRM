@@ -503,7 +503,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
     private static string ChaveTexto(string? valor) => (valor ?? string.Empty).Trim().ToUpperInvariant();
 
-    private static string ChaveApolice(string origem)
+    internal static string ChaveApolice(string origem)
     {
         var numero = NumeroApoliceRegex().Match(origem);
         return numero.Success ? numero.Value : ChaveTexto(origem);
