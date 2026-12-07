@@ -43,6 +43,11 @@ export const historicoVersoes: Versao[] = [
       },
       {
         categoria: 'melhoria',
+        titulo: 'Abra o Kanban de negócios mais rápido',
+        texto: 'As colunas mostram os primeiros cartões e você pode ver os próximos com Carregar mais. Os filtros e os totais continuam considerando todos os negócios da coluna.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Confira as mensagens antes de enviar pelo WhatsApp',
         texto: 'Ao trocar de modelo, os dados disponíveis são preenchidos automaticamente. A mensagem pode reunir várias parcelas e mostrar os nomes dos seguros sem os códigos das apólices. No envio em massa, use Todas as mensagens para buscar e conferir o texto de cada cliente.',
       },
