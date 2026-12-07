@@ -1,6 +1,5 @@
 using Dapper;
 using Npgsql;
-using ProgridPlus.Api.Contatos;
 
 namespace ProgridPlus.Api.Negocios;
 
@@ -38,16 +37,47 @@ public sealed class NegociosConsulta
         )
         """;
 
-    private const string QueryNegocios = $"""
+    private const string QueryNegocios = """
         WITH ultima_recuperacao AS (
-            SELECT
-                h.negocio_id,
-                MAX(h.ocorrido_em) AS recuperado_em
+            SELECT h.negocio_id, MAX(h.ocorrido_em) AS recuperado_em
             FROM crm.negocio_historico h
             INNER JOIN crm.negocio_etapa etapa_historico
                 ON etapa_historico.id = h.etapa_nova_id
                AND etapa_historico.classificacao = 'fechada_positiva'
             GROUP BY h.negocio_id
+        ),
+        meses_cobranca AS (
+            SELECT i.negocio_id,
+                   ARRAY_AGG(DISTINCT o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')
+                             ORDER BY o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')) AS meses
+            FROM crm.importacao_negocio i
+            INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
+            WHERE o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
+                AND i.encerrado_por_operacao_id IS NULL
+            GROUP BY i.negocio_id
+        ),
+        atividades AS (
+            SELECT a.negocio_id, COUNT(*) AS total
+            FROM crm.atividade a
+            GROUP BY a.negocio_id
+        ),
+        telefone AS (
+            SELECT DISTINCT ON (pc.pessoa_id) pc.pessoa_id, pc.valor
+            FROM core.pessoa_contato pc
+            WHERE UPPER(pc.tipo_contato) IN ('CELULAR', 'TELEFONE')
+              AND pc.ativo = true
+              AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
+            ORDER BY pc.pessoa_id, pc.principal DESC,
+              CASE UPPER(pc.tipo_contato) WHEN 'CELULAR' THEN 0 ELSE 1 END, pc.id
+        ),
+        email AS (
+            SELECT DISTINCT ON (pc.pessoa_id) pc.pessoa_id, BTRIM(pc.valor) AS valor
+            FROM core.pessoa_contato pc
+            WHERE pc.pessoa_id IS NOT NULL
+              AND UPPER(pc.tipo_contato) = 'EMAIL'
+              AND pc.ativo = true
+              AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
+            ORDER BY pc.pessoa_id, pc.principal DESC NULLS LAST, pc.id
         )
         SELECT
             n.public_id       AS PublicId,
@@ -56,7 +86,7 @@ public sealed class NegociosConsulta
             n.referencia      AS Referencia,
             n.competencia_mes AS CompetenciaMes,
             n.competencia_ano AS CompetenciaAno,
-            {MesesCobrancaSql} AS MesesCobranca,
+            COALESCE(mc.meses, ARRAY[]::text[]) AS MesesCobranca,
             n.origem          AS Origem,
             n.notas           AS Notas,
             n.data_vencimento::timestamp AS DataVencimento,
@@ -76,28 +106,9 @@ public sealed class NegociosConsulta
                 THEN EXTRACT(YEAR FROM AGE((CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date, p.data_nascimento))::int
             END               AS IdadeCliente,
             p.documento_principal AS Documento,
-            (
-                SELECT pc.valor 
-                FROM core.pessoa_contato pc 
-                WHERE pc.pessoa_id = cl.pessoa_id 
-                  AND UPPER(pc.tipo_contato) IN ('CELULAR', 'TELEFONE')
-                  AND pc.ativo = true 
-                  AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
-                ORDER BY
-                  pc.principal DESC,
-                  CASE UPPER(pc.tipo_contato)
-                    WHEN 'CELULAR' THEN 0
-                    ELSE 1
-                  END,
-                  pc.id
-                LIMIT 1
-            ) AS TelefonePrincipal,
-            {ContatoEmailComando.EmailEfetivo} AS EmailPrincipal,
-            (
-                SELECT COUNT(*)
-                FROM crm.atividade a
-                WHERE a.negocio_id = n.id
-            ) AS AtividadesCount,
+            tel.valor AS TelefonePrincipal,
+            em.valor AS EmailPrincipal,
+            COALESCE(atv.total, 0) AS AtividadesCount,
             etiqueta.public_id AS PublicId,
             etiqueta.nome AS Nome,
             etiqueta.cor AS Cor
@@ -108,6 +119,10 @@ public sealed class NegociosConsulta
         LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
         LEFT JOIN ultima_recuperacao ur ON ur.negocio_id = n.id
         LEFT JOIN crm.etiqueta_negocio etiqueta ON etiqueta.id = n.etiqueta_id
+        LEFT JOIN meses_cobranca mc ON mc.negocio_id = n.id
+        LEFT JOIN atividades atv ON atv.negocio_id = n.id
+        LEFT JOIN telefone tel ON tel.pessoa_id = cl.pessoa_id
+        LEFT JOIN email em ON em.pessoa_id = p.id
         WHERE n.ativo = true AND n.deleted_at IS NULL
         ORDER BY n.created_at DESC;
         """;
