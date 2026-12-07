@@ -5,7 +5,7 @@ import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, Credit
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
 import { useQuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
-import { getNameInitial } from '../../utils';
+import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
 import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 
@@ -898,12 +898,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                 className={`flex items-center justify-between py-2 cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-800/50 -mx-1 px-1 rounded transition-colors ${idx > 0 ? 'border-t border-slate-100 dark:border-slate-800/80' : ''}`}
                               >
                                 <div className="flex items-center gap-2 shrink-0">
-                                  <div
-                                    className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border shrink-0 bg-indigo-50 text-indigo-600 border-indigo-200"
-                                    title={`Responsável: ${negocio.nomeOperador?.trim() || 'Sem responsável'}`}
-                                  >
-                                    {getNameInitial(negocio.nomeOperador)}
-                                  </div>
+                                  <CobradorAvatar
+                                    operadorId={negocio.operadorId}
+                                    nomeOperador={negocio.nomeOperador}
+                                    className="h-5 w-5 text-[10px]"
+                                  />
                                   <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                                     {negocio.dataVencimento
                                       ? new Date(negocio.dataVencimento).toLocaleDateString('pt-BR', { timeZone: 'UTC' })
