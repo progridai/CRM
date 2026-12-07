@@ -67,3 +67,5 @@ export function useQuickActivityTemplates() {
     refresh: carregar
   };
 }
+
+export type QuickActivityTemplates = ReturnType<typeof useQuickActivityTemplates>;

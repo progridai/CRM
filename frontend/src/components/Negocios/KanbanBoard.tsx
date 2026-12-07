@@ -3,7 +3,7 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 import { createPortal } from 'react-dom';
 import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronDown, ChevronLeft } from 'lucide-react';
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
-import { useQuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
+import type { QuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
@@ -11,6 +11,7 @@ import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 
 interface KanbanBoardProps {
   etapas: EtapaDto[];
+  atalhos: QuickActivityTemplates;
   negocios: NegocioDto[];
   onCardClick: (negocio: NegocioDto) => void;
   onGerenciarEtiqueta: (negocio: NegocioDto) => void;
@@ -23,6 +24,7 @@ interface KanbanBoardProps {
 
 type ActivityType = 'whatsapp' | 'ligacao' | 'pagamento' | 'anotacao';
 const LIMITE_NEGOCIOS_ATIVIDADE = 50;
+const CARTOES_POR_VEZ = 40;
 const estiloCheckboxDestino = 'size-4 shrink-0 cursor-pointer accent-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed dark:accent-indigo-400';
 
 const formatCurrency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format;
@@ -98,8 +100,9 @@ function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: 
   );
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
+  const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[]>([]);
   const [loadingAtividades, setLoadingAtividades] = useState(false);
@@ -199,7 +202,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
     };
   }, [openGroup, panelMode, panelAnchor]);
 
-  const { templates: shortcuts, loading: loadingShortcuts } = useQuickActivityTemplates();
+  const { templates: shortcuts, loading: loadingShortcuts } = atalhos;
 
   useEffect(() => {
     if (!openGroup) return;
@@ -321,6 +324,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
         {etapas.map((etapa) => {
           const { grupos, totalValor, quantidade } = colunas.get(etapa.codigo) ?? { grupos: [], totalValor: 0, quantidade: 0 };
 
+          const limite = limitesPorEtapa[etapa.codigo] ?? CARTOES_POR_VEZ;
+
           // Fallback para cor_hex vazio
           const color = etapa.corHex || '#94a3b8';
           
@@ -373,7 +378,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                       Nenhum negócio
                     </span>
                   </div>
-                ) : grupos.map(({ chave, grupo, totalGrupo }) => {
+                ) : grupos.slice(0, limite).map(({ chave, grupo, totalGrupo }) => {
                       const totalAtividades = grupo.reduce((acc, n) => acc + (n.atividadesCount || 0), 0);
                       const primeiro = grupo[0];
                       const ids = grupo.map(negocio => negocio.publicId);
@@ -940,6 +945,19 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                         </div>
                       );
                 })}
+                {limite < grupos.length && (
+                  <button
+                    type="button"
+                    onClick={() => setLimitesPorEtapa(atuais => ({
+                      ...atuais,
+                      [etapa.codigo]: (atuais[etapa.codigo] ?? CARTOES_POR_VEZ) + CARTOES_POR_VEZ,
+                    }))}
+                    aria-label={`Carregar mais cartões em ${etapa.nome}`}
+                    className="mx-1 my-1 shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-slate-800"
+                  >
+                    Carregar mais ({grupos.length - limite} restantes)
+                  </button>
+                )}
               </div>
               </section>
             </div>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
+import { useQuickActivityTemplates } from '../hooks/useQuickActivityTemplates';
 import { GerenciarEtiquetaModal } from '../components/Negocios/GerenciarEtiquetaModal';
 import { useSearchParams } from 'react-router-dom';
 import { listarEtapas, listarNegocios, moverEtapa, type EtapaDto, type NegocioDto } from '../services/negociosService';
@@ -20,6 +21,7 @@ import type { NegociosSort, ViewMode } from '../types';
 
 export const NegociosPage: React.FC = () => {
   const { user } = useAuth();
+  const atalhos = useQuickActivityTemplates();
   const [negocioEtiquetaId, setNegocioEtiquetaId] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const operadorFiltroInicial = searchParams.get('operador')?.trim();
@@ -178,6 +180,7 @@ export const NegociosPage: React.FC = () => {
           onCardClick={setSelectedNegocio}
           onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
           onDropCard={handleDropCards}
+          atalhos={atalhos}
           onOpenQuickActivitiesManager={() => setQuickActivitiesOpen(true)}
           onOpenWhatsApp={setWhatsAppNegocioIds}
           onAtividadeRegistrada={carregarDados}
@@ -227,6 +230,7 @@ export const NegociosPage: React.FC = () => {
       )}
 
       <QuickActivitiesDrawer 
+        atalhos={atalhos}
         isOpen={quickActivitiesOpen} 
         onClose={() => setQuickActivitiesOpen(false)} 
       />
