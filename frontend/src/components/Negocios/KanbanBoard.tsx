@@ -45,6 +45,59 @@ function resumirCompetenciasAntigas(grupo: NegocioDto[], primeiroMesRecente: num
   return { quantidade: competencias.size, maisAntiga };
 }
 
+function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: string }) {
+  const texto = useRef<HTMLParagraphElement>(null);
+  const descricaoId = useId();
+  const [expandida, setExpandida] = useState(false);
+  const [truncada, setTruncada] = useState(false);
+  const podeExpandir = truncada || /[\r\n]/.test(descricao.trim());
+
+  useLayoutEffect(() => {
+    const elemento = texto.current;
+    if (!elemento || expandida) return;
+
+    const medir = () => setTruncada(elemento.scrollWidth > elemento.clientWidth);
+    medir();
+    const observer = new ResizeObserver(medir);
+    observer.observe(elemento);
+    document.fonts.addEventListener('loadingdone', medir);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', medir);
+    };
+  }, [descricao, expandida]);
+
+  return (
+    <>
+      <p
+        id={descricaoId}
+        ref={texto}
+        className={`mt-0.5 text-[11px] leading-4 text-slate-500 dark:text-slate-400 ${
+          expandida ? 'whitespace-pre-wrap wrap-anywhere' : 'truncate'
+        }`}
+      >
+        {descricao}
+      </p>
+      {(podeExpandir || expandida) && (
+        <button
+          type="button"
+          aria-controls={descricaoId}
+          aria-expanded={expandida}
+          aria-label={`${expandida ? 'Ver menos' : 'Ver mais'} sobre ${titulo}`}
+          onClick={event => {
+            event.stopPropagation();
+            setExpandida(atual => !atual);
+          }}
+          className="mt-0.5 inline-flex cursor-pointer items-center gap-0.5 rounded text-[10px] font-medium text-indigo-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 after:absolute after:inset-0 dark:text-indigo-400"
+        >
+          {expandida ? 'Ver menos' : 'Ver mais'}
+          <ChevronDown aria-hidden="true" className={`size-3 ${expandida ? 'rotate-180' : ''}`} />
+        </button>
+      )}
+    </>
+  );
+}
+
 export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -545,9 +598,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       <span className="text-xs text-slate-500">Nenhuma atividade registrada</span>
                                     </div>
                                   ) : (
-                                    <div className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+                                    <div className="shrink-0 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
                                       {groupAtividades.map(ativ => (
-                                        <div key={ativ.publicId} className="flex items-start gap-2.5 px-3 py-2.5">
+                                        <div key={ativ.publicId} className="relative flex items-start gap-2.5 px-3 py-2.5">
                                           <div className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
                                             ativ.tipo === 'whatsapp' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400' :
                                             ativ.tipo === 'ligacao' ? 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-400' :
@@ -567,11 +620,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                                 {new Date(ativ.ocorridoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
                                               </time>
                                             </div>
-                                            {ativ.descricao && (
-                                              <p className="mt-0.5 truncate text-[11px] leading-4 text-slate-500 dark:text-slate-400" title={ativ.descricao}>
-                                                {ativ.descricao}
-                                              </p>
-                                            )}
+                                            {ativ.descricao && <DescricaoAtividade descricao={ativ.descricao} titulo={ativ.titulo} />}
                                             <p className="mt-1 truncate text-[9px] text-slate-400">
                                               {ativ.tipo.charAt(0).toUpperCase() + ativ.tipo.slice(1)} · {ativ.nomeUsuario}
                                             </p>
