@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import { ChevronDown, Loader2, MessageCircle, Send, X } from 'lucide-react';
 import type { WhatsAppDisparoResumoDto, WhatsAppPreviewDto } from '../../services/whatsappService';
+import type { GrupoDisparo } from '../Negocios/gruposDisparo';
+import { resumirClientesSelecionados } from './clientesSelecionadosWhatsApp';
 import { filtrarTemplates, motivoBloqueioTemplate, rotuloVariavel } from './whatsappTemplates';
 import { ErroRequisicaoWhatsApp } from './ErroRequisicaoWhatsApp';
 import { bloqueioModelo, bloqueioPasso, passosWhatsApp, rotuloClientesSelecionados, type PassoWhatsApp } from './whatsappWizard';
@@ -12,6 +14,7 @@ import { CamposVariaveisWhatsApp, PreviaTextoWhatsApp, ResultadoDisparoWhatsApp,
 interface WhatsAppDisparoModalProps {
   isOpen: boolean;
   negocioIds: string[];
+  gruposSelecionados: GrupoDisparo[];
   tipo?: 'individual' | 'massa';
   tituloInicial?: string;
   onClose: () => void;
@@ -23,6 +26,7 @@ export const WhatsAppDisparoModal: React.FC<WhatsAppDisparoModalProps> = ({ isOp
 
 const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
   negocioIds,
+  gruposSelecionados,
   tipo,
   tituloInicial = 'Aviso de parcela em aberto',
   onClose,
@@ -170,17 +174,18 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                         onClick={() => setListaAberta((aberta) => !aberta)}
                         className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
-                        {rotuloClientesSelecionados(preview.selecionados)}
+                        {rotuloClientesSelecionados(gruposSelecionados.length)}
                         <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${listaAberta ? 'rotate-180' : ''}`} />
                       </button>
                       <ul id={idListaClientes} hidden={!listaAberta} className="max-h-52 divide-y divide-slate-100 overflow-y-auto border-t border-slate-100 px-3 dark:divide-slate-800 dark:border-slate-800">
-                        {listaAberta && preview.destinatarios.map((item) => (
-                          <li key={item.negocioPublicId} className="py-2 text-xs text-slate-700 dark:text-slate-200">{item.nome}</li>
-                        ))}
-                        {listaAberta && preview.itensExcluidos.map((item) => (
-                          <li key={item.negocioPublicId} className="flex flex-wrap items-baseline gap-x-2 py-2 text-xs text-slate-700 dark:text-slate-200">
+                        {listaAberta && resumirClientesSelecionados(gruposSelecionados, preview).map((item) => (
+                          <li key={item.chave} className="flex flex-wrap items-baseline gap-x-2 py-2 text-xs text-slate-700 dark:text-slate-200">
                             <span>{item.nome}</span>
-                            <span className="text-[11px] text-slate-600 dark:text-slate-400">Não receberá: {item.motivo.split(';', 1)[0]}</span>
+                            {item.motivos.length > 0 && (
+                              <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                                {item.apto ? 'Parte da seleção não será incluída' : 'Não receberá'}: {item.motivos.join(' · ')}
+                              </span>
+                            )}
                           </li>
                         ))}
                       </ul>

@@ -5,7 +5,7 @@ import { AlertCircle, CheckCircle2, Clock3, Eye, FileUp, History, Loader2, Messa
 import { useAuth } from '../auth/AuthProvider';
 import { formatarResultadoImportacaoTemplates } from '../components/WhatsApp/resultadoImportacaoTemplates';
 import { listarEtapas, listarMesesCobrancaNegocios, listarNegocios, type EtapaDto, type NegocioDto } from '../services/negociosService';
-import { DEFAULT_NEGOCIOS_FILTERS, resolverFiltrosNegocios } from '../components/Negocios/negociosIndicators';
+import { resolverMesCobrancaDisparo } from '../components/Negocios/gruposDisparo';
 import {
   importarTemplatesWhatsApp,
   listarDisparosWhatsApp,
@@ -73,11 +73,7 @@ export const WhatsAppPage: React.FC = () => {
         const catalogo = await obter(listarMesesCobrancaNegocios(signal), 'carregar os meses de cobrança', endpointMeses);
         if (signal.aborted || !catalogo) return;
 
-        const todos = DEFAULT_NEGOCIOS_FILTERS.mesCobranca;
-        const filtros = resolverFiltrosNegocios(catalogo.meses, {
-          mesCobranca: escolha === '' ? todos : escolha ?? catalogo.maisRecente ?? undefined,
-        });
-        mes = filtros.mesCobranca === todos ? '' : filtros.mesCobranca;
+        mes = resolverMesCobrancaDisparo(catalogo, escolha);
         if (escolha !== undefined && escolha !== mes) setMesEscolhido(undefined);
         setMesesCobranca(catalogo.meses);
       }
@@ -167,7 +163,7 @@ export const WhatsAppPage: React.FC = () => {
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"><MessageCircle className="h-5 w-5" /></span>
           <div><h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">WhatsApp</h1><p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Disparos de mensagens oficiais pela integração Sisnetsul.</p></div>
         </div>
-        <button type="button" onClick={() => void carregar(mesEscolhido)} disabled={loading} className="inline-flex h-9 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Atualizar</button>
+        <button type="button" onClick={() => { selecao.limparSelecao(); void carregar(mesEscolhido); }} disabled={loading} className="inline-flex h-9 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Atualizar</button>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -242,7 +238,7 @@ export const WhatsAppPage: React.FC = () => {
         </section>
       )}
 
-      <WhatsAppDisparoModal isOpen={modalOpen} negocioIds={selecao.selectedIdsParaDisparo} tipo="massa" onClose={() => setModalOpen(false)} onCompleted={() => { selecao.setSelectedIds([]); void carregar(mesEscolhido); }} />
+      <WhatsAppDisparoModal isOpen={modalOpen} negocioIds={selecao.selectedIdsParaDisparo} gruposSelecionados={selecao.gruposSelecionados} tipo="massa" onClose={() => setModalOpen(false)} onCompleted={() => { selecao.limparSelecao(); void carregar(mesEscolhido); }} />
 
       {(detail || loadingDetail) && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" onMouseDown={() => setDetail(null)}>
