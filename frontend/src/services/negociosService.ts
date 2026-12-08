@@ -44,6 +44,7 @@ export interface NegocioDto {
   competenciaMes: number;
   competenciaAno: number;
   mesesCobranca: string[];
+  oculto?: boolean;
   origem?: string;
   notas?: string;
   dataVencimento?: string;
@@ -94,10 +95,12 @@ export async function listarMesesCobrancaNegocios(signal?: AbortSignal): Promise
   return data;
 }
 
-export async function listarNegocios(signal?: AbortSignal, mesCobranca?: string): Promise<NegocioDto[]> {
+export async function listarNegocios(
+  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean },
+): Promise<NegocioDto[]> {
   const { data } = await api.get<NegocioDto[]>('/api/negocios', {
     signal,
-    params: mesCobranca ? { mesCobranca } : undefined,
+    params: { mesCobranca: mesCobranca || undefined, incluirOcultos: opcoes?.incluirOcultos || undefined },
   });
   return data;
 }

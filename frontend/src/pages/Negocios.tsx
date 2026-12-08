@@ -60,9 +60,10 @@ export const NegociosPage: React.FC = () => {
     : null;
   const negocioEtiqueta = negocios.find(negocio => negocio.publicId === negocioEtiquetaId);
   const clienteSelecionadoId = selectedNegocio?.clientePublicId;
+  const negocioSelecionadoOculto = Boolean(selectedNegocio?.oculto);
   const negociosCliente = useMemo(() => clienteSelecionadoId
-    ? negocios.filter(negocio => negocio.clientePublicId === clienteSelecionadoId)
-    : [], [clienteSelecionadoId, negocios]);
+    ? negocios.filter(negocio => negocio.clientePublicId === clienteSelecionadoId && Boolean(negocio.oculto) === negocioSelecionadoOculto)
+    : [], [clienteSelecionadoId, negocioSelecionadoOculto, negocios]);
   const ordenacaoDoKanban = sortMode === 'parcelas-desc' || sortMode === 'competencias-antigas-desc';
   const ordenacaoDaVista = viewMode === 'list' && ordenacaoDoKanban ? 'name-asc' : sortMode;
   const chaveVisualizacao = JSON.stringify([filtrosAplicados, ordenacaoDaVista]);
@@ -74,7 +75,7 @@ export const NegociosPage: React.FC = () => {
     consultaAtual.current = consulta;
     try {
       setErro(null);
-      const dataNegocios = await listarNegocios(consulta.signal);
+      const dataNegocios = await listarNegocios(consulta.signal, undefined, { incluirOcultos: true });
       if (consulta.signal.aborted) return;
       setNegocios(dataNegocios);
       setSelectedNegocio(atual => atual ? dataNegocios.find(item => item.publicId === atual.publicId) ?? atual : null);

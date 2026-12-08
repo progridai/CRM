@@ -16,6 +16,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
             LEFT JOIN core.pessoa p ON p.id = cl.pessoa_id
             """;
         return $"""
+        WITH meses_cobranca AS ({NegociosConsulta.ResumoVinculosMensaisSql})
         SELECT n.id, n.public_id AS PublicId, n.valor, n.origem, n.operador_id AS OperadorId,
                op.nome AS Operador, n.competencia_int AS Competencia, atual.nome AS Etapa,
                etapa_corte.codigo AS CodigoNoCorte,
@@ -23,7 +24,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
                (etapa_corte.codigo = 'quitado' AND etapa_corte.classificacao = 'fechada_positiva'
                    AND historico.ocorrido_em IS NOT NULL) AS QuitadoNoCorte,
                COALESCE(carga.data_hora, n.created_at) AS LiberadoEm,
-               {NegociosConsulta.MesesCobrancaSql} AS MesesCobranca,
+               COALESCE(mc.meses, ARRAY[]::text[]) AS MesesCobranca,
                n.data_fim_cobranca::timestamp AS Prazo,
                etiqueta.public_id AS EtiquetaId, etiqueta.nome AS Etiqueta,
                COALESCE(etiqueta.nome_normalizado = 'boleto enviado', false) AS Boleto{(incluirCliente ? colunasCliente : "")}
@@ -31,6 +32,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         {(incluirCliente ? vinculoCliente : "")}
         JOIN crm.negocio_etapa atual ON atual.id = n.etapa_id
         LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
+        LEFT JOIN meses_cobranca mc ON mc.negocio_id = n.id
         LEFT JOIN crm.etiqueta_negocio etiqueta ON etiqueta.id = n.etiqueta_id
         LEFT JOIN LATERAL (
             SELECT MIN(o.data_hora) AS data_hora
@@ -63,7 +65,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
               AND h.tipo_evento IN ('criado', 'mudanca_etapa', 'etapa_alterada', 'encerrado')
             ORDER BY h.ocorrido_em DESC, h.id DESC LIMIT 1
         ) historico ON true
-        WHERE n.ativo AND n.deleted_at IS NULL
+        WHERE n.ativo AND n.deleted_at IS NULL AND NOT {NegociosConsulta.OcultoNoResumoSql}
           AND (@Escopo IS NULL OR n.operador_id = @Escopo)
         """;
     }

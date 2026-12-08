@@ -8,6 +8,7 @@ import type { NegocioDto } from '../../services/negociosService';
 import {
   computeIndicators,
   DEFAULT_NEGOCIOS_FILTERS,
+  NEGOCIOS_OCULTOS,
   formatarPeriodo,
   getCompetenceValue,
   type NegociosFilters,
@@ -126,6 +127,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
               {mesesCobranca.map((periodo) => (
                 <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>
               ))}
+              <option value={NEGOCIOS_OCULTOS}>Ocultos</option>
             </select>
           </label>
 

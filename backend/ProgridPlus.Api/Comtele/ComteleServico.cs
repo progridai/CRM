@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Dapper;
 using Npgsql;
+using ProgridPlus.Api.Negocios;
 using ProgridPlus.Api.Contatos;
 
 namespace ProgridPlus.Api.Comtele;
@@ -100,6 +101,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     public async Task<SmsFichaDto> ObterFichaAsync(Guid negocioId, CancellationToken ct)
     {
         await using var conn = Conectar();
+        await ValidarNegociosVisiveisAsync(conn, [negocioId], massa: false, ct);
         var config = await CarregarConfiguracaoAsync(conn, ct);
         var contatos = await BuscarContatosAsync(conn, [negocioId], ct);
         if (contatos.Count == 0)
@@ -111,6 +113,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     {
         var ids = ValidarSelecao(request.NegocioIds);
         await using var conn = Conectar();
+        await ValidarNegociosVisiveisAsync(conn, ids, massa: true, ct);
         var config = await CarregarConfiguracaoAsync(conn, ct);
         var selecao = await SelecionarAsync(conn, config, ids, ct);
         var validos = selecao.Count(item => item.Motivo is null);
@@ -125,6 +128,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
         var conteudo = ValidarMensagem(request.OperacaoId, request.Conteudo);
         var ids = ValidarSelecao(request.NegocioIds);
         await using var conn = Conectar();
+        await ValidarNegociosVisiveisAsync(conn, ids, massa: true, ct);
         var anterior = await BuscarOperacaoAsync(conn, request.OperacaoId, "massa", usuario, ct);
         if (anterior is not null)
             return anterior;
@@ -139,6 +143,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     {
         var conteudo = ValidarMensagem(request.OperacaoId, request.Conteudo);
         await using var conn = Conectar();
+        await ValidarNegociosVisiveisAsync(conn, [negocioId], massa: false, ct);
         var anterior = await BuscarOperacaoAsync(conn, request.OperacaoId, "ficha", usuario, ct);
         if (anterior is not null)
             return anterior;
@@ -272,6 +277,13 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
         conn.QuerySingleOrDefaultAsync<SmsDisparoDto>(new CommandDefinition(
             ResumoSql + " WHERE d.id = @id AND d.usuario_id = @usuario AND d.origem = @origem;",
             new { id, usuario, origem }, cancellationToken: ct));
+
+    private static async Task ValidarNegociosVisiveisAsync(
+        NpgsqlConnection conn, Guid[] ids, bool massa, CancellationToken ct)
+    {
+        if (await NegociosConsulta.TemNegocioOcultoAsync(conn, ids, ct))
+            throw new ComteleFalha(422, massa ? NegociosConsulta.MotivoSelecaoComOcultos : NegociosConsulta.MotivoNegocioOculto);
+    }
 
     private static async Task<List<Destinatario>> SelecionarAsync(
         NpgsqlConnection conn, ComteleConfiguracao config, Guid[] ids, CancellationToken ct)

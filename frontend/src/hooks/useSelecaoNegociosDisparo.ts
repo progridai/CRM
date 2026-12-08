@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { agruparNegociosDisparo } from '../components/Negocios/gruposDisparo';
+import { agruparNegociosDisparo, negociosDisponiveisParaDisparo } from '../components/Negocios/gruposDisparo';
 import type { EtapaDto, NegocioDto } from '../services/negociosService';
 
 interface FiltroMesServidor {
@@ -8,12 +8,14 @@ interface FiltroMesServidor {
   onChange: (mes: string) => void;
 }
 
-export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaDto[], filtroMesServidor: FiltroMesServidor) {
+export function useSelecaoNegociosDisparo(dados: NegocioDto[], etapas: EtapaDto[], filtroMesServidor: FiltroMesServidor) {
   const [chavesSelecionadas, setChavesSelecionadas] = useState(() => new Set<string>());
   const [search, setSearch] = useState('');
   const [operator, setOperator] = useState('todos');
   const [stage, setStage] = useState('todas');
   const [estipulante, setEstipulante] = useState('');
+
+  const negocios = useMemo(() => negociosDisponiveisParaDisparo(dados), [dados]);
 
   const operators = useMemo(() => Array.from(new Set(
     [

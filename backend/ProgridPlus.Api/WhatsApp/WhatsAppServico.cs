@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
 using ProgridPlus.Api.Contatos;
+using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.WhatsApp;
 
@@ -212,6 +213,7 @@ public sealed partial class WhatsAppServico
         var ids = ValidarNegocios(request.NegocioIds);
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(ct);
+        await ValidarNegociosVisiveisAsync(connection, ids, request, ct);
         var configuracao = await CarregarConfiguracaoAsync(connection, ct);
         var (template, preparacao) = await PrepararDisparoAsync(
             connection, configuracao, ids, request, usuarioNome, paraEnvio: false, ct);
@@ -232,6 +234,7 @@ public sealed partial class WhatsAppServico
         var idsSolicitados = ValidarNegocios(request.NegocioIds);
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(ct);
+        await ValidarNegociosVisiveisAsync(connection, idsSolicitados, request, ct);
         var configuracao = await CarregarConfiguracaoAsync(connection, ct);
         var (template, preparacao) = await PrepararDisparoAsync(
             connection, configuracao, idsSolicitados, request, usuarioNome, paraEnvio: true, ct);
@@ -608,6 +611,15 @@ public sealed partial class WhatsAppServico
         return ids;
     }
 
+    private static async Task ValidarNegociosVisiveisAsync(
+        NpgsqlConnection connection, Guid[] ids, CriarDisparoWhatsAppRequest request, CancellationToken ct)
+    {
+        if (await NegociosConsulta.TemNegocioOcultoAsync(connection, ids, ct))
+            throw new InvalidOperationException(EhIndividual(request)
+                ? NegociosConsulta.MotivoNegocioOculto
+                : NegociosConsulta.MotivoSelecaoComOcultos);
+    }
+
     private static async Task<(WhatsAppTemplateDto Template, PreparacaoDestinatarios Preparacao)> PrepararDisparoAsync(
         NpgsqlConnection connection,
         WhatsAppConfiguracaoInterna configuracao,
@@ -665,7 +677,7 @@ public sealed partial class WhatsAppServico
             template.Variaveis.Any(variavel => (variavel.Fonte ?? variavel.CampoPadrao) is
                 WhatsAppTemplateMensagem.Parcela or WhatsAppTemplateMensagem.Seguro or WhatsAppDePara.TodasCompetencias or WhatsAppDePara.ValorTotal))
         {
-            const string queryOutros = """
+            const string queryOutros = $"""
                 SELECT n.cliente_id AS ClienteId,
                        n.competencia_mes AS CompetenciaMes,
                        n.competencia_ano AS CompetenciaAno,
@@ -678,6 +690,7 @@ public sealed partial class WhatsAppServico
                   AND n.ativo = true
                   AND n.deleted_at IS NULL
                   AND etapa.classificacao = 'aberta'
+                  AND NOT {NegociosConsulta.NegocioOcultoSql}
                   AND NOT (n.public_id = ANY(@Ids))
                 ORDER BY n.competencia_ano, n.competencia_mes, n.id;
                 """;

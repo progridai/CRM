@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { NegocioDto } from '../../services/negociosService';
 import type { WhatsAppPreviewDto } from '../../services/whatsappService';
 import { resumirClientesSelecionados } from '../WhatsApp/clientesSelecionadosWhatsApp.ts';
-import { agruparNegociosDisparo, formatarCompetenciasDisparo, resolverMesCobrancaDisparo } from './gruposDisparo.ts';
+import { agruparNegociosDisparo, formatarCompetenciasDisparo, negociosDisponiveisParaDisparo, resolverMesCobrancaDisparo } from './gruposDisparo.ts';
 
 const negocio = (publicId: string, dados: Partial<NegocioDto> = {}): NegocioDto => ({
   publicId, clientePublicId: 'cliente-a', nomeCliente: 'Cliente Exemplo', telefonePrincipal: '(55) 90000-0001',
@@ -74,4 +74,21 @@ test('resume a revisão em uma linha por grupo e preserva os motivos reais de ex
   assert.deepEqual(resumirClientesSelecionados(grupos, preview).map(({ apto, motivos }) => [apto, motivos]), [
     [true, []], [false, ['Telefone compartilhado com outro cliente.']], [false, ['Telefone ausente ou inválido.']],
   ]);
+});
+
+test('a seleção de disparo ignora ocultos antes de agrupar inclusive com telefone compartilhado', () => {
+  const visivel = negocio('visivel');
+  const oculto = negocio('oculto', { oculto: true, origem: 'Origem oculta', nomeOperador: 'Operador oculto' });
+  const dados = [oculto, visivel];
+  assert.deepEqual(negociosDisponiveisParaDisparo(dados), [visivel]);
+  const grupo = agruparNegociosDisparo(negociosDisponiveisParaDisparo(dados));
+  assert.deepEqual(grupo.flatMap(item => item.negocios.map(n => n.publicId)), ['visivel']);
+  assert.deepEqual(negociosDisponiveisParaDisparo([{ ...oculto, oculto: false }]).map(n => n.publicId), ['oculto']);
+});
+
+test('o seletor de disparo só aceita meses do catálogo ou Todos', () => {
+  const catalogo = { meses: ['2026-12', '2026-11'], maisRecente: '2026-12' };
+  assert.equal(resolverMesCobrancaDisparo(catalogo, 'Ocultos'), '2026-12');
+  assert.equal(resolverMesCobrancaDisparo(catalogo, ''), '');
+  assert.equal(resolverMesCobrancaDisparo(catalogo, '2026-11'), '2026-11');
 });
