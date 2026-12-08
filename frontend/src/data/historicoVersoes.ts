@@ -39,7 +39,7 @@ export const historicoVersoes: Versao[] = [
       {
         categoria: 'melhoria',
         titulo: 'Encontre negócios que saíram da planilha',
-        texto: 'Quem saiu de todas as planilhas de cobrança fica em Ocultos, no fim do filtro Mês de Cobrança. Em Todos, você continua vendo os negócios das cargas ativas e os cadastrados à parte. A etapa, o histórico e as atividades ficam guardados.',
+        texto: 'Quem saiu de todas as planilhas de cobrança fica em Ocultos, no fim do filtro Mês de Cobrança. Em Todos, você continua vendo os negócios das cargas ativas e os cadastrados à parte. A etapa, o histórico e as atividades ficam guardados. Enquanto estiverem em Ocultos, esses negócios ficam fora dos envios de WhatsApp e SMS.',
       },
       {
         categoria: 'melhoria',
