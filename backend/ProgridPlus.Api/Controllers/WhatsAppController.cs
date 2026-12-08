@@ -32,6 +32,51 @@ public sealed class WhatsAppController(
         }
     }
 
+    [HttpGet("templates/mapeamentos")]
+    [Authorize(Policy = "Administrador")]
+    public async Task<ActionResult<IReadOnlyList<WhatsAppTemplateDeParaDto>>> ListarDePara(CancellationToken ct)
+    {
+        try
+        {
+            return Ok(await whatsAppServico.ListarDeParaAsync(ct));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message });
+        }
+    }
+
+    [HttpPut("templates/mapeamentos/{id}")]
+    [Authorize(Policy = "Administrador")]
+    public async Task<ActionResult<WhatsAppTemplateDeParaDto>> SalvarDePara(
+        string id, [FromBody] WhatsAppSalvarDeParaRequest request, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return Forbid();
+
+        Guid? templateId = null;
+        if (id != "padrao")
+        {
+            if (!Guid.TryParse(id, out var publicId))
+                return BadRequest(new { message = "Modelo inválido." });
+            templateId = publicId;
+        }
+
+        try
+        {
+            var resultado = await whatsAppServico.SalvarDeParaAsync(templateId, request, usuarioId, ct);
+            return resultado is null ? NotFound(new { message = "Modelo não encontrado no canal configurado." }) : Ok(resultado);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message });
+        }
+    }
+
     [HttpPost("templates/importar")]
     [Authorize(Policy = "Administrador")]
     [Consumes("multipart/form-data")]

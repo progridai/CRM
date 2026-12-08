@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { isCancel } from 'axios';
 import { AlertCircle, CheckCircle2, Clock3, Eye, FileUp, History, Loader2, MessageCircle, RefreshCw, Send, Users, X, XCircle } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
@@ -131,6 +132,9 @@ export const WhatsAppPage: React.FC = () => {
         </div>
         {user?.isAdmin && (
           <>
+            <Link to="/whatsapp/variaveis"
+              className="inline-flex h-9 items-center rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-emerald-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+            >Variáveis dos modelos</Link>
             <input
               ref={arquivoCsv}
               type="file"

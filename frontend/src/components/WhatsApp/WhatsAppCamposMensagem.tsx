@@ -24,17 +24,24 @@ export function CamposVariaveisWhatsApp({ variaveis, valoresPadrao, edicoes, set
         {variaveis.map((variavel) => {
           const { chave, exemplo } = variavel;
           const valorPadrao = Object.hasOwn(valoresPadrao, chave) ? valoresPadrao[chave] : '';
+          const campoEditavel = editavel && variavel.fonte !== 'nome_operador';
+          const editado = campoEditavel && Object.hasOwn(edicoes, chave);
+          const exibirSugestao = editavel && !!valorPadrao.trim() && !editado &&
+            !!variavel.fonte && variavel.fonte !== 'manual' && !variavel.confirmada;
           return (
-            <label key={chave} className="block">
-              <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{rotuloVariavel(variavel)}</span>
+            <label key={chave} className="flex flex-col">
+              <span className="mb-1.5 flex flex-1 flex-wrap content-start items-center gap-1.5 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                <span className="uppercase tracking-wider">{rotuloVariavel(variavel)}</span>
+                {exibirSugestao && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-800 dark:bg-sky-950 dark:text-sky-200">Sugerido</span>}
+              </span>
               <input
-                value={editavel && Object.hasOwn(edicoes, chave) ? edicoes[chave] : valorPadrao}
+                value={editado ? edicoes[chave] : valorPadrao}
                 onChange={(event) => setEdicoes({ ...edicoes, [chave]: event.target.value })}
                 maxLength={limiteVariavel(variavel)}
-                placeholder={editavel ? exemplo ?? undefined : undefined}
-                readOnly={!editavel}
+                placeholder={campoEditavel ? exemplo ?? undefined : undefined}
+                readOnly={!campoEditavel}
                 disabled={sending}
-                className={`${classeCampo} read-only:bg-slate-100 dark:read-only:bg-slate-800`}
+                className={`${classeCampo} shrink-0 read-only:bg-slate-100 dark:read-only:bg-slate-800`}
               />
               {emMassa && <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">Preenchido por cliente</span>}
             </label>

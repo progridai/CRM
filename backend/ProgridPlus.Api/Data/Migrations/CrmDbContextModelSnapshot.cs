@@ -22,6 +22,65 @@ namespace ProgridPlus.Api.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ProgridPlus.Api.WhatsApp.WhatsAppVariavelMapeamento", b =>
+                {
+                    b.Property<DateTime>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("atualizado_em");
+
+                    b.Property<string>("Canal")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("canal");
+
+                    b.Property<string>("Chave")
+                        .HasColumnType("text")
+                        .HasColumnName("chave");
+
+                    b.Property<DateTime>("ConfirmadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmado_em");
+
+                    b.Property<long>("ConfirmadoPor")
+                        .HasColumnType("bigint")
+                        .HasColumnName("confirmado_por");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("criado_em");
+
+                    b.Property<string>("Fonte")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("fonte");
+
+                    b.Property<string>("Idioma")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("idioma");
+
+                    b.Property<string>("Nome")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("nome");
+
+                    b.Property<string>("TextoFixo")
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("texto_fixo");
+
+                    b.Property<string>("VersaoModelo")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("versao_modelo");
+
+                    b.HasKey("Canal", "Nome", "Idioma", "Chave");
+
+                    b.ToTable("whatsapp_template_variavel_mapeamento", "crm");
+                });
+
             modelBuilder.Entity("ProgridPlus.Api.Suporte.SuporteAnexo", b =>
                 {
                     b.Property<Guid>("Id")

@@ -69,8 +69,16 @@ internal static partial class WhatsAppTemplateMensagem
             if (string.IsNullOrWhiteSpace(valor))
                 continue;
 
+            if (variavel.Fonte == NomeOperador)
+                throw new ArgumentException("O nome de quem envia vem da sessão autenticada e não pode ser alterado.");
+
             var texto = valor.Trim();
-            var limite = variavel.CampoPadrao switch { Parcela => WhatsAppDadosCobranca.LimiteParcela, Seguro => 150, _ => 1024 };
+            var limite = (variavel.Fonte ?? variavel.CampoPadrao) switch
+            {
+                Parcela or WhatsAppDePara.Competencia or WhatsAppDePara.TodasCompetencias => WhatsAppDadosCobranca.LimiteParcela,
+                Seguro => 150,
+                _ => 1024,
+            };
             if (texto.Length > limite || texto.Contains('\0'))
                 throw new ArgumentException($"A variável «{chave}» deve ter até {limite} caracteres válidos.");
             resultado.Add(chave, texto);
@@ -89,12 +97,20 @@ internal static partial class WhatsAppTemplateMensagem
         {
             variaveis[variavel.Chave] = sobrescritas.TryGetValue(variavel.Chave, out var valor)
                 ? valor
-                : variavel.CampoPadrao switch
+                : (variavel.Fonte ?? variavel.CampoPadrao) switch
                 {
                     NomeCliente => dados.Nome,
                     NomeOperador => dados.UsuarioNome,
                     Parcela => dados.Parcela,
                     Seguro => dados.Seguro,
+                    WhatsAppDePara.Competencia => dados.Competencia,
+                    WhatsAppDePara.TodasCompetencias => dados.TodasCompetencias,
+                    WhatsAppDePara.ValorParcela => dados.ValorParcela,
+                    WhatsAppDePara.ValorTotal => dados.ValorTotal,
+                    WhatsAppDePara.DataVencimento => dados.DataVencimento,
+                    WhatsAppDePara.Referencia => dados.Referencia,
+                    WhatsAppDePara.Responsavel => dados.Responsavel,
+                    WhatsAppDePara.TextoFixo => variavel.TextoFixo ?? string.Empty,
                     _ => string.Empty,
                 };
         }
@@ -124,10 +140,10 @@ internal static partial class WhatsAppTemplateMensagem
     }
 
     [GeneratedRegex(
-        @"\b(?:(?<manual>(?:valor|código|número)\s+(?:d[ao]s?\s+)?(?:parcela[s]?|seguro|estipulante))|"
+        @"\b(?:(?<manual>(?:valor|código|número)\s+(?:d[ao]s?\s+)?(?:parcela[s]?(?:\s+de)?|seguro|estipulante))|"
         + @"(?<nome_operador>sou|meu nome é|(?:nome d[oa] )?(?:assessor[a]?|operador[a]?|atendente))|"
         + @"(?<nome_cliente>olá|oi|prezad[oa]|car[oa]|sr[a]?|nome do cliente|cliente)|"
-        + @"(?<parcela>parcela[s]?|competência[s]?|vencimento(?: em)?)|"
+        + @"(?<parcela>parcela[s]?(?:\s+de)?|competência[s]?|vencimento(?: em)?)|"
         + @"(?<seguro>seguro|estipulante|seguradora))[\s*_:,.-]*\z",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex ContextoDoMarcador();
@@ -139,4 +155,7 @@ internal static partial class WhatsAppTemplateMensagem
     internal static partial Regex Marcadores();
 }
 
-internal sealed record WhatsAppTemplateDados(string Nome, string UsuarioNome, string Parcela, string Seguro);
+internal sealed record WhatsAppTemplateDados(
+    string Nome, string UsuarioNome, string Parcela, string Seguro,
+    string Competencia = "", string TodasCompetencias = "", string ValorParcela = "", string ValorTotal = "",
+    string DataVencimento = "", string Referencia = "", string Responsavel = "");
