@@ -131,7 +131,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                         <select value={template ? (template.publicId ?? 'padrao') : ''} onChange={(event) => selecionarTemplate(event.target.value)} disabled={sending || carregandoPreview || !templates.length} className={classeCampo}>
                           <option value="" disabled>{templates.length ? 'Selecione um modelo' : 'Nenhum modelo disponível'}</option>
                           {opcoes.map((item) => {
-                            const motivo = motivoBloqueioTemplate(item, aptos, tipo);
+                            const motivo = item === template ? motivoBloqueio : motivoBloqueioTemplate(item, aptos, tipo);
                             return (
                               <option key={item.publicId ?? 'padrao'} value={item.publicId ?? 'padrao'} disabled={!!motivo}>
                                 {item.nome} ({item.idioma}){item.padrao ? ' · Padrão' : ''}{motivo ? ' · Indisponível' : ''}
@@ -141,9 +141,9 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                         </select>
                       </label>
                       {busca.trim() && !resultadosBusca.length && <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum modelo encontrado para esta busca.</p>}
-                      {(motivoBloqueio || opcoes.some(item => motivoBloqueioTemplate(item, aptos, tipo))) && (
+                      {motivoBloqueio && (
                         <p className="text-xs text-amber-800 dark:text-amber-200">
-                          {motivoBloqueio ?? 'O envio em massa exige variáveis confirmadas e automáticas.'}
+                          {motivoBloqueio}
                           {user?.isAdmin && <> <Link to="/whatsapp/variaveis" className="font-semibold underline">Variáveis dos modelos</Link></>}
                         </p>
                       )}

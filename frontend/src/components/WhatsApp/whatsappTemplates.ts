@@ -40,7 +40,12 @@ export function limiteVariavel(variavel: WhatsAppTemplateVariavelDto): number {
 export function motivoBloqueioTemplate(
   template: WhatsAppTemplateDto, destinatariosAptos: number, tipo?: 'individual' | 'massa',
 ) {
-  if ((tipo === 'massa' || destinatariosAptos > 1) && template.bloqueioMassa) return template.bloqueioMassa;
+  if (tipo === 'massa' || destinatariosAptos > 1) {
+    if (template.variaveis.some(({ confirmada }) => confirmada === false)) {
+      return 'Este modelo ainda não tem todas as variáveis confirmadas. Confirme-as antes de enviar em massa.';
+    }
+    if (template.bloqueioMassa) return template.bloqueioMassa;
+  }
   if (destinatariosAptos > 1 && template.variaveis.some(({ campoPadrao, fonte }) => !(fonte ?? campoPadrao)?.trim())) {
     return 'Tem variável sem preenchimento automático. Use só no envio individual.';
   }
