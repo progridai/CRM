@@ -1,0 +1,12 @@
+/* Círculo com a inicial do cobrador. As cores vêm das variáveis definidas pelo componente CobradorAvatar. */
+.cobrador-avatar {
+  background-color: var(--cobrador-bg-claro);
+  color: var(--cobrador-fg-claro);
+  border-color: var(--cobrador-bd-claro);
+}
+
+html.dark .cobrador-avatar {
+  background-color: var(--cobrador-bg-escuro);
+  color: var(--cobrador-fg-escuro);
+  border-color: var(--cobrador-bd-escuro);
+}

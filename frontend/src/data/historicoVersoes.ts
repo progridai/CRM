@@ -37,9 +37,39 @@ export const historicoVersoes: Versao[] = [
     data: '2026-12-07',
     itens: [
       {
+        categoria: 'melhoria',
+        titulo: 'Envio de WhatsApp em três passos',
+        texto: 'Escolha o modelo, confira a prévia e revise todas as mensagens antes de confirmar. Você pode voltar um passo para fazer ajustes.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Abra o Kanban de negócios mais rápido',
+        texto: 'As colunas mostram os primeiros cartões e você pode ver os próximos com Carregar mais. Os filtros e os totais continuam considerando todos os negócios da coluna.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Confira as mensagens antes de enviar pelo WhatsApp',
+        texto: 'Ao trocar de modelo, os dados disponíveis são preenchidos automaticamente. A mensagem pode reunir várias parcelas e mostrar os nomes dos seguros sem os códigos das apólices. No envio em massa, use Todas as mensagens para buscar e conferir o texto de cada cliente.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Acompanhe a cobrança em Indicadores',
+        texto: 'Escolha o Mês de Cobrança para ver carteira e quitações por estipulante e apólice, acompanhar o que foi quitado no dia e encontrar negócios por etiqueta. Administradores podem definir metas com prazo por empresa e mês e baixar os relatórios em Excel.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Etiquetas coloridas nos negócios',
+        texto: 'Passe o mouse sobre um cartão do Kanban e clique em + Tag na linha do negócio. Você pode escolher uma etiqueta ou criar uma nova. A etiqueta fica visível no cartão e você pode usar o filtro Etiqueta para encontrar os negócios marcados.',
+      },
+      {
         categoria: 'correcao',
         titulo: 'Mensagens e prints no chat de suporte',
         texto: 'O chat de suporte agora envia ao atendimento só as mensagens mais recentes da conversa, para que a sua mensagem nova chegue completa. Você também pode colar prints com Ctrl+V em qualquer parte do chat.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Mensagens do WhatsApp com os dados de cada cliente',
+        texto: 'Ao enviar para vários clientes, o WhatsApp preenche o nome, a parcela e o seguro com os dados de cada pessoa. Esses campos ficam travados para evitar que todos recebam o mesmo texto. Ao enviar para uma pessoa só, você ainda pode ajustar a mensagem.',
       },
     ],
   },

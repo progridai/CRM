@@ -3,10 +3,11 @@ import {
   X, Plus, Trash2, Check, Zap, Sparkles, Search, ChevronDown, ChevronUp,
   MessageCircle, Phone, CreditCard, FileText
 } from 'lucide-react';
-import { useQuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
+import type { QuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
 import type { SalvarAtividadeAtalhoCommand } from '../../services/negociosService';
 
 interface QuickActivitiesDrawerProps {
+  atalhos: QuickActivityTemplates;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -44,8 +45,8 @@ const getStyleFromType = (tipo: string) => {
   };
 };
 
-export const QuickActivitiesDrawer: React.FC<QuickActivitiesDrawerProps> = ({ isOpen, onClose }) => {
-  const { templates, loading, addTemplate, deleteTemplate } = useQuickActivityTemplates();
+export const QuickActivitiesDrawer: React.FC<QuickActivitiesDrawerProps> = ({ isOpen, onClose, atalhos }) => {
+  const { templates, loading, addTemplate, deleteTemplate } = atalhos;
 
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [expandedTemplateId, setExpandedTemplateId] = useState<string | null>(null);

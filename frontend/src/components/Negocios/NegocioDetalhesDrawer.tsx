@@ -16,6 +16,7 @@ import { DiscadorVoipChamada } from './DiscadorVoipChamada';
 import { ResponsavelAtualNegocio } from './ResponsavelAtualNegocio';
 import { ValorDoNegocio } from './ValorDoNegocio';
 import { ObservacoesDoNegocio } from './ObservacoesDoNegocio';
+import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
@@ -24,6 +25,7 @@ interface NegocioDetalhesDrawerProps {
   etapas: EtapaDto[];
   isOpen: boolean;
   onClose: () => void;
+  onGerenciarEtiqueta: (negocio: NegocioDto) => void;
   onUpdateEtapa: (negocioPublicId: string, etapaCodigo: string) => Promise<boolean>;
   onAtividadeRegistrada?: () => void;
   onTelefonesAtualizados: () => Promise<void> | void;
@@ -78,6 +80,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   etapas,
   isOpen,
   onClose,
+  onGerenciarEtiqueta,
   onUpdateEtapa,
   onAtividadeRegistrada,
   onTelefonesAtualizados,
@@ -192,12 +195,14 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
     }
   }, [isOpen, activeTab, negocio?.publicId]);
 
+  const etiquetaPublicId = negocio?.etiqueta?.publicId;
+
   // Load historico immediately to get the count for the tab badge
   useEffect(() => {
     if (isOpen && negocio) {
       loadHistorico();
     }
-  }, [isOpen, negocio?.publicId]);
+  }, [isOpen, negocio?.publicId, etiquetaPublicId]);
 
   useEffect(() => {
     if (!isOpen || activeTab !== 'historico' || !negocioId) return;
@@ -411,7 +416,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
               <div className="grid grid-cols-2 gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800">
                 
                 <TelefoneDoCliente
-                  key={negocio.clientePublicId}
+                  key={`telefone-${negocio.clientePublicId}`}
                   clientePublicId={negocio.clientePublicId}
                   telefone={negocio.telefonePrincipal}
                   onSaved={onTelefonesAtualizados}
@@ -427,8 +432,14 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </div>
                 </div>
 
-                <EmailPrincipal key={negocio.clientePublicId} clienteId={negocio.clientePublicId}
+                <EmailPrincipal key={`email-${negocio.clientePublicId}`} clienteId={negocio.clientePublicId}
                   email={negocio.emailPrincipal} onSaved={onTelefonesAtualizados} />
+
+                <div className="col-span-2 flex items-center gap-2">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Etiqueta</span>
+                  <BotaoEtiquetaNegocio etiqueta={negocio.etiqueta} rotulo="Gerenciar etiqueta do negócio"
+                    aoClicar={() => onGerenciarEtiqueta(negocio)} />
+                </div>
 
                 {/* Matrícula */}
                 <div className="flex flex-col">
@@ -480,7 +491,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 </div>
 
                 <ResponsavelAtualNegocio
-                  key={negocio.publicId}
+                  key={`responsavel-${negocio.publicId}`}
                   negocio={negocio}
                   podeAlterar={user?.isAdmin === true}
                   onAtualizado={recarregarNegocioEHistorico}
@@ -512,7 +523,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 </label>
 
                 <ObservacoesDoNegocio
-                  key={negocio.publicId}
+                  key={`observacoes-${negocio.publicId}`}
                   negocio={negocio}
                   onAtualizado={recarregarNegocioEHistorico}
                 />

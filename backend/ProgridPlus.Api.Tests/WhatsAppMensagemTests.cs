@@ -60,8 +60,8 @@ public class WhatsAppMensagemTests
     {
         var seguro = new string('A', 150);
         Assert.Equal(("12/2026", seguro), WhatsAppServico.ValidarSobrescritas("12/2026", seguro));
-        Assert.Equal("A parcela deve ter no máximo 7 caracteres.",
-            Assert.Throws<ArgumentException>(() => WhatsAppServico.ValidarSobrescritas("012/2026", null)).Message);
+        Assert.Equal("A parcela deve ter no máximo 60 caracteres.",
+            Assert.Throws<ArgumentException>(() => WhatsAppServico.ValidarSobrescritas(new string('1', 61), null)).Message);
         Assert.Equal("O seguro deve ter no máximo 150 caracteres.",
             Assert.Throws<ArgumentException>(() => WhatsAppServico.ValidarSobrescritas(null, seguro + "A")).Message);
     }
@@ -74,7 +74,9 @@ public class WhatsAppMensagemTests
             null, "POSITIONAL", null, corpo, null,
             [new("1", "body", null, "nome_cliente"), new("2", "body", null, "parcela"), new("3", "body", null, "seguro")],
             true);
-        return WhatsAppTemplateMensagem.Montar(modelo, new(nome, "Operadora", mes, ano, origem, seguroPadrao, parcela, seguro),
-            new Dictionary<string, string>());
+        var dados = new WhatsAppTemplateDados(nome, "Operadora",
+            parcela ?? WhatsAppDadosCobranca.FormatarParcelas([(mes, ano)]),
+            seguro ?? WhatsAppDadosCobranca.FormatarSeguro([origem], seguroPadrao));
+        return WhatsAppTemplateMensagem.Montar(modelo, dados, new Dictionary<string, string>());
     }
 }

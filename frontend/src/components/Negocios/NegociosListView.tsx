@@ -1,7 +1,9 @@
+import { EtiquetaNegocioChip } from './EtiquetaNegocioChip';
 import React, { useMemo, useState } from 'react';
 import { ExternalLink, MessageCircle } from 'lucide-react';
 import type { EtapaDto, NegocioDto } from '../../services/negociosService';
-import { formatCurrency, getNameInitial } from '../../utils';
+import { formatCurrency } from '../../utils';
+import { CobradorAvatar } from './CobradorAvatar';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import type { NegociosSort } from '../../types';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
@@ -145,6 +147,7 @@ export const NegociosListView: React.FC<NegociosListViewProps> = ({
 
                   <td className="p-3 font-bold text-slate-900 dark:text-slate-100">
                     {formatCurrency(negocio.valor)}
+                    {negocio.etiqueta && <div className="mt-0.5 max-w-36"><EtiquetaNegocioChip etiqueta={negocio.etiqueta} /></div>}
                   </td>
 
                   <td className="p-3" onClick={(event) => event.stopPropagation()}>
@@ -169,12 +172,11 @@ export const NegociosListView: React.FC<NegociosListViewProps> = ({
 
                   <td className="p-3">
                     <div className="flex items-center gap-1.5">
-                      <div
-                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-indigo-200 bg-indigo-50 text-[10px] font-bold text-indigo-600 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
-                        title={`Responsável: ${nomeOperador}`}
-                      >
-                        {getNameInitial(negocio.nomeOperador)}
-                      </div>
+                      <CobradorAvatar
+                        operadorId={negocio.operadorId}
+                        nomeOperador={negocio.nomeOperador}
+                        className="h-5 w-5 text-[10px]"
+                      />
                       <span className="max-w-36 truncate text-[11px] text-slate-700 dark:text-slate-300">
                         {nomeOperador}
                       </span>

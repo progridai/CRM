@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { isAxiosError } from 'axios';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { isCancel } from 'axios';
 import { AlertCircle, CheckCircle2, Clock3, Eye, FileUp, History, Loader2, MessageCircle, RefreshCw, Send, Users, X, XCircle } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { formatarResultadoImportacaoTemplates } from '../components/WhatsApp/resultadoImportacaoTemplates';
@@ -12,6 +12,8 @@ import {
   type WhatsAppDisparoResumoDto,
 } from '../services/whatsappService';
 import { WhatsAppDisparoModal } from '../components/WhatsApp/WhatsAppDisparoModal';
+import { detalharErroWhatsApp, type ErroWhatsApp } from '../components/WhatsApp/erroWhatsApp';
+import { ErroRequisicaoWhatsApp } from '../components/WhatsApp/ErroRequisicaoWhatsApp';
 import { SelecaoNegociosDisparo } from '../components/Negocios/SelecaoNegociosDisparo';
 import { useSelecaoNegociosDisparo } from '../hooks/useSelecaoNegociosDisparo';
 
@@ -23,46 +25,51 @@ const statusMeta: Record<string, { label: string; className: string }> = {
   ignorado: { label: 'Ignorado', className: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300' },
 };
 
-const getErrorMessage = (error: unknown, fallback = 'Não foi possível carregar os dados do WhatsApp.') => {
-  const mensagem = isAxiosError<{ message?: string }>(error) ? error.response?.data?.message : undefined;
-  return typeof mensagem === 'string' && mensagem.trim() ? mensagem : fallback;
-};
-
 export const WhatsAppPage: React.FC = () => {
   const { user } = useAuth();
   const arquivoCsv = useRef<HTMLInputElement>(null);
+  const cargaAtual = useRef<AbortController>(null);
   const [importando, setImportando] = useState(false);
-  const [avisoImportacao, setAvisoImportacao] = useState<{ texto: string; tipo: 'sucesso' | 'aviso' | 'erro' } | null>(null);
+  const [avisoImportacao, setAvisoImportacao] = useState<{ texto: string; tipo: 'sucesso' | 'aviso' | 'erro'; detalhes?: ErroWhatsApp } | null>(null);
   const [activeTab, setActiveTab] = useState<'novo' | 'historico'>('novo');
   const [negocios, setNegocios] = useState<NegocioDto[]>([]);
   const [etapas, setEtapas] = useState<EtapaDto[]>([]);
   const [disparos, setDisparos] = useState<WhatsAppDisparoResumoDto[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [erros, setErros] = useState<ErroWhatsApp[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [detail, setDetail] = useState<WhatsAppDisparoDetalheDto | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const carregar = async () => {
+  const carregar = useCallback(async () => {
+    cargaAtual.current?.abort();
+    const controller = new AbortController();
+    cargaAtual.current = controller;
     setLoading(true);
-    setError(null);
-    try {
-      const [negociosData, disparosData, etapasData] = await Promise.all([
-        listarNegocios(),
-        listarDisparosWhatsApp(),
-        listarEtapas(),
-      ]);
-      setNegocios(negociosData);
-      setDisparos(disparosData);
-      setEtapas(etapasData);
-    } catch (requestError) {
-      setError(getErrorMessage(requestError));
-    } finally {
-      setLoading(false);
-    }
-  };
+    setErros([]);
+    const [negociosData, disparosData, etapasData] = await Promise.allSettled([
+      listarNegocios(controller.signal),
+      listarDisparosWhatsApp(100, controller.signal),
+      listarEtapas(controller.signal),
+    ]);
+    if (controller.signal.aborted) return;
 
-  useEffect(() => { void carregar(); }, []);
+    const falhas: ErroWhatsApp[] = [];
+    function aplicar<T>(resultado: PromiseSettledResult<T>, aplicarDados: (dados: T) => void, acao: string, endpoint: string) {
+      if (resultado.status === 'fulfilled') aplicarDados(resultado.value);
+      else if (!isCancel(resultado.reason)) falhas.push(detalharErroWhatsApp(resultado.reason, acao, endpoint, 'GET'));
+    }
+    aplicar(negociosData, setNegocios, 'carregar os negócios do WhatsApp', '/api/negocios');
+    aplicar(disparosData, setDisparos, 'carregar o histórico de disparos', '/api/whatsapp/disparos');
+    aplicar(etapasData, setEtapas, 'carregar as etapas dos negócios', '/api/negocios/etapas');
+    setErros(falhas);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void carregar();
+    return () => cargaAtual.current?.abort();
+  }, [carregar]);
 
   const selecao = useSelecaoNegociosDisparo(negocios, etapas);
 
@@ -85,10 +92,9 @@ export const WhatsAppPage: React.FC = () => {
         texto: formatarResultadoImportacaoTemplates(resultado),
       });
     } catch (requestError) {
-      setAvisoImportacao({
-        tipo: 'erro',
-        texto: getErrorMessage(requestError, 'Não foi possível importar os modelos de WhatsApp.'),
-      });
+      const detalhes = detalharErroWhatsApp(requestError,
+        'importar os modelos de WhatsApp', '/api/whatsapp/templates/importar', 'POST');
+      setAvisoImportacao({ tipo: 'erro', texto: detalhes.mensagem, detalhes });
     } finally {
       setImportando(false);
     }
@@ -99,7 +105,10 @@ export const WhatsAppPage: React.FC = () => {
     try {
       setDetail(await obterDisparoWhatsApp(publicId));
     } catch (requestError) {
-      setError(getErrorMessage(requestError));
+      setErros((atuais) => [
+        ...atuais.filter((erro) => erro.endpoint !== '/api/whatsapp/disparos/{id}'),
+        detalharErroWhatsApp(requestError, 'carregar os detalhes do disparo', '/api/whatsapp/disparos/{id}', 'GET'),
+      ]);
     } finally {
       setLoadingDetail(false);
     }
@@ -143,7 +152,8 @@ export const WhatsAppPage: React.FC = () => {
         )}
       </div>
 
-      {user?.isAdmin && avisoImportacao && (
+      {user?.isAdmin && avisoImportacao?.detalhes && <ErroRequisicaoWhatsApp erro={avisoImportacao.detalhes} />}
+      {user?.isAdmin && avisoImportacao && !avisoImportacao.detalhes && (
         <div
           role={avisoImportacao.tipo === 'erro' ? 'alert' : 'status'}
           className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${
@@ -159,7 +169,7 @@ export const WhatsAppPage: React.FC = () => {
         </div>
       )}
 
-      {error && <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
+      {erros.map((erro) => <ErroRequisicaoWhatsApp key={erro.endpoint} erro={erro} />)}
 
       {loading ? (
         <div className="flex min-h-[420px] items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="h-5 w-5 animate-spin text-emerald-600" />Carregando…</div>

@@ -3,7 +3,7 @@ import { Pencil } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { alterarOperador, type NegocioDto } from '../../services/negociosService';
 import { listarUsuarios, type UsuarioDto } from '../../services/usuariosService';
-import { getNameInitial } from '../../utils';
+import { CobradorAvatar } from './CobradorAvatar';
 
 interface ResponsavelAtualNegocioProps {
   negocio: NegocioDto;
@@ -74,12 +74,11 @@ export function ResponsavelAtualNegocio({ negocio, podeAlterar, onAtualizado }: 
     <div className="flex min-w-0 flex-col">
       <span className="text-[11px] text-slate-500 dark:text-slate-400">Responsável Atual</span>
       <div className="mt-0.5 flex items-center gap-1.5">
-        <div
-          className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-indigo-200 bg-indigo-100 text-[9px] font-bold text-indigo-700"
-          title={`Responsável: ${nomeOperador}`}
-        >
-          {getNameInitial(negocio.nomeOperador)}
-        </div>
+        <CobradorAvatar
+          operadorId={negocio.operadorId}
+          nomeOperador={negocio.nomeOperador}
+          className="h-4 w-4 text-[9px]"
+        />
         <span className="break-words text-xs font-medium text-slate-800 dark:text-slate-200">{nomeOperador}</span>
         {podeAlterar && (
           <button
