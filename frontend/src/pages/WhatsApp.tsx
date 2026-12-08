@@ -4,7 +4,8 @@ import { isCancel } from 'axios';
 import { AlertCircle, CheckCircle2, Clock3, Eye, FileUp, History, Loader2, MessageCircle, RefreshCw, Send, Users, X, XCircle } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { formatarResultadoImportacaoTemplates } from '../components/WhatsApp/resultadoImportacaoTemplates';
-import { listarEtapas, listarNegocios, type EtapaDto, type NegocioDto } from '../services/negociosService';
+import { listarEtapas, listarMesesCobrancaNegocios, listarNegocios, type EtapaDto, type NegocioDto } from '../services/negociosService';
+import { DEFAULT_NEGOCIOS_FILTERS, resolverFiltrosNegocios } from '../components/Negocios/negociosIndicators';
 import {
   importarTemplatesWhatsApp,
   listarDisparosWhatsApp,
@@ -34,6 +35,9 @@ export const WhatsAppPage: React.FC = () => {
   const [avisoImportacao, setAvisoImportacao] = useState<{ texto: string; tipo: 'sucesso' | 'aviso' | 'erro'; detalhes?: ErroWhatsApp } | null>(null);
   const [activeTab, setActiveTab] = useState<'novo' | 'historico'>('novo');
   const [negocios, setNegocios] = useState<NegocioDto[]>([]);
+  const [mesesCobranca, setMesesCobranca] = useState<string[] | null>(null);
+  const [mesEscolhido, setMesEscolhido] = useState<string>();
+  const [mesCobranca, setMesCobranca] = useState('');
   const [etapas, setEtapas] = useState<EtapaDto[]>([]);
   const [disparos, setDisparos] = useState<WhatsAppDisparoResumoDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,28 +46,62 @@ export const WhatsAppPage: React.FC = () => {
   const [detail, setDetail] = useState<WhatsAppDisparoDetalheDto | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (escolha?: string, somenteNegocios = false) => {
     cargaAtual.current?.abort();
     const controller = new AbortController();
     cargaAtual.current = controller;
+    const { signal } = controller;
     setLoading(true);
-    setErros([]);
-    const [negociosData, disparosData, etapasData] = await Promise.allSettled([
-      listarNegocios(controller.signal),
-      listarDisparosWhatsApp(100, controller.signal),
-      listarEtapas(controller.signal),
-    ]);
-    if (controller.signal.aborted) return;
+    setNegocios([]);
+
+    const endpointNegocios = '/api/negocios';
+    const endpointMeses = '/api/negocios/meses-cobranca';
+    setErros((atuais) => somenteNegocios ? atuais.filter((erro) => erro.endpoint !== endpointNegocios) : []);
 
     const falhas: ErroWhatsApp[] = [];
-    function aplicar<T>(resultado: PromiseSettledResult<T>, aplicarDados: (dados: T) => void, acao: string, endpoint: string) {
-      if (resultado.status === 'fulfilled') aplicarDados(resultado.value);
-      else if (!isCancel(resultado.reason)) falhas.push(detalharErroWhatsApp(resultado.reason, acao, endpoint, 'GET'));
+    async function obter<T>(pedido: Promise<T>, acao: string, endpoint: string) {
+      try {
+        return await pedido;
+      } catch (erro) {
+        if (!isCancel(erro)) falhas.push(detalharErroWhatsApp(erro, acao, endpoint, 'GET'));
+      }
     }
-    aplicar(negociosData, setNegocios, 'carregar os negócios do WhatsApp', '/api/negocios');
-    aplicar(disparosData, setDisparos, 'carregar o histórico de disparos', '/api/whatsapp/disparos');
-    aplicar(etapasData, setEtapas, 'carregar as etapas dos negócios', '/api/negocios/etapas');
-    setErros(falhas);
+
+    async function carregarLista() {
+      let mes = escolha ?? '';
+      if (!somenteNegocios) {
+        const catalogo = await obter(listarMesesCobrancaNegocios(signal), 'carregar os meses de cobrança', endpointMeses);
+        if (signal.aborted || !catalogo) return;
+
+        const todos = DEFAULT_NEGOCIOS_FILTERS.mesCobranca;
+        const filtros = resolverFiltrosNegocios(catalogo.meses, {
+          mesCobranca: escolha === '' ? todos : escolha ?? catalogo.maisRecente ?? undefined,
+        });
+        mes = filtros.mesCobranca === todos ? '' : filtros.mesCobranca;
+        if (escolha !== undefined && escolha !== mes) setMesEscolhido(undefined);
+        setMesesCobranca(catalogo.meses);
+      }
+
+      setMesCobranca(mes);
+      const dados = await obter(listarNegocios(signal, mes), 'carregar os negócios do WhatsApp', endpointNegocios);
+      if (!signal.aborted && dados) setNegocios(dados);
+    }
+
+    if (somenteNegocios) {
+      await carregarLista();
+    } else {
+      const [, disparosData, etapasData] = await Promise.all([
+        carregarLista(),
+        obter(listarDisparosWhatsApp(100, signal), 'carregar o histórico de disparos', '/api/whatsapp/disparos'),
+        obter(listarEtapas(signal), 'carregar as etapas dos negócios', '/api/negocios/etapas'),
+      ]);
+      if (signal.aborted) return;
+      if (disparosData) setDisparos(disparosData);
+      if (etapasData) setEtapas(etapasData);
+    }
+
+    if (signal.aborted) return;
+    setErros((atuais) => [...atuais, ...falhas]);
     setLoading(false);
   }, []);
 
@@ -72,7 +110,14 @@ export const WhatsAppPage: React.FC = () => {
     return () => cargaAtual.current?.abort();
   }, [carregar]);
 
-  const selecao = useSelecaoNegociosDisparo(negocios, etapas);
+  const selecao = useSelecaoNegociosDisparo(negocios, etapas, {
+    mesCobranca,
+    mesesCobranca: mesesCobranca ?? [],
+    onChange: (mes) => {
+      setMesEscolhido(mes);
+      void carregar(mes, true);
+    },
+  });
 
   const importarTemplates = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const arquivo = event.currentTarget.files?.[0];
@@ -122,7 +167,7 @@ export const WhatsAppPage: React.FC = () => {
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"><MessageCircle className="h-5 w-5" /></span>
           <div><h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">WhatsApp</h1><p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Disparos de mensagens oficiais pela integração Sisnetsul.</p></div>
         </div>
-        <button type="button" onClick={() => void carregar()} disabled={loading} className="inline-flex h-9 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Atualizar</button>
+        <button type="button" onClick={() => void carregar(mesEscolhido)} disabled={loading} className="inline-flex h-9 items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-600 hover:border-emerald-300 hover:text-emerald-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />Atualizar</button>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -175,10 +220,10 @@ export const WhatsAppPage: React.FC = () => {
 
       {erros.map((erro) => <ErroRequisicaoWhatsApp key={erro.endpoint} erro={erro} />)}
 
-      {loading ? (
-        <div className="flex min-h-[420px] items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="h-5 w-5 animate-spin text-emerald-600" />Carregando…</div>
+      {loading && mesesCobranca === null ? (
+        <div role="status" className="flex min-h-[420px] items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="h-5 w-5 animate-spin text-emerald-600" />Carregando…</div>
       ) : activeTab === 'novo' ? (
-        <SelecaoNegociosDisparo selecao={selecao} onReview={() => setModalOpen(true)} bloquearRevisao={importando} />
+        mesesCobranca !== null && <SelecaoNegociosDisparo selecao={selecao} onReview={() => setModalOpen(true)} bloquearRevisao={importando} carregando={loading} />
       ) : (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="border-b border-slate-100 p-4 dark:border-slate-800"><h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">Histórico de disparos</h2><p className="mt-0.5 text-[11px] text-slate-500">“Aceito” confirma a criação da campanha, não a entrega da mensagem.</p></div>
@@ -197,7 +242,7 @@ export const WhatsAppPage: React.FC = () => {
         </section>
       )}
 
-      <WhatsAppDisparoModal isOpen={modalOpen} negocioIds={selecao.selectedIdsParaDisparo} tipo="massa" onClose={() => setModalOpen(false)} onCompleted={() => { selecao.setSelectedIds([]); void carregar(); }} />
+      <WhatsAppDisparoModal isOpen={modalOpen} negocioIds={selecao.selectedIdsParaDisparo} tipo="massa" onClose={() => setModalOpen(false)} onCompleted={() => { selecao.setSelectedIds([]); void carregar(mesEscolhido); }} />
 
       {(detail || loadingDetail) && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" onMouseDown={() => setDetail(null)}>
