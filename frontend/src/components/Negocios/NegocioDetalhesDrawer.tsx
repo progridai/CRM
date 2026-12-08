@@ -309,6 +309,12 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
               )}
             </div>
 
+            {negocio.oculto && (
+              <p role="status" className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                Este negócio está oculto porque está fora de qualquer carga ativa. O envio de WhatsApp e SMS está bloqueado.
+              </p>
+            )}
+
             <div className="flex w-full flex-col items-start gap-2">
               <div aria-label="Ações do cliente" className="flex flex-wrap items-center justify-start gap-2">
                 {negocio.clientePublicId && (
@@ -323,7 +329,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </a>
                 )}
 
-                {negocio.telefonePrincipal && negocio.telefonePrincipal.trim() && (
+                {!negocio.oculto && negocio.telefonePrincipal?.trim() && (
                   <a
                     href={getWhatsAppLink(negocio.telefonePrincipal)}
                     target="_blank"
@@ -386,7 +392,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
             <AssertivaFicha key={clienteId} clienteId={clienteId} onEmailAdicionado={onTelefonesAtualizados} />
           )}
           {activeTab === 'sms' && clienteId && (
-            <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} />
+            <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} envioBloqueado={negocio.oculto} />
           )}
 
           {activeTab === 'voip' && (
@@ -419,6 +425,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   key={`telefone-${negocio.clientePublicId}`}
                   clientePublicId={negocio.clientePublicId}
                   telefone={negocio.telefonePrincipal}
+                  whatsAppHabilitado={!negocio.oculto}
                   onSaved={onTelefonesAtualizados}
                 />
 
@@ -464,7 +471,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 <div className="flex flex-col">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">Meses de cobrança</span>
                   <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                    {negocio.mesesCobranca.map(formatarPeriodo).join(', ') || 'Sem vínculos com cargas'}
+                    {negocio.oculto ? 'Sem cargas ativas' : negocio.mesesCobranca.map(formatarPeriodo).join(', ') || 'Sem vínculos com cargas'}
                   </span>
                 </div>
 

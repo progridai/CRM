@@ -116,7 +116,7 @@ export const NegociosListView: React.FC<NegociosListViewProps> = ({
                   </td>
 
                   <td className="p-3">
-                    {negocio.telefonePrincipal ? (
+                    {negocio.telefonePrincipal && !negocio.oculto ? (
                       <a
                         href={getWhatsAppLink(negocio.telefonePrincipal)}
                         target="_blank"
@@ -129,7 +129,7 @@ export const NegociosListView: React.FC<NegociosListViewProps> = ({
                         <span>{formatPhone(negocio.telefonePrincipal)}</span>
                       </a>
                     ) : (
-                      <span className="text-slate-400 dark:text-slate-600">—</span>
+                      <span className="text-slate-500 dark:text-slate-400">{negocio.telefonePrincipal ? formatPhone(negocio.telefonePrincipal) : '—'}</span>
                     )}
                   </td>
 

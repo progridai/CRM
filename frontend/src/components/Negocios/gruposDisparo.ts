@@ -1,11 +1,14 @@
 import type { MesesCobrancaDto, NegocioDto } from '../../services/negociosService';
 import { normalizarTelefoneWhatsApp } from '../../utils.ts';
-import { DEFAULT_NEGOCIOS_FILTERS, resolverFiltrosNegocios } from './negociosIndicators.ts';
 
 export interface GrupoDisparo {
   chave: string;
   cliente: NegocioDto;
   negocios: NegocioDto[];
+}
+
+export function negociosDisponiveisParaDisparo(negocios: NegocioDto[]): NegocioDto[] {
+  return negocios.filter(negocio => !negocio.oculto);
 }
 
 export function agruparNegociosDisparo(negocios: NegocioDto[]): GrupoDisparo[] {
@@ -38,9 +41,7 @@ export function formatarCompetenciasDisparo(negocios: NegocioDto[]): string {
 }
 
 export function resolverMesCobrancaDisparo(catalogo: MesesCobrancaDto, escolha?: string): string {
-  const todos = DEFAULT_NEGOCIOS_FILTERS.mesCobranca;
-  const { mesCobranca } = resolverFiltrosNegocios(catalogo.meses, {
-    mesCobranca: escolha === '' ? todos : escolha ?? catalogo.maisRecente ?? undefined,
-  });
-  return mesCobranca === todos ? '' : mesCobranca;
+  if (escolha === '') return '';
+  if (escolha && catalogo.meses.includes(escolha)) return escolha;
+  return catalogo.maisRecente ?? catalogo.meses[0] ?? '';
 }
