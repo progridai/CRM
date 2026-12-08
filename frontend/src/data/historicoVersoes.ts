@@ -38,6 +38,16 @@ export const historicoVersoes: Versao[] = [
     itens: [
       {
         categoria: 'melhoria',
+        titulo: 'Envio rápido de WhatsApp pelo cartão do negócio',
+        texto: 'No menu + do cartão, escolha um modelo, confira a mensagem e envie na mesma tela.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Envio em massa de WhatsApp em dois passos',
+        texto: 'Escolha o modelo e confira a mensagem antes de enviar, sem passar por outra tela de revisão. A lista de clientes começa fechada. Clique na quantidade selecionada para ver quem vai receber e quem ficou de fora.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Mais espaço para acompanhar os Indicadores',
         texto: 'Os Indicadores abrem no Mês de Cobrança mais recente. Use Mais filtros para refinar a consulta e o botão de ajuda para entender os números. A lista por etiqueta e o Excel mostram o nome do cliente e a referência, quando disponível.',
       },

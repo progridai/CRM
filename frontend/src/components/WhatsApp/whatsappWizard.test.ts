@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bloqueioModelo, bloqueioVariaveis } from './whatsappWizard.ts';
+import { bloqueioModelo, bloqueioPasso, passosWhatsApp, rotuloClientesSelecionados } from './whatsappWizard.ts';
 
 const pronto = { titulo: 'Aviso', carregando: false, falhou: false, temModelo: true, aptos: 1 };
 
@@ -23,9 +23,18 @@ test('passo do modelo permite avançar com um ou vários destinatários aptos', 
   assert.equal(bloqueioModelo({ ...pronto, aptos: 4 }), undefined);
 });
 
-test('variáveis pendentes bloqueiam a revisão final com orientação adequada ao tipo de envio', () => {
-  assert.match(bloqueioVariaveis(['Parcela', 'Seguro'], false) ?? '', /Preencha Parcela, Seguro/);
-  assert.match(bloqueioVariaveis(['Seguro'], true) ?? '', /Confira os cadastros/);
-  assert.equal(bloqueioVariaveis([], false), undefined);
-  assert.equal(bloqueioVariaveis([], true), undefined);
+test('o wizard tem dois passos e campos pendentes bloqueiam só a confirmação', () => {
+  assert.deepEqual(passosWhatsApp, ['Modelo', 'Variáveis e prévia']);
+  assert.equal(bloqueioPasso(1, undefined, ['Seguro'], true), undefined);
+  assert.match(bloqueioPasso(2, undefined, ['Seguro'], true) ?? '', /Confira os dados de Seguro/);
+  assert.match(bloqueioPasso(2, undefined, ['Parcela', 'Seguro'], false) ?? '', /Preencha Parcela, Seguro para enviar/);
+  assert.equal(bloqueioPasso(2, undefined, [], true), undefined);
+  const semAptos = bloqueioModelo({ ...pronto, aptos: 0 });
+  assert.equal(bloqueioPasso(2, semAptos, ['Seguro'], true), semAptos);
+});
+
+test('a lista de selecionados usa singular e plural', () => {
+  assert.equal(rotuloClientesSelecionados(0), '0 clientes selecionados');
+  assert.equal(rotuloClientesSelecionados(1), '1 cliente selecionado');
+  assert.equal(rotuloClientesSelecionados(2), '2 clientes selecionados');
 });
