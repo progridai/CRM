@@ -1,32 +1,46 @@
 import { useMemo, useState } from 'react';
 import type { EtapaDto, NegocioDto } from '../services/negociosService';
 
-export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaDto[]) {
+interface FiltroMesServidor {
+  mesCobranca: string;
+  mesesCobranca: string[];
+  onChange: (mes: string) => void;
+}
+
+export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaDto[], filtroMesServidor?: FiltroMesServidor) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [mesCobranca, setMesCobranca] = useState('');
+  const [mesLocal, setMesLocal] = useState('');
+  const mesCobranca = filtroMesServidor?.mesCobranca ?? mesLocal;
+  const mesesServidor = filtroMesServidor?.mesesCobranca;
+  const filtradoNoServidor = mesesServidor !== undefined;
   const [search, setSearch] = useState('');
   const [operator, setOperator] = useState('todos');
   const [stage, setStage] = useState('todas');
   const [estipulante, setEstipulante] = useState('');
 
   const operators = useMemo(() => Array.from(new Set(
-    negocios.map((item) => item.nomeOperador?.trim()).filter((name): name is string => Boolean(name)),
-  )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios]);
+    [
+      ...negocios.map((item) => item.nomeOperador?.trim()),
+      filtradoNoServidor && operator !== 'todos' ? operator : undefined,
+    ].filter((name): name is string => Boolean(name)),
+  )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios, operator, filtradoNoServidor]);
 
   const estipulantes = useMemo(() => Array.from(new Set(
     negocios.map((item) => item.origem?.trim() ?? '').filter(Boolean),
   )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios]);
 
   const mesesCobranca = useMemo(() => {
+    if (mesesServidor) return mesesServidor;
+
     const meses = new Set(negocios.flatMap((item) => item.mesesCobranca ?? []));
     if (mesCobranca) meses.add(mesCobranca);
     return [...meses].sort().reverse();
-  }, [negocios, mesCobranca]);
+  }, [negocios, mesCobranca, mesesServidor]);
 
   const negociosNoRecorte = useMemo(() => negocios.filter((item) =>
-    (!mesCobranca || item.mesesCobranca?.includes(mesCobranca))
+    (filtradoNoServidor || !mesCobranca || item.mesesCobranca?.includes(mesCobranca))
     && (!estipulante || item.origem?.trim() === estipulante),
-  ), [negocios, mesCobranca, estipulante]);
+  ), [negocios, mesCobranca, estipulante, filtradoNoServidor]);
 
   const stageCounts = useMemo(() => negociosNoRecorte.reduce<Record<string, number>>((counts, item) => {
     counts[item.etapaCodigo] = (counts[item.etapaCodigo] ?? 0) + 1;
@@ -50,7 +64,8 @@ export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaD
   }, [negociosNoRecorte, selectedIds]);
 
   const changeMesCobranca = (value: string) => {
-    setMesCobranca(value);
+    if (filtroMesServidor) filtroMesServidor.onChange(value);
+    else setMesLocal(value);
     setSelectedIds([]);
   };
 

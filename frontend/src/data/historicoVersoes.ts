@@ -43,6 +43,11 @@ export const historicoVersoes: Versao[] = [
       },
       {
         categoria: 'melhoria',
+        titulo: 'WhatsApp abre no mês de cobrança mais recente',
+        texto: 'No Novo disparo, a lista abre no último mês de cobrança importado. Você pode escolher outro mês ou ver todos.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Revise o preenchimento dos modelos de WhatsApp',
         texto: 'Administradores podem escolher quais dados entram em cada campo da mensagem. O envio em massa usa modelos com os campos confirmados e prontos para preencher automaticamente.',
       },

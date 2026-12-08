@@ -26,18 +26,48 @@ public sealed class NegociosConsulta
         ORDER BY ordem ASC;
         """;
 
-    internal const string MesesCobrancaSql = """
+    private const string OrigemMesesCobrancaSql = """
+        FROM crm.importacao_negocio i
+        INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
+        """;
+
+    private const string ImportacaoAbertaSql = """
+        o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
+            AND i.encerrado_por_operacao_id IS NULL
+        """;
+
+    private const string PeriodoMesCobrancaSql = "o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')";
+
+    internal const string MesesCobrancaSql = $"""
         ARRAY(
-            SELECT DISTINCT o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')
-            FROM crm.importacao_negocio i
-            INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
-            WHERE i.negocio_id = n.id AND o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
-                AND i.encerrado_por_operacao_id IS NULL
+            SELECT DISTINCT {PeriodoMesCobrancaSql}
+            {OrigemMesesCobrancaSql}
+            WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id
             ORDER BY 1
         )
         """;
 
-    private const string QueryNegocios = """
+    private const string QueryMesesCobranca = $"""
+        SELECT DISTINCT {PeriodoMesCobrancaSql}
+        {OrigemMesesCobrancaSql}
+        INNER JOIN crm.negocio n ON n.id = i.negocio_id
+        INNER JOIN crm.negocio_etapa e ON e.id = n.etapa_id
+        INNER JOIN cadastro.cliente cl ON cl.id = n.cliente_id
+        INNER JOIN core.pessoa p ON p.id = cl.pessoa_id
+        WHERE {ImportacaoAbertaSql} AND n.ativo = true AND n.deleted_at IS NULL
+        ORDER BY 1 DESC;
+        """;
+
+    private const string FiltroMesCobrancaSql = $"""
+        AND EXISTS (
+            SELECT 1
+            {OrigemMesesCobrancaSql}
+            WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id
+                AND o.ano_cobranca = @AnoCobranca AND o.mes_cobranca = @MesCobranca
+        )
+        """;
+
+    private const string QueryNegocios = $"""
         WITH ultima_recuperacao AS (
             SELECT h.negocio_id, MAX(h.ocorrido_em) AS recuperado_em
             FROM crm.negocio_historico h
@@ -48,12 +78,9 @@ public sealed class NegociosConsulta
         ),
         meses_cobranca AS (
             SELECT i.negocio_id,
-                   ARRAY_AGG(DISTINCT o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')
-                             ORDER BY o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')) AS meses
-            FROM crm.importacao_negocio i
-            INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
-            WHERE o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
-                AND i.encerrado_por_operacao_id IS NULL
+                   ARRAY_AGG(DISTINCT {PeriodoMesCobrancaSql} ORDER BY {PeriodoMesCobrancaSql}) AS meses
+            {OrigemMesesCobrancaSql}
+            WHERE {ImportacaoAbertaSql}
             GROUP BY i.negocio_id
         ),
         atividades AS (
@@ -124,8 +151,11 @@ public sealed class NegociosConsulta
         LEFT JOIN telefone tel ON tel.pessoa_id = cl.pessoa_id
         LEFT JOIN email em ON em.pessoa_id = p.id
         WHERE n.ativo = true AND n.deleted_at IS NULL
-        ORDER BY n.created_at DESC;
         """;
+
+    private const string OrdemNegociosSql = "ORDER BY n.created_at DESC;";
+    private const string QueryNegociosPorMes = QueryNegocios + "\n" + FiltroMesCobrancaSql + "\n" + OrdemNegociosSql;
+    private const string QueryTodosNegocios = QueryNegocios + "\n" + OrdemNegociosSql;
 
     public async Task<IReadOnlyList<EtapaDto>> ListarEtapasAsync(CancellationToken ct = default)
     {
@@ -135,11 +165,26 @@ public sealed class NegociosConsulta
         return rows.AsList();
     }
 
-    public async Task<IReadOnlyList<NegocioListaDto>> ListarNegociosAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> ListarMesesCobrancaAsync(CancellationToken ct = default)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
+        var rows = await conn.QueryAsync<string>(
+            new CommandDefinition(QueryMesesCobranca, cancellationToken: ct));
+        return rows.AsList();
+    }
+
+    public async Task<IReadOnlyList<NegocioListaDto>> ListarNegociosAsync(
+        DateOnly? mesCobranca = null, CancellationToken ct = default)
+    {
+        await using var conn = new NpgsqlConnection(_connectionString);
+        var consulta = mesCobranca is { } periodo
+            ? new CommandDefinition(QueryNegociosPorMes,
+                new { AnoCobranca = (short)periodo.Year, MesCobranca = (short)periodo.Month },
+                cancellationToken: ct)
+            : new CommandDefinition(QueryTodosNegocios, cancellationToken: ct);
+
         var rows = await conn.QueryAsync<NegocioListaDto, EtiquetaNegocioDto, NegocioListaDto>(
-            new CommandDefinition(QueryNegocios, cancellationToken: ct),
+            consulta,
             (negocio, etiqueta) =>
             {
                 negocio.Etiqueta = etiqueta;
