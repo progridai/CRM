@@ -74,8 +74,8 @@ function AjudaIndicadores({ relatorio, aba }: { relatorio: RelatorioIndicadores 
       <button type="button" aria-label="Ajuda sobre os indicadores" aria-haspopup="dialog"
         title="Como os indicadores são calculados"
         onClick={() => dialogo.current?.showModal()}
-        className="grid size-8 place-items-center rounded-full border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200 dark:hover:bg-indigo-900">
-        <CircleHelp aria-hidden="true" size={18} />
+        className="grid size-8 place-items-center rounded-full border border-indigo-300/70 bg-indigo-100 text-indigo-800 shadow-xs shadow-indigo-900/10 hover:bg-indigo-200/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 motion-safe:transition-colors dark:border-indigo-700/80 dark:bg-indigo-900/60 dark:text-indigo-100 dark:shadow-none dark:hover:bg-indigo-800/80">
+        <CircleHelp aria-hidden="true" size={19} strokeWidth={2.25} />
       </button>
       <dialog ref={dialogo} aria-labelledby={titulo}
         onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}
