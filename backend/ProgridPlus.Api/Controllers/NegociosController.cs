@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Negocios;
@@ -34,13 +35,30 @@ public class NegociosController : ControllerBase
     }
 
     /// <summary>
-    /// Lista os negócios ativos.
+    /// Lista os negócios ativos, com filtro opcional por mês de cobrança (AAAA-MM).
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> ListarNegocios(CancellationToken ct)
+    public async Task<IActionResult> ListarNegocios([FromQuery] string? mesCobranca, CancellationToken ct)
     {
-        var negocios = await _consulta.ListarNegociosAsync(ct);
+        DateOnly? periodo = null;
+        if (mesCobranca is not null)
+        {
+            if (!DateOnly.TryParseExact($"{mesCobranca}-01", "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var data))
+                return BadRequest(new { message = "Informe o mês de cobrança no formato AAAA-MM." });
+
+            periodo = data;
+        }
+
+        var negocios = await _consulta.ListarNegociosAsync(periodo, ct);
         return Ok(negocios);
+    }
+
+    [HttpGet("meses-cobranca")]
+    public async Task<IActionResult> ListarMesesCobranca(CancellationToken ct)
+    {
+        var meses = await _consulta.ListarMesesCobrancaAsync(ct);
+        return Ok(new { meses, maisRecente = meses.FirstOrDefault() });
     }
 
     /// <summary>
