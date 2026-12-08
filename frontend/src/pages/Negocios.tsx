@@ -13,8 +13,9 @@ import { NegocioDetalhesDrawer } from '../components/Negocios/NegocioDetalhesDra
 import { QuickActivitiesDrawer } from '../components/Negocios/QuickActivitiesDrawer';
 import { WhatsAppEnvioRapidoModal } from '../components/WhatsApp/WhatsAppEnvioRapidoModal';
 import {
-  DEFAULT_NEGOCIOS_FILTERS,
   filterNegocios,
+  listarMesesCobranca,
+  resolverFiltrosNegocios,
   type NegociosFilters,
 } from '../components/Negocios/negociosIndicators';
 import type { NegociosSort, ViewMode } from '../types';
@@ -39,12 +40,20 @@ export const NegociosPage: React.FC = () => {
   const [negocioAberto, setSelectedNegocio] = useState<NegocioDto | null>(null);
   const [quickActivitiesOpen, setQuickActivitiesOpen] = useState(false);
   const [negocioWhatsApp, setNegocioWhatsApp] = useState<NegocioDto | null>(null);
-  const [filters, setFilters] = useState<NegociosFilters>(() => ({
-    ...DEFAULT_NEGOCIOS_FILTERS,
-    owner: operadorFiltroInicial || DEFAULT_NEGOCIOS_FILTERS.owner,
-  }));
+  const [filtrosEscolhidos, setFiltrosEscolhidos] = useState<Partial<NegociosFilters>>(
+    () => operadorFiltroInicial ? { owner: operadorFiltroInicial } : {},
+  );
+  const mesesCobranca = useMemo(() => listarMesesCobranca(negocios), [negocios]);
+  const filters = useMemo(
+    () => resolverFiltrosNegocios(mesesCobranca, filtrosEscolhidos),
+    [mesesCobranca, filtrosEscolhidos],
+  );
 
-  const filtrosAplicados = useDeferredValue(filters);
+  const escolhasAplicadas = useDeferredValue(filtrosEscolhidos);
+  const filtrosAplicados = useMemo(
+    () => resolverFiltrosNegocios(mesesCobranca, escolhasAplicadas),
+    [mesesCobranca, escolhasAplicadas],
+  );
   const negociosFiltrados = useMemo(() => filterNegocios(negocios, filtrosAplicados), [negocios, filtrosAplicados]);
   const selectedNegocio = negocioAberto
     ? negocios.find(negocio => negocio.publicId === negocioAberto.publicId) ?? negocioAberto
@@ -150,7 +159,9 @@ export const NegociosPage: React.FC = () => {
         negocios={negociosFiltrados}
         todosNegocios={negocios}
         filters={filters}
-        onFiltersChange={setFilters}
+        mesesCobranca={mesesCobranca}
+        onFiltersChange={alteracoes => setFiltrosEscolhidos(atuais => ({ ...atuais, ...alteracoes }))}
+        onLimparFiltros={() => setFiltrosEscolhidos({})}
         sortMode={ordenacaoDaVista}
         onSortModeChange={setSortMode}
         carregando={loading}

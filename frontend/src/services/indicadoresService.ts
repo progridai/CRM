@@ -84,6 +84,8 @@ interface ProdutividadeIndicadores {
 
 interface NegocioIndicadores {
   publicId: string;
+  nomeCliente: string;
+  referencia: string | null;
   etapa: string;
   cobrador: string;
   estipulante: string;
@@ -110,6 +112,7 @@ export interface RelatorioIndicadores {
   negocios: NegocioIndicadores[];
   pagina: number;
   totalPaginas: number;
+  mesCobranca: string;
 }
 
 function parametros(filtro: IndicadoresFiltro) {

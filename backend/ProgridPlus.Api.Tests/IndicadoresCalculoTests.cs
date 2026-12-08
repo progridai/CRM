@@ -184,8 +184,9 @@ public sealed class IndicadoresCalculoTests
         var planilha = XDocument.Load(xml);
         var ns = planilha.Root!.Name.Namespace;
         var linhas = planilha.Descendants(ns + "row").ToArray();
-        Assert.Equal(53, linhas.Count(l => l.Elements(ns + "c").Any(c => Guid.TryParse(c.Value, out _))));
-        Assert.Equal("530", linhas[^1].Elements(ns + "c").ElementAt(6).Element(ns + "v")!.Value);
+        Assert.Equal(53, linhas.Count(l => l.Elements(ns + "c").FirstOrDefault()?.Value.StartsWith("Cliente Fictício ") == true));
+        Assert.DoesNotContain(linhas.SelectMany(l => l.Elements(ns + "c")), c => Guid.TryParse(c.Value, out _));
+        Assert.Equal("530", linhas[^1].Elements(ns + "c").ElementAt(7).Element(ns + "v")!.Value);
         Assert.Contains("05/10/2026", planilha.ToString());
         Assert.DoesNotContain("CPF", planilha.ToString());
     }
@@ -197,7 +198,7 @@ public sealed class IndicadoresCalculoTests
     private static NegocioIndicadorLinha Negocio(long id, decimal valor, long operador = 1, DateTime? liberacao = null,
         DateTime? quitacao = null, bool encerrado = false, string origem = "Estipulante Teste", DateTime? prazo = null, string[]? meses = null) => new()
     {
-        Id = id, PublicId = Guid.NewGuid(), Valor = valor, OperadorId = operador, Operador = $"Cobrador Teste {operador}",
+        Id = id, PublicId = Guid.NewGuid(), NomeCliente = $"Cliente Fictício {id}", Valor = valor, OperadorId = operador, Operador = $"Cobrador Teste {operador}",
         Origem = origem, Competencia = 202610, LiberadoEm = liberacao ?? Momento(1), QuitadoEm = quitacao,
         QuitadoNoCorte = quitacao.HasValue, CodigoNoCorte = encerrado ? "encerrado_sem_pagamento" : null,
         Boleto = id == 1, Prazo = prazo, MesesCobranca = meses ?? [],

@@ -103,7 +103,9 @@ internal static class IndicadoresCalculo
             if (!exportar)
                 ordenados = ordenados.Skip((pagina - 1) * TamanhoPagina).Take(TamanhoPagina);
             itens = ordenados.Select(n => new NegocioIndicadores(n.Linha.PublicId, n.Linha.Etapa, n.Operador,
-                n.Estipulante, n.NomeApolice, n.Linha.Competencia, n.Linha.Valor, n.Linha.Etiqueta, n.Liberacao)).ToArray();
+                n.Estipulante, n.NomeApolice, n.Linha.Competencia, n.Linha.Valor, n.Linha.Etiqueta, n.Liberacao,
+                string.IsNullOrWhiteSpace(n.Linha.NomeCliente) ? "Cliente sem nome" : n.Linha.NomeCliente.Trim(),
+                string.IsNullOrWhiteSpace(n.Linha.Referencia) ? null : n.Linha.Referencia.Trim())).ToArray();
         }
 
         var opcoes = new OpcoesIndicadores(
@@ -115,15 +117,18 @@ internal static class IndicadoresCalculo
             Opcoes(baseVisivel.Where(n => n.Linha.EtiquetaId != null)
                 .Select(n => new OpcaoIndicador(n.Linha.EtiquetaId.ToString()!, n.Linha.Etiqueta!))),
             baseVisivel.Select(n => n.Linha.Competencia).Distinct().OrderDescending().ToArray(),
-            baseVisivel.SelectMany(n => n.Linha.MesesCobranca).Distinct().OrderDescending(StringComparer.Ordinal).ToArray());
+            ListarMesesCobranca(baseVisivel.Select(n => n.Linha)));
         var atendidos = contatosDoRecorte.Select(c => porId[c.NegocioId].ChaveEstipulante)
             .Where(chave => chave != OrigemIndicadores.SemVinculo).Distinct().Count();
         return new RelatorioIndicadores(inicio, corte, meta, totais, ContarContatos(contatosDoRecorte), atendidos,
             contatosDoRecorte.Select(c => c.UsuarioId).Distinct().Count(), opcoes, grupos, dias,
             new TotaisDiariosIndicadores(dias.Sum(d => d.Carteira), dias.Sum(d => d.Recuperado),
                 dias.Sum(d => d.Contatos), dias.Sum(d => d.Quitados)), produtividade,
-            itens, pagina, totalPaginas);
+            itens, pagina, totalPaginas, mes is null ? "Todos" : filtro.MesCobranca!);
     }
+
+    internal static string[] ListarMesesCobranca(IEnumerable<NegocioIndicadorLinha> negocios) =>
+        negocios.SelectMany(n => n.MesesCobranca).Distinct().OrderDescending(StringComparer.Ordinal).ToArray();
 
     private static bool NoPeriodo(DateOnly data, DateOnly? inicio, DateOnly? fim) =>
         (inicio is null || data >= inicio.Value) && (fim is null || data <= fim.Value);
