@@ -41,6 +41,11 @@ export const historicoVersoes: Versao[] = [
         titulo: 'Mais espaço para acompanhar os Indicadores',
         texto: 'Os Indicadores abrem no Mês de Cobrança mais recente. Use Mais filtros para refinar a consulta e o botão de ajuda para entender os números. A lista por etiqueta e o Excel mostram o nome do cliente e a referência, quando disponível.',
       },
+      {
+        categoria: 'melhoria',
+        titulo: 'Mais espaço para ver seus negócios',
+        texto: 'A tela de Negócios abre no mês de cobrança mais recente. Use Mais filtros para ver as opções adicionais. Os filtros aplicados aparecem abaixo da barra e podem ser removidos pelo X.',
+      },
     ],
   },
   {

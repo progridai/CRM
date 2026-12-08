@@ -1,5 +1,5 @@
 import type { NegocioDto } from '../../services/negociosService';
-import { correspondeFiltroEtiqueta } from './etiquetasNegocio';
+import { correspondeFiltroEtiqueta } from './etiquetasNegocio.ts';
 
 export interface NegociosFilters {
   search: string;
@@ -20,6 +20,25 @@ export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   owner: 'Todos',
   etiqueta: '',
 };
+
+export function listarMesesCobranca(negocios: NegocioDto[]): string[] {
+  return [...new Set(negocios.flatMap(negocio => negocio.mesesCobranca))].sort().reverse();
+}
+
+export function resolverFiltrosNegocios(
+  meses: string[],
+  escolhas: Partial<NegociosFilters> = {},
+): NegociosFilters {
+  const mesEscolhido = escolhas.mesCobranca;
+  const todos = DEFAULT_NEGOCIOS_FILTERS.mesCobranca;
+  return {
+    ...DEFAULT_NEGOCIOS_FILTERS,
+    ...escolhas,
+    mesCobranca: mesEscolhido && (mesEscolhido === todos || meses.includes(mesEscolhido))
+      ? mesEscolhido
+      : meses[0] ?? todos,
+  };
+}
 
 const normalizeSearchValue = (value?: string | null) =>
   (value ?? '')
