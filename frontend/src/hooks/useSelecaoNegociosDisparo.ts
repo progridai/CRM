@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { agruparNegociosDisparo } from '../components/Negocios/gruposDisparo';
 import type { EtapaDto, NegocioDto } from '../services/negociosService';
 
 interface FiltroMesServidor {
@@ -7,12 +8,8 @@ interface FiltroMesServidor {
   onChange: (mes: string) => void;
 }
 
-export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaDto[], filtroMesServidor?: FiltroMesServidor) {
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [mesLocal, setMesLocal] = useState('');
-  const mesCobranca = filtroMesServidor?.mesCobranca ?? mesLocal;
-  const mesesServidor = filtroMesServidor?.mesesCobranca;
-  const filtradoNoServidor = mesesServidor !== undefined;
+export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaDto[], filtroMesServidor: FiltroMesServidor) {
+  const [chavesSelecionadas, setChavesSelecionadas] = useState(() => new Set<string>());
   const [search, setSearch] = useState('');
   const [operator, setOperator] = useState('todos');
   const [stage, setStage] = useState('todas');
@@ -21,82 +18,87 @@ export function useSelecaoNegociosDisparo(negocios: NegocioDto[], etapas: EtapaD
   const operators = useMemo(() => Array.from(new Set(
     [
       ...negocios.map((item) => item.nomeOperador?.trim()),
-      filtradoNoServidor && operator !== 'todos' ? operator : undefined,
+      operator !== 'todos' ? operator : undefined,
     ].filter((name): name is string => Boolean(name)),
-  )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios, operator, filtradoNoServidor]);
+  )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios, operator]);
 
   const estipulantes = useMemo(() => Array.from(new Set(
     negocios.map((item) => item.origem?.trim() ?? '').filter(Boolean),
   )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios]);
 
-  const mesesCobranca = useMemo(() => {
-    if (mesesServidor) return mesesServidor;
-
-    const meses = new Set(negocios.flatMap((item) => item.mesesCobranca ?? []));
-    if (mesCobranca) meses.add(mesCobranca);
-    return [...meses].sort().reverse();
-  }, [negocios, mesCobranca, mesesServidor]);
-
   const negociosNoRecorte = useMemo(() => negocios.filter((item) =>
-    (filtradoNoServidor || !mesCobranca || item.mesesCobranca?.includes(mesCobranca))
-    && (!estipulante || item.origem?.trim() === estipulante),
-  ), [negocios, mesCobranca, estipulante, filtradoNoServidor]);
+    !estipulante || item.origem?.trim() === estipulante,
+  ), [negocios, estipulante]);
 
-  const stageCounts = useMemo(() => negociosNoRecorte.reduce<Record<string, number>>((counts, item) => {
-    counts[item.etapaCodigo] = (counts[item.etapaCodigo] ?? 0) + 1;
+  const gruposNoRecorte = useMemo(() => agruparNegociosDisparo(negociosNoRecorte), [negociosNoRecorte]);
+  const stageCounts = useMemo(() => gruposNoRecorte.reduce<Record<string, number>>((counts, grupo) => {
+    for (const etapa of new Set(grupo.negocios.map(item => item.etapaCodigo))) {
+      counts[etapa] = (counts[etapa] ?? 0) + 1;
+    }
     return counts;
-  }, {}), [negociosNoRecorte]);
+  }, {}), [gruposNoRecorte]);
+
+  const grupos = useMemo(() => {
+    if (stage === 'todas' && operator === 'todos') return gruposNoRecorte;
+    return agruparNegociosDisparo(negociosNoRecorte.filter((item) =>
+      (stage === 'todas' || item.etapaCodigo === stage)
+      && (operator === 'todos' || item.nomeOperador?.trim() === operator),
+    ));
+  }, [gruposNoRecorte, negociosNoRecorte, operator, stage]);
 
   const filtered = useMemo(() => {
     const term = search.trim().toLocaleLowerCase('pt-BR');
-    return negociosNoRecorte.filter((item) => {
-      const matchesStage = stage === 'todas' || item.etapaCodigo === stage;
-      const matchesOperator = operator === 'todos' || item.nomeOperador === operator;
-      const matchesSearch = !term || [item.nomeCliente, item.documento, item.telefonePrincipal, item.referencia]
-        .some((value) => value?.toLocaleLowerCase('pt-BR').includes(term));
-      return matchesStage && matchesOperator && matchesSearch;
-    });
-  }, [negociosNoRecorte, operator, search, stage]);
+    return grupos.filter(grupo => !term || grupo.negocios.some(item =>
+      [item.nomeCliente, item.documento, item.telefonePrincipal, item.referencia]
+        .some(value => value?.toLocaleLowerCase('pt-BR').includes(term)),
+    ));
+  }, [grupos, search]);
 
-  const selectedIdsParaDisparo = useMemo(() => {
-    const idsNoRecorte = new Set(negociosNoRecorte.map((item) => item.publicId));
-    return selectedIds.filter((id) => idsNoRecorte.has(id));
-  }, [negociosNoRecorte, selectedIds]);
+  const gruposSelecionados = useMemo(() => grupos.filter(grupo => chavesSelecionadas.has(grupo.chave)),
+    [chavesSelecionadas, grupos]);
+  const selectedIdsParaDisparo = useMemo(() => gruposSelecionados.flatMap(grupo => grupo.negocios.map(item => item.publicId)),
+    [gruposSelecionados]);
 
+  const limparSelecao = () => setChavesSelecionadas(new Set());
   const changeMesCobranca = (value: string) => {
-    if (filtroMesServidor) filtroMesServidor.onChange(value);
-    else setMesLocal(value);
-    setSelectedIds([]);
+    filtroMesServidor.onChange(value);
+    limparSelecao();
   };
 
   const changeStage = (value: string) => {
     setStage(value);
-    setSelectedIds([]);
+    limparSelecao();
   };
 
   const changeOperator = (value: string) => {
     setOperator(value);
-    setSelectedIds([]);
+    limparSelecao();
   };
 
   const changeEstipulante = (value: string) => {
     if (value === estipulante) return;
     setEstipulante(value);
-    setSelectedIds([]);
+    limparSelecao();
   };
 
-  const allVisibleSelected = filtered.length > 0 && filtered.every((item) => selectedIds.includes(item.publicId));
-  const toggleVisible = () => {
-    const visibleIds = filtered.map((item) => item.publicId);
-    setSelectedIds((current) => allVisibleSelected
-      ? current.filter((id) => !visibleIds.includes(id))
-      : Array.from(new Set([...current, ...visibleIds])));
+  const allVisibleSelected = filtered.length > 0 && filtered.every(grupo => chavesSelecionadas.has(grupo.chave));
+  const marcarGrupos = (chaves: string[], marcar: boolean) => {
+    setChavesSelecionadas(atuais => {
+      const proximas = new Set(atuais);
+      for (const chave of chaves) {
+        if (marcar) proximas.add(chave);
+        else proximas.delete(chave);
+      }
+      return proximas;
+    });
   };
+  const toggleVisible = () => marcarGrupos(filtered.map(grupo => grupo.chave), !allVisibleSelected);
 
   return {
-    etapas, selectedIds, setSelectedIds, selectedIdsParaDisparo, mesCobranca, mesesCobranca, changeMesCobranca,
-    search, setSearch, stage, changeStage, operator, operators, changeOperator, stageCounts, negociosNoRecorte,
-    estipulante, estipulantes, changeEstipulante,
-    filtered, allVisibleSelected, toggleVisible,
+    etapas, chavesSelecionadas, limparSelecao, gruposSelecionados, selectedIdsParaDisparo,
+    mesCobranca: filtroMesServidor.mesCobranca, mesesCobranca: filtroMesServidor.mesesCobranca, changeMesCobranca,
+    search, setSearch, stage, changeStage, operator, operators, changeOperator,
+    stageCounts, totalNoRecorte: gruposNoRecorte.length, estipulante, estipulantes, changeEstipulante,
+    filtered, allVisibleSelected, toggleVisible, marcarGrupos,
   };
 }

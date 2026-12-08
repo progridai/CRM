@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, History, MessageSquare, RefreshCw, Send } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { SelecaoNegociosDisparo } from '../components/Negocios/SelecaoNegociosDisparo';
+import { resolverMesCobrancaDisparo } from '../components/Negocios/gruposDisparo';
 import { useSelecaoNegociosDisparo } from '../hooks/useSelecaoNegociosDisparo';
 import { botaoSecundarioSms, caixaSms, formatarDataSms, resumoSms } from '../components/Sms/smsApresentacao';
 import { SmsHistoricoLista } from '../components/Sms/SmsComum';
 import { SmsDialog } from '../components/Sms/SmsDialog';
 import { SmsDisparoModal } from '../components/Sms/SmsDisparoModal';
-import { listarEtapas, listarNegocios, type EtapaDto, type NegocioDto } from '../services/negociosService';
+import { listarEtapas, listarMesesCobrancaNegocios, listarNegocios, type EtapaDto, type NegocioDto } from '../services/negociosService';
 import {
   erroSms, LIMITE_NEGOCIOS_SMS, listarDisparosSms, obterDisparoSms, PAGINA_SMS,
   type SmsDisparo, type SmsDisparoDetalhe,
@@ -21,6 +22,10 @@ export function SmsRoute() {
 
 function SmsPage() {
   const [aba, setAba] = useState<'novo' | 'historico'>('novo');
+  const cargaAtual = useRef<AbortController>(null);
+  const [mesesCobranca, setMesesCobranca] = useState<string[] | null>(null);
+  const [mesEscolhido, setMesEscolhido] = useState<string>();
+  const [mesCobranca, setMesCobranca] = useState('');
   const [negocios, setNegocios] = useState<NegocioDto[]>([]);
   const [etapas, setEtapas] = useState<EtapaDto[]>([]);
   const [disparos, setDisparos] = useState<SmsDisparo[]>([]);
@@ -31,42 +36,67 @@ function SmsPage() {
   const [carregando, setCarregando] = useState(true);
   const [abrindo, setAbrindo] = useState(false);
   const [erro, setErro] = useState('');
-  const selecao = useSelecaoNegociosDisparo(negocios, etapas);
-
-  useEffect(() => {
-    let ativo = true;
-    Promise.all([listarNegocios(), listarEtapas()]).then(
-      ([lista, filas]) => {
-        if (!ativo) return;
-        setNegocios(lista);
+  const carregarNovo = useCallback(async (escolha?: string, somenteNegocios = false) => {
+    cargaAtual.current?.abort();
+    const controller = new AbortController();
+    cargaAtual.current = controller;
+    const { signal } = controller;
+    try {
+      let mes = escolha ?? '';
+      if (!somenteNegocios) {
+        const [catalogo, filas] = await Promise.all([
+          listarMesesCobrancaNegocios(signal),
+          listarEtapas(signal),
+        ]);
+        if (signal.aborted) return;
+        mes = resolverMesCobrancaDisparo(catalogo, escolha);
+        if (escolha !== undefined && escolha !== mes) setMesEscolhido(undefined);
+        setMesesCobranca(catalogo.meses);
         setEtapas(filas);
-        setCarregando(false);
-      },
-      (falha: unknown) => {
-        if (!ativo) return;
-        setErro(erroSms(falha));
-        setCarregando(false);
-      },
-    );
-    return () => { ativo = false; };
+        setMesCobranca(mes);
+      }
+      const lista = await listarNegocios(signal, mes);
+      if (!signal.aborted) setNegocios(lista);
+    } catch (falha) {
+      if (!signal.aborted) setErro(erroSms(falha));
+    } finally {
+      if (!signal.aborted) setCarregando(false);
+    }
   }, []);
 
-  async function carregar(novaAba: typeof aba, proximaPagina = 1) {
-    setAba(novaAba);
+  useEffect(() => {
+    void carregarNovo();
+    return () => cargaAtual.current?.abort();
+  }, [carregarNovo]);
+
+  function atualizarNovo(escolha = mesEscolhido, somenteNegocios = false) {
+    setAba('novo');
+    setCarregando(true);
+    setErro('');
+    setNegocios([]);
+    void carregarNovo(escolha, somenteNegocios);
+  }
+
+  const selecao = useSelecaoNegociosDisparo(negocios, etapas, {
+    mesCobranca,
+    mesesCobranca: mesesCobranca ?? [],
+    onChange: (mes) => {
+      setMesEscolhido(mes);
+      setMesCobranca(mes);
+      atualizarNovo(mes, true);
+    },
+  });
+
+  async function carregarHistorico(proximaPagina = 1) {
+    setAba('historico');
     setCarregando(true);
     setErro('');
     try {
-      if (novaAba === 'historico') {
-        const dados = await listarDisparosSms(proximaPagina);
-        setDisparos((atuais) => proximaPagina === 1 ? dados
-          : [...atuais, ...dados.filter((novo) => !atuais.some((atual) => atual.publicId === novo.publicId))]);
-        setPagina(proximaPagina);
-        setMais(dados.length === PAGINA_SMS);
-      } else {
-        const [lista, filas] = await Promise.all([listarNegocios(), listarEtapas()]);
-        setNegocios(lista);
-        setEtapas(filas);
-      }
+      const dados = await listarDisparosSms(proximaPagina);
+      setDisparos((atuais) => proximaPagina === 1 ? dados
+        : [...atuais, ...dados.filter((novo) => !atuais.some((atual) => atual.publicId === novo.publicId))]);
+      setPagina(proximaPagina);
+      setMais(dados.length === PAGINA_SMS);
     } catch (falha) {
       setErro(erroSms(falha));
     } finally {
@@ -96,26 +126,32 @@ function SmsPage() {
           <h1 className="font-display text-2xl font-bold">SMS</h1>
         </div>
         <button type="button" className={botaoSecundarioSms} disabled={carregando}
-          onClick={() => void carregar(aba)}><RefreshCw className="h-4 w-4" />Atualizar</button>
+          onClick={() => {
+            if (aba === 'historico') void carregarHistorico();
+            else {
+              selecao.limparSelecao();
+              atualizarNovo();
+            }
+          }}><RefreshCw className="h-4 w-4" />Atualizar</button>
       </div>
 
       <div className="flex w-fit gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-700 dark:bg-slate-900">
         <button type="button" aria-pressed={aba === 'novo'} disabled={carregando}
-          onClick={() => void carregar('novo')}
+          onClick={() => { selecao.limparSelecao(); atualizarNovo(); }}
           className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold text-slate-500 aria-pressed:bg-white aria-pressed:text-indigo-700 dark:aria-pressed:bg-slate-800 dark:aria-pressed:text-indigo-300">
           <Send className="h-4 w-4" />Novo disparo
         </button>
         <button type="button" aria-pressed={aba === 'historico'} disabled={carregando}
-          onClick={() => void carregar('historico')}
+          onClick={() => void carregarHistorico()}
           className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold text-slate-500 aria-pressed:bg-white aria-pressed:text-indigo-700 dark:aria-pressed:bg-slate-800 dark:aria-pressed:text-indigo-300">
           <History className="h-4 w-4" />Histórico
         </button>
       </div>
 
       {erro && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
-      {carregando && <p role="status" className="text-sm text-slate-500">Carregando…</p>}
-      {!carregando && aba === 'novo' && (
-        <SelecaoNegociosDisparo selecao={selecao} limite={LIMITE_NEGOCIOS_SMS} onReview={setPendentes} />
+      {carregando && (aba === 'historico' || mesesCobranca === null) && <p role="status" className="text-sm text-slate-500">Carregando…</p>}
+      {aba === 'novo' && mesesCobranca !== null && (
+        <SelecaoNegociosDisparo selecao={selecao} limite={LIMITE_NEGOCIOS_SMS} onReview={setPendentes} carregando={carregando} />
       )}
       {!carregando && aba === 'historico' && (
         <section className={caixaSms}>
@@ -136,13 +172,13 @@ function SmsPage() {
             ))}
           </ul>
           {mais && <button type="button" className={botaoSecundarioSms}
-            onClick={() => void carregar('historico', pagina + 1)}>Carregar anteriores</button>}
+            onClick={() => void carregarHistorico(pagina + 1)}>Carregar anteriores</button>}
         </section>
       )}
 
       {pendentes && <SmsDisparoModal negocioIds={pendentes} fechar={() => setPendentes(null)} concluir={() => {
-        selecao.setSelectedIds([]);
-        void carregar('historico');
+        selecao.limparSelecao();
+        void carregarHistorico();
       }} />}
       {detalhe && (
         <SmsDialog titulo="Detalhes do disparo SMS" fechar={() => setDetalhe(null)}>

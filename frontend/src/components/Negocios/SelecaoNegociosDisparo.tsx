@@ -1,11 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Loader2, Search, Send } from 'lucide-react';
-import type { NegocioDto } from '../../services/negociosService';
 import type { useSelecaoNegociosDisparo } from '../../hooks/useSelecaoNegociosDisparo';
 import { formatarPeriodo } from './negociosIndicators';
 
-const formatCompetencia = (negocio: NegocioDto) =>
-  `${String(negocio.competenciaMes).padStart(2, '0')}/${negocio.competenciaAno}`;
+import { formatarCompetenciasDisparo } from './gruposDisparo';
 
 const todosEstipulantes = 'Todos os estipulantes';
 
@@ -95,10 +93,10 @@ interface SelecaoNegociosDisparoProps {
 
 export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevisao, carregando }: SelecaoNegociosDisparoProps) {
   const {
-    etapas, selectedIds, setSelectedIds, selectedIdsParaDisparo, mesCobranca, mesesCobranca, changeMesCobranca,
-    search, setSearch, stage, changeStage, operator, operators, changeOperator, stageCounts, negociosNoRecorte,
+    etapas, chavesSelecionadas, gruposSelecionados, selectedIdsParaDisparo, mesCobranca, mesesCobranca, changeMesCobranca,
+    search, setSearch, stage, changeStage, operator, operators, changeOperator, stageCounts, totalNoRecorte,
     estipulante, estipulantes, changeEstipulante,
-    filtered, allVisibleSelected, toggleVisible,
+    filtered, allVisibleSelected, toggleVisible, marcarGrupos,
   } = selecao;
   const excedeuLimite = limite !== undefined && selectedIdsParaDisparo.length > limite;
 
@@ -121,31 +119,38 @@ export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevi
           ))}
         </select>
         <div className="relative"><Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar cliente, documento ou telefone" className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" /></div>
-        <select aria-label="Filtrar por fila do Kanban" value={stage} onChange={(e) => changeStage(e.target.value)} className="h-9 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"><option value="todas">Todas as filas ({negociosNoRecorte.length})</option>{etapas.map((etapa) => <option key={etapa.publicId} value={etapa.codigo}>{etapa.nome} ({stageCounts[etapa.codigo] ?? 0})</option>)}</select>
+        <select aria-label="Filtrar por fila do Kanban" value={stage} onChange={(e) => changeStage(e.target.value)} className="h-9 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"><option value="todas">Todas as filas ({totalNoRecorte})</option>{etapas.map((etapa) => <option key={etapa.publicId} value={etapa.codigo}>{etapa.nome} ({stageCounts[etapa.codigo] ?? 0})</option>)}</select>
         <select aria-label="Filtrar por operador" value={operator} onChange={(e) => changeOperator(e.target.value)} className="h-9 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"><option value="todos">Todos os operadores</option>{operators.map((name) => <option key={name} value={name}>{name}</option>)}</select>
         <FiltroEstipulante opcoes={estipulantes} valor={estipulante} onChange={changeEstipulante} />
       </div>
     </div>
 
     <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/30">
-      <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300"><input type="checkbox" checked={allVisibleSelected} disabled={carregando} onChange={toggleVisible} className="h-4 w-4 rounded accent-emerald-600" />Selecionar os {filtered.length} exibidos</label>
-      <div className="flex items-center gap-3"><span className="text-[11px] font-semibold text-slate-500">{selectedIdsParaDisparo.length} selecionado(s){limite && ` · máximo de ${limite}`}</span><button type="button" onClick={() => onReview(selectedIdsParaDisparo)} disabled={carregando || bloquearRevisao || selectedIdsParaDisparo.length === 0 || excedeuLimite} className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" />Revisar disparo</button></div>
+      <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300"><input type="checkbox" checked={allVisibleSelected} disabled={carregando} onChange={toggleVisible} className="h-4 w-4 rounded accent-emerald-600" />{filtered.length === 1 ? 'Selecionar o cliente exibido' : `Selecionar os ${filtered.length} clientes exibidos`}</label>
+      <div className="flex items-center gap-3"><span className="text-[11px] font-semibold text-slate-500">{gruposSelecionados.length} {gruposSelecionados.length === 1 ? 'cliente selecionado' : 'clientes selecionados'}{excedeuLimite ? ` · ${selectedIdsParaDisparo.length} negócios, máximo de ${limite}` : limite && ` · máximo de ${limite} negócios`}</span><button type="button" onClick={() => onReview(selectedIdsParaDisparo)} disabled={carregando || bloquearRevisao || selectedIdsParaDisparo.length === 0 || excedeuLimite} className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" />Revisar disparo</button></div>
     </div>
 
     <div className="min-h-0 flex-1 overflow-auto custom-scrollbar">
       <table className="w-full min-w-[820px] border-collapse text-left text-xs">
         <thead className="sticky top-0 z-10 bg-slate-50/95 text-[10px] font-bold uppercase tracking-wider text-slate-500 backdrop-blur dark:bg-slate-800/95"><tr><th className="w-12 px-4 py-3"></th><th className="px-4 py-3">Cliente</th><th className="px-4 py-3">Telefone</th><th className="px-4 py-3">Competência</th><th className="px-4 py-3">Referência</th><th className="px-4 py-3">Operador</th></tr></thead>
         <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-          {filtered.map((negocio) => (
-            <tr key={negocio.publicId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-              <td className="px-4 py-3"><input type="checkbox" aria-label={`Selecionar ${negocio.nomeCliente} · ${formatCompetencia(negocio)}`} checked={selectedIds.includes(negocio.publicId)} onChange={() => setSelectedIds((current) => current.includes(negocio.publicId) ? current.filter((id) => id !== negocio.publicId) : [...current, negocio.publicId])} className="h-4 w-4 rounded accent-emerald-600" /></td>
-              <td className="px-4 py-3"><p className="font-semibold text-slate-800 dark:text-slate-100">{negocio.nomeCliente}</p><p className="text-[10px] text-slate-400">{negocio.documento || 'Documento indisponível'}</p></td>
-              <td className="px-4 py-3"><span className={negocio.telefonePrincipal ? 'text-slate-600 dark:text-slate-300' : 'font-semibold text-amber-600'}>{negocio.telefonePrincipal || 'Sem telefone'}</span></td>
-              <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{formatCompetencia(negocio)}</td>
-              <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{negocio.referencia || '—'}</td>
-              <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{negocio.nomeOperador || 'Sem responsável'}</td>
-            </tr>
-          ))}
+          {filtered.map(({ chave, cliente, negocios }) => {
+            const referencias = [...new Set(negocios.map(item => item.referencia).filter(Boolean))].join(', ');
+            const operadores = [...new Set(negocios.map(item => item.nomeOperador).filter(Boolean))].join(', ');
+            return (
+              <tr key={chave} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <td className="px-4 py-3"><input type="checkbox" aria-label={`Selecionar ${cliente.nomeCliente}`} checked={chavesSelecionadas.has(chave)} onChange={(event) => marcarGrupos([chave], event.target.checked)} className="h-4 w-4 rounded accent-emerald-600" /></td>
+                <td className="px-4 py-3"><p className="font-semibold text-slate-800 dark:text-slate-100">{cliente.nomeCliente}</p><p className="text-[10px] text-slate-400">{cliente.documento || 'Documento indisponível'}</p></td>
+                <td className="px-4 py-3"><span className={cliente.telefonePrincipal ? 'text-slate-600 dark:text-slate-300' : 'font-semibold text-amber-600'}>{cliente.telefonePrincipal || 'Sem telefone'}</span></td>
+                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">
+                  <p>{formatarCompetenciasDisparo(negocios)}</p>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400">{negocios.length} {negocios.length === 1 ? 'parcela' : 'parcelas'}</p>
+                </td>
+                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{referencias || '—'}</td>
+                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{operadores || 'Sem responsável'}</td>
+              </tr>
+            );
+          })}
           {carregando ? <tr><td colSpan={6} className="px-4 py-14 text-center text-sm text-slate-500">
             <span role="status" className="inline-flex items-center gap-2"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-emerald-600" />Carregando negócios…</span>
           </td></tr> : filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-14 text-center text-sm text-slate-400">Nenhum negócio encontrado.</td></tr>}

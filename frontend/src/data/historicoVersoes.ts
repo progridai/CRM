@@ -38,6 +38,11 @@ export const historicoVersoes: Versao[] = [
     itens: [
       {
         categoria: 'melhoria',
+        titulo: 'Selecione clientes de WhatsApp e SMS com mais facilidade',
+        texto: 'As parcelas de um cliente com o mesmo telefone aparecem juntas. Basta selecionar uma linha para incluir as parcelas exibidas. O SMS também abre no mês de cobrança mais recente.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Filtros mais compactos nos Indicadores',
         texto: 'Os filtros da carteira ficam na mesma linha em telas largas. No Diário, você ainda pode escolher as datas dos eventos ou usar Hoje.',
       },
