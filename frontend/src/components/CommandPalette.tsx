@@ -56,7 +56,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     setLoading(true);
     setError(null);
 
-    Promise.all([listarNegocios(), listarContatos('', 1, 200)])
+    Promise.all([listarNegocios(undefined, undefined, { incluirOcultos: true }), listarContatos('', 1, 200)])
       .then(([negociosResponse, contatosResponse]) => {
         setNegocios(negociosResponse);
         setContatos(contatosResponse.itens);

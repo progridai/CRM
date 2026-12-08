@@ -11,6 +11,8 @@ export interface NegociosFilters {
   etiqueta: string;
 }
 
+export const NEGOCIOS_OCULTOS = 'Ocultos';
+
 export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   search: '',
   mesCobranca: 'Todos',
@@ -34,7 +36,7 @@ export function resolverFiltrosNegocios(
   return {
     ...DEFAULT_NEGOCIOS_FILTERS,
     ...escolhas,
-    mesCobranca: mesEscolhido && (mesEscolhido === todos || meses.includes(mesEscolhido))
+    mesCobranca: mesEscolhido && (mesEscolhido === todos || mesEscolhido === NEGOCIOS_OCULTOS || meses.includes(mesEscolhido))
       ? mesEscolhido
       : meses[0] ?? todos,
   };
@@ -73,8 +75,10 @@ export function filterNegocios(
       filters.competence === 'Todas' ||
       getCompetenceValue(negocio) === filters.competence;
 
-    const matchesMesCobranca = filters.mesCobranca === 'Todos' ||
-      negocio.mesesCobranca.includes(filters.mesCobranca);
+    const matchesMesCobranca = filters.mesCobranca === NEGOCIOS_OCULTOS
+      ? negocio.oculto === true
+      : !negocio.oculto && (filters.mesCobranca === DEFAULT_NEGOCIOS_FILTERS.mesCobranca ||
+        negocio.mesesCobranca.includes(filters.mesCobranca));
 
     const matchesFimCobranca = filters.fimCobranca === 'Todas' ||
       (filters.fimCobranca === 'Sem data' && negocio.dataFimCobranca == null) ||

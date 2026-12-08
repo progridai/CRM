@@ -36,3 +36,29 @@ test('aplica o mês padrão ao mesmo conjunto usado nos totais e mantém Todos d
   assert.equal(todos.length, 3);
   assert.equal(computeIndicators(todos).openAmount, 600);
 });
+
+test('Todos preserva manuais e legados e Ocultos isola retirados da carteira', () => {
+  const base = [
+    { ...negocios[0], publicId: 'outro-mes', mesesCobranca: ['2026-11'], valor: 200 },
+    { ...negocios[1], publicId: 'retirado', mesesCobranca: [], oculto: true, valor: 300 },
+    { ...negocios[2], publicId: 'manual', valor: 100 },
+    { ...negocios[2], publicId: 'legado', valor: 400 },
+    { ...negocios[1], publicId: 'aguardando', mesesCobranca: ['2026-12'], valor: 500 },
+  ];
+  const meses = listarMesesCobranca(base);
+  assert.deepEqual(meses, ['2026-12', '2026-11']);
+  const recorte = (mesCobranca?: string) => filterNegocios(base, resolverFiltrosNegocios(meses, { mesCobranca }));
+  assert.deepEqual(recorte().map(item => item.publicId), ['aguardando']);
+  assert.deepEqual(recorte('Todos').map(item => item.publicId), ['outro-mes', 'manual', 'legado', 'aguardando']);
+  assert.equal(computeIndicators(recorte('Todos')).openAmount, 1200);
+  assert.deepEqual(recorte('Ocultos').map(item => item.publicId), ['retirado']);
+  assert.equal(computeIndicators(recorte('Ocultos')).waitingPaymentAmount, 300);
+  assert.equal(resolverFiltrosNegocios([], { mesCobranca: 'Ocultos' }).mesCobranca, 'Ocultos');
+
+  const revinculado = base.map(item => item.publicId === 'retirado'
+    ? { ...item, oculto: false, mesesCobranca: ['2027-01'] } : item);
+  const mesesNovos = listarMesesCobranca(revinculado);
+  assert.equal(resolverFiltrosNegocios(mesesNovos).mesCobranca, '2027-01');
+  assert.equal(filterNegocios(revinculado, resolverFiltrosNegocios(mesesNovos, { mesCobranca: 'Ocultos' })).length, 0);
+  assert.equal(filterNegocios(revinculado, resolverFiltrosNegocios(mesesNovos))[0].publicId, 'retirado');
+});
