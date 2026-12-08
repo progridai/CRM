@@ -37,6 +37,11 @@ export const historicoVersoes: Versao[] = [
     data: '2026-12-08',
     itens: [
       {
+        categoria: 'melhoria',
+        titulo: 'Histórico de atividades sem repetições',
+        texto: 'Quando a mesma atividade é lançada para vários negócios do cliente, ela aparece uma vez no histórico do cartão, com a indicação de quantos negócios receberam o lançamento.',
+      },
+      {
         categoria: 'correcao',
         titulo: 'Aviso de modelo no envio em massa do WhatsApp',
         texto: 'O aviso só aparece quando o modelo escolhido não pode ser usado no envio em massa e explica o motivo.',

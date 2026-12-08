@@ -191,7 +191,9 @@ public sealed class EtiquetasNegocioPostgresTests
                 UPDATE crm.negocio SET etapa_id = 2 WHERE id = 3;
                 INSERT INTO crm.negocio_historico (negocio_id, usuario_id, tipo_evento, descricao, ocorrido_em, etapa_nova_id)
                     VALUES (3, 1, 'mudanca_etapa', 'Contato fictício', now(), 2);
-                INSERT INTO crm.atividade VALUES (3);
+                INSERT INTO crm.atividade (negocio_id, ocorrido_em, descricao) VALUES
+                    (3, '2026-12-07 18:37:11Z', 'Repetida'), (3, '2026-12-07 18:37:02Z', 'Repetida'),
+                    (4, '2026-12-07 18:37:20Z', 'Repetida'), (4, '2026-12-07 18:38:00Z', 'Repetida');
                 INSERT INTO core.pessoa_contato VALUES (1,1,'CELULAR',true,true,'51990000001');
                 ALTER TABLE seguranca.usuario ADD COLUMN username text;
                 CREATE TABLE crm.comtele_configuracao (
@@ -236,6 +238,15 @@ public sealed class EtiquetasNegocioPostgresTests
                 usuario.GetFromJsonAsync<NegocioListaDto[]>(rota + filtro);
             var antes = (await Buscar())!;
             Assert.Equal(9, antes.Length);
+            var atividadeA = Assert.Single(antes, n => n.Referencia == "retirado");
+            var atividadeB = Assert.Single(antes, n => n.Referencia == "outro-mes");
+            Assert.Equal(2, atividadeA.AtividadesCount);
+            Assert.Equal(2, atividadeB.AtividadesCount);
+            var atividades = await usuario.GetFromJsonAsync<AtividadeDto[]>(
+                rota + $"/atividades?negocioIds={atividadeA.PublicId},{atividadeB.PublicId}");
+            Assert.NotNull(atividades);
+            Assert.Equal(4, atividades.Length);
+            Assert.All(atividades, atividade => Assert.Equal("1", atividade.UsuarioId));
             var idsSms = antes.Where(n => n.Referencia is "manual" or "retirado").Select(n => n.PublicId).ToArray();
             const string previaSms = "/api/sms/disparos/preview";
             const string envioSms = "/api/sms/disparos";
@@ -272,7 +283,7 @@ public sealed class EtiquetasNegocioPostgresTests
             var oculto = Assert.Single((await Buscar("?incluirOcultos=true"))!, n => n.Oculto);
             Assert.Equal("retirado", oculto.Referencia);
             Assert.Equal("contato_em_andamento", oculto.EtapaCodigo);
-            Assert.Equal(1, oculto.AtividadesCount);
+            Assert.Equal(2, oculto.AtividadesCount);
             Assert.DoesNotContain((await Buscar("?mesCobranca=2026-11"))!, n => n.PublicId == oculto.PublicId);
             Assert.DoesNotContain((await Buscar("?mesCobranca=2026-12"))!, n => n.PublicId == oculto.PublicId);
 
@@ -437,7 +448,11 @@ public sealed class EtiquetasNegocioPostgresTests
         INSERT INTO crm.negocio (id) VALUES (1), (2);
         CREATE TABLE crm.importacao_operacao (id bigint, ano_cobranca int, mes_cobranca int, resultado text);
         CREATE TABLE crm.importacao_negocio (negocio_id bigint, importacao_operacao_id bigint, encerrado_por_operacao_id bigint);
-        CREATE TABLE crm.atividade (negocio_id bigint);
+        CREATE TABLE crm.atividade (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(),
+            negocio_id bigint NOT NULL, usuario_id bigint DEFAULT 1, tipo text DEFAULT 'anotacao',
+            titulo text DEFAULT 'Atividade de teste', descricao text, ocorrido_em timestamptz DEFAULT now()
+        );
         CREATE TABLE crm.negocio_historico (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, negocio_id bigint, usuario_id bigint,
             tipo_evento text, descricao text, ocorrido_em timestamptz, etapa_nova_id bigint,

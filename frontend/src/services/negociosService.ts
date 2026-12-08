@@ -136,6 +136,7 @@ export interface AtividadeDto {
   ocorridoEm: string;
   nomeUsuario: string;
   negocioPublicId: string;
+  usuarioId?: string;
 }
 
 export interface RegistrarAtividadePayload {
@@ -144,9 +145,10 @@ export interface RegistrarAtividadePayload {
   descricao?: string;
 }
 
-export async function listarAtividades(negocioIds: string[]): Promise<AtividadeDto[]> {
+export async function listarAtividades(negocioIds: string[], signal?: AbortSignal): Promise<AtividadeDto[]> {
   const { data } = await api.get<AtividadeDto[]>('/api/negocios/atividades', {
-    params: { negocioIds: negocioIds.join(',') }
+    params: { negocioIds: negocioIds.join(',') },
+    signal,
   });
   return data;
 }
