@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Fragment, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight, CircleHelp } from 'lucide-react';
 import type {
   ContatosIndicadores, DiaIndicadores, GrupoIndicadores, RelatorioIndicadores, TotaisIndicadores,
 } from '../../services/indicadoresService';
@@ -299,30 +299,73 @@ export function GraficoDias({ dias, carteira = false }: { dias: DiaIndicadores[]
   );
 }
 
+function AjudaIndicador({ nome, texto, recorte }: { nome: string; texto: string; recorte: string }) {
+  const id = useId();
+  return (
+    <>
+      <button type="button" popoverTarget={id} aria-label={`Como é calculado: ${nome}`}
+        className="grid size-6 shrink-0 place-items-center rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 motion-safe:transition-colors dark:text-slate-400 dark:hover:text-slate-200">
+        <CircleHelp aria-hidden="true" size={16} strokeWidth={1.75} />
+      </button>
+      <div id={id} popover="auto" role="note" aria-label={nome}
+        style={{ positionArea: 'bottom span-left', positionTryFallbacks: 'flip-block, flip-inline, flip-block flip-inline' }}
+        className="m-auto w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-indigo-100 bg-white p-3 text-left text-xs font-normal leading-relaxed text-slate-700 shadow-lg supports-[position-area:bottom]:inset-auto supports-[position-area:bottom]:m-0 dark:border-indigo-800 dark:bg-slate-900 dark:text-slate-200">
+        <p className="font-semibold text-slate-900 dark:text-slate-100">{nome}</p>
+        <p className="mt-1">{texto}</p>
+        <p className="mt-2 border-t border-slate-100 pt-2 text-slate-600 dark:border-slate-800 dark:text-slate-300">{recorte}</p>
+      </div>
+    </>
+  );
+}
+
 export function VisaoGeral({ relatorio: r }: { relatorio: RelatorioIndicadores }) {
   const t = r.totais;
+  const metasEspecificas = r.grupos.some(grupo => grupo.metaEspecifica);
+  const mes = r.mesCobranca === 'Todos' ? 'Todos os meses de cobrança' : `Mês de Cobrança ${formatarPeriodo(r.mesCobranca)}`;
+  const recorteAtual = `${mes} · Mais filtros · Sem negócios ocultos`;
+  const recorteAteCorte = `${mes} · Mais filtros · Até ${dataBr(r.corte)} · Sem negócios ocultos`;
   const cards = [
-    ['Carteira importada ou criada', moeda(t.carteira)],
-    ['Valor de negócios quitados', moeda(t.recuperado)],
-    ['Saldo em aberto', moeda(t.pendente)],
-    ['Encerrado sem pagamento', moeda(t.encerradoSemPagamento)],
-    ['Taxa de recuperação', percentual(t.percentualRecuperacao)],
-    [r.grupos.some(grupo => grupo.metaEspecifica) ? 'Atingimento das metas' : `Atingimento da meta de ${percentual(r.metaPercentual)}`,
-      percentual(t.atingimentoMeta)],
-    ['Ticket médio por quitação', moeda(t.ticketMedio)],
-    ['Negócios na carteira', quantidade(t.negocios)],
-    ['Negócios quitados', quantidade(t.quitados)],
-    ['Tentativas de contato', quantidade(r.contatos.total)],
-    ['Negócios com etiqueta Boleto enviado', quantidade(t.boletos)],
-    ['Estipulantes com tentativas', quantidade(r.estipulantesAtendidos)],
-    ['Cobradores com tentativas', quantidade(r.cobradores)],
+    { nome: 'Carteira importada ou criada', valor: moeda(t.carteira),
+      texto: 'Soma o valor de cada negócio importado ou criado manualmente que faz parte da carteira.', recorte: recorteAtual },
+    { nome: 'Valor de negócios quitados', valor: moeda(t.recuperado), cor: 'border-l-emerald-500 dark:border-l-emerald-400',
+      texto: 'Soma o valor integral dos negócios que estavam na etapa Quitado, conforme o histórico do Kanban.', recorte: recorteAteCorte },
+    { nome: 'Saldo em aberto', valor: moeda(t.pendente),
+      texto: 'Subtrai do valor da carteira o valor quitado e o valor encerrado sem pagamento. O saldo mínimo é zero.', recorte: recorteAteCorte },
+    { nome: 'Encerrado sem pagamento', valor: moeda(t.encerradoSemPagamento), cor: 'border-l-amber-500 dark:border-l-amber-400',
+      texto: 'Soma o valor dos negócios que estavam na etapa Encerrado sem pagamento, conforme o histórico do Kanban.', recorte: recorteAteCorte },
+    { nome: 'Taxa de recuperação', valor: percentual(t.percentualRecuperacao),
+      texto: 'Divide o valor dos negócios quitados pelo valor total da mesma carteira e multiplica por 100.', recorte: recorteAteCorte },
+    { nome: metasEspecificas ? 'Atingimento das metas' : `Atingimento da meta de ${percentual(r.metaPercentual)}`,
+      valor: percentual(t.atingimentoMeta), texto: metasEspecificas
+        ? `Divide o valor quitado pela meta total de ${moeda(t.meta)} e multiplica por 100. O total soma as metas por empresa e aplica ${percentual(r.metaPercentual)} da carteira às empresas sem meta própria.`
+        : `Divide o valor quitado pela meta de ${moeda(t.meta)} (${percentual(r.metaPercentual)} da carteira) e multiplica por 100.`,
+      recorte: recorteAteCorte },
+    { nome: 'Ticket médio por quitação', valor: moeda(t.ticketMedio),
+      texto: 'Divide o valor total quitado pela quantidade de negócios que estavam na etapa Quitado.', recorte: recorteAteCorte },
+    { nome: 'Negócios na carteira', valor: quantidade(t.negocios),
+      texto: 'Conta uma vez cada negócio importado ou criado manualmente que faz parte da carteira, mesmo quando já foi quitado ou encerrado.', recorte: recorteAtual },
+    { nome: 'Negócios quitados', valor: quantidade(t.quitados),
+      texto: 'Conta os negócios da carteira que estavam na etapa Quitado, conforme o histórico do Kanban.', recorte: recorteAteCorte },
+    { nome: 'Tentativas de contato', valor: quantidade(r.contatos.total),
+      texto: 'Conta as tentativas registradas no CRM por ligação, WhatsApp ou SMS. Se um registro manual coincidir em até dois minutos com a integração, para o mesmo negócio, pessoa, canal e dia, vale o registro da integração.', recorte: recorteAteCorte },
+    { nome: 'Negócios com etiqueta Boleto enviado', valor: quantidade(t.boletos),
+      texto: 'Conta os negócios da carteira que têm atualmente a etiqueta Boleto enviado.', recorte: recorteAtual },
+    { nome: 'Estipulantes com tentativas', valor: quantidade(r.estipulantesAtendidos),
+      texto: 'Conta uma vez cada estipulante da carteira com pelo menos uma tentativa registrada. O estipulante vem do texto de origem do negócio.', recorte: recorteAteCorte },
+    { nome: 'Cobradores com tentativas', valor: quantidade(r.cobradores),
+      texto: 'Conta uma vez cada pessoa que registrou pelo menos uma tentativa em um negócio da carteira. A contagem usa quem fez a ação.', recorte: recorteAteCorte },
   ];
   return (
     <>
       <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map(([nome, valor], indice) => (
-          <div className={`${painel} border-l-4 p-4 ${indice === 3 ? 'border-l-amber-500 dark:border-l-amber-400' : indice === 1 ? 'border-l-emerald-500 dark:border-l-emerald-400' : 'border-l-indigo-400 dark:border-l-indigo-500'}`} key={nome}>
-            <dt className="text-xs font-medium text-slate-600 dark:text-slate-300">{nome}</dt>
+        {cards.map(({ nome, valor, texto, recorte, cor }) => (
+          <div className={`${painel} relative border-l-4 p-4 ${cor ?? 'border-l-indigo-400 dark:border-l-indigo-500'}`} key={nome}>
+            <dt className="pr-7 text-xs font-medium text-slate-600 dark:text-slate-300">
+              {nome}
+              <div className="absolute right-3 top-3">
+                <AjudaIndicador nome={nome} texto={texto} recorte={recorte} />
+              </div>
+            </dt>
             <dd className="mt-1 text-xl font-semibold tabular-nums">{valor}</dd>
           </div>
         ))}
