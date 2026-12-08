@@ -37,6 +37,11 @@ export const historicoVersoes: Versao[] = [
     data: '2026-12-08',
     itens: [
       {
+        categoria: 'correcao',
+        titulo: 'Aviso de modelo no envio em massa do WhatsApp',
+        texto: 'O aviso só aparece quando o modelo escolhido não pode ser usado no envio em massa e explica o motivo.',
+      },
+      {
         categoria: 'melhoria',
         titulo: 'Entenda os números dos Indicadores',
         texto: 'Clique no ponto de interrogação de um cartão da Visão geral para saber de onde vem o valor e como ele é calculado.',

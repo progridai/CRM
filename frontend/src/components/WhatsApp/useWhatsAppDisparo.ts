@@ -38,7 +38,7 @@ export function useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, on
       .then((modelos) => {
         if (controller.signal.aborted) return;
         setTemplates(modelos);
-        const disponiveis = tipo === 'massa' ? modelos.filter(item => !item.bloqueioMassa) : modelos;
+        const disponiveis = modelos.filter(item => !motivoBloqueioTemplate(item, 0, tipo));
         setTemplate(disponiveis.find(item => item.padrao) ?? disponiveis[0] ?? modelos[0] ?? null);
       })
       .catch((requestError) => {
@@ -75,7 +75,8 @@ export function useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, on
   const emMassa = aptos > 1;
   const editavel = aptos === 1;
   const modeloPreview = preview?.template;
-  const motivoBloqueio = modeloPreview && motivoBloqueioTemplate(modeloPreview, aptos, tipo);
+  const modeloSelecionado = modeloPreview ?? template;
+  const motivoBloqueio = modeloSelecionado ? motivoBloqueioTemplate(modeloSelecionado, aptos, tipo) : undefined;
   const destinatario = !motivoBloqueio ? preview?.destinatarios[indicePreview] : undefined;
   const valoresPadrao = destinatario?.variaveis ?? {};
   const sobrescritas = obterSobrescritas(edicoes, valoresPadrao, aptos);

@@ -61,3 +61,45 @@ test('prévia destaca só os marcadores sem valor, sem reler o texto digitado', 
 test('prévia mantém o modelo sem variáveis como texto simples', () => {
   assert.deepEqual(trechosPrevia('Olá.', {}), ['Olá.']);
 });
+
+test('modelo confirmado com variáveis automáticas fica disponível em massa e sem aviso', () => {
+  const confirmado: WhatsAppTemplateDto = {
+    ...template,
+    variaveis: [{ ...template.variaveis[0], fonte: 'todas_competencias', confirmada: true }],
+    bloqueioMassa: null,
+  };
+  assert.equal(motivoBloqueioTemplate(confirmado, 0, 'massa'), undefined);
+  assert.equal(motivoBloqueioTemplate(confirmado, 2, 'massa'), undefined);
+});
+
+test('modelos sugerido e incompleto recebem o aviso de confirmação e ficam indisponíveis em massa', () => {
+  const sugerido: WhatsAppTemplateDto = {
+    ...template,
+    variaveis: [{ ...template.variaveis[0], fonte: 'todas_competencias', confirmada: false }],
+    bloqueioMassa: 'Confirme as variáveis deste modelo antes de usar no envio em massa.',
+  };
+  const incompleto: WhatsAppTemplateDto = {
+    ...template,
+    variaveis: [
+      { ...template.variaveis[0], fonte: 'todas_competencias', confirmada: true },
+      { chave: '3', componente: 'body', exemplo: null, campoPadrao: null, fonte: 'manual', confirmada: false },
+    ],
+  };
+  for (const modelo of [sugerido, incompleto]) {
+    const aviso = 'Este modelo ainda não tem todas as variáveis confirmadas. Confirme-as antes de enviar em massa.';
+    assert.equal(motivoBloqueioTemplate(modelo, 0, 'massa'), aviso);
+    assert.equal(motivoBloqueioTemplate(modelo, 1, 'massa'), aviso);
+    assert.equal(motivoBloqueioTemplate(modelo, 2, 'massa'), aviso);
+    assert.equal(motivoBloqueioTemplate(modelo, 1, 'individual'), undefined);
+  }
+});
+
+test('modelo confirmado com preenchimento manual mantém o motivo específico do bloqueio', () => {
+  const manual: WhatsAppTemplateDto = {
+    ...template,
+    variaveis: [{ ...template.variaveis[0], fonte: 'manual', confirmada: true }],
+    bloqueioMassa: 'Este modelo exige preenchimento manual e só pode ser usado no envio rápido.',
+  };
+  assert.equal(motivoBloqueioTemplate(manual, 2, 'massa'), manual.bloqueioMassa);
+  assert.equal(motivoBloqueioTemplate(manual, 1, 'individual'), undefined);
+});
