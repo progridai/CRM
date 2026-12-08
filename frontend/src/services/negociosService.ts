@@ -1,3 +1,4 @@
+import type { EtiquetaNegocio } from '../components/Negocios/etiquetasNegocio';
 import { api } from './api';
 
 // ─── DTOs ────────────────────────────────────────────────────────────────────
@@ -43,6 +44,7 @@ export interface NegocioDto {
   competenciaMes: number;
   competenciaAno: number;
   mesesCobranca: string[];
+  oculto?: boolean;
   origem?: string;
   notas?: string;
   dataVencimento?: string;
@@ -56,6 +58,7 @@ export interface NegocioDto {
   operadorId?: number;
   nomeOperador?: string;
   atividadesCount: number;
+  etiqueta?: EtiquetaNegocio | null;
 }
 
 export interface NegocioImportacaoDto {
@@ -82,8 +85,23 @@ export async function listarEtapas(signal?: AbortSignal): Promise<EtapaDto[]> {
   return data;
 }
 
-export async function listarNegocios(signal?: AbortSignal): Promise<NegocioDto[]> {
-  const { data } = await api.get<NegocioDto[]>('/api/negocios', { signal });
+export interface MesesCobrancaDto {
+  meses: string[];
+  maisRecente: string | null;
+}
+
+export async function listarMesesCobrancaNegocios(signal?: AbortSignal): Promise<MesesCobrancaDto> {
+  const { data } = await api.get<MesesCobrancaDto>('/api/negocios/meses-cobranca', { signal });
+  return data;
+}
+
+export async function listarNegocios(
+  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean },
+): Promise<NegocioDto[]> {
+  const { data } = await api.get<NegocioDto[]>('/api/negocios', {
+    signal,
+    params: { mesCobranca: mesCobranca || undefined, incluirOcultos: opcoes?.incluirOcultos || undefined },
+  });
   return data;
 }
 

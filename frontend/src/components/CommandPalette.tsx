@@ -4,7 +4,8 @@ import { ArrowRight, Loader2, Plus, Search, User, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { listarContatos, type ContatoDto } from '../services/contatosService';
 import { listarNegocios, type NegocioDto } from '../services/negociosService';
-import { formatCurrency, getNameInitial } from '../utils';
+import { formatCurrency } from '../utils';
+import { CobradorAvatar } from './Negocios/CobradorAvatar';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -55,7 +56,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
     setLoading(true);
     setError(null);
 
-    Promise.all([listarNegocios(), listarContatos('', 1, 200)])
+    Promise.all([listarNegocios(undefined, undefined, { incluirOcultos: true }), listarContatos('', 1, 200)])
       .then(([negociosResponse, contatosResponse]) => {
         setNegocios(negociosResponse);
         setContatos(contatosResponse.itens);
@@ -248,12 +249,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
                         }`}
                       >
                         <div className="flex min-w-0 items-center gap-3">
-                          <div
-                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-indigo-200 bg-indigo-50 text-xs font-bold text-indigo-600 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300"
-                            title={`Responsável: ${negocio.nomeOperador?.trim() || 'Sem responsável'}`}
-                          >
-                            {getNameInitial(negocio.nomeOperador)}
-                          </div>
+                          <CobradorAvatar
+                            operadorId={negocio.operadorId}
+                            nomeOperador={negocio.nomeOperador}
+                            className="h-8 w-8 text-xs"
+                          />
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
                               <span className="truncate text-sm font-semibold text-slate-800 transition-colors group-hover:text-indigo-600 dark:text-slate-200 dark:group-hover:text-indigo-400">

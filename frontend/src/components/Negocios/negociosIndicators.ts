@@ -1,4 +1,5 @@
 import type { NegocioDto } from '../../services/negociosService';
+import { correspondeFiltroEtiqueta } from './etiquetasNegocio.ts';
 
 export interface NegociosFilters {
   search: string;
@@ -7,7 +8,10 @@ export interface NegociosFilters {
   competence: string;
   origins: string[];
   owner: string;
+  etiqueta: string;
 }
+
+export const NEGOCIOS_OCULTOS = 'Ocultos';
 
 export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   search: '',
@@ -16,7 +20,27 @@ export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   competence: 'Todas',
   origins: [],
   owner: 'Todos',
+  etiqueta: '',
 };
+
+export function listarMesesCobranca(negocios: NegocioDto[]): string[] {
+  return [...new Set(negocios.flatMap(negocio => negocio.mesesCobranca))].sort().reverse();
+}
+
+export function resolverFiltrosNegocios(
+  meses: string[],
+  escolhas: Partial<NegociosFilters> = {},
+): NegociosFilters {
+  const mesEscolhido = escolhas.mesCobranca;
+  const todos = DEFAULT_NEGOCIOS_FILTERS.mesCobranca;
+  return {
+    ...DEFAULT_NEGOCIOS_FILTERS,
+    ...escolhas,
+    mesCobranca: mesEscolhido && (mesEscolhido === todos || mesEscolhido === NEGOCIOS_OCULTOS || meses.includes(mesEscolhido))
+      ? mesEscolhido
+      : meses[0] ?? todos,
+  };
+}
 
 const normalizeSearchValue = (value?: string | null) =>
   (value ?? '')
@@ -51,8 +75,10 @@ export function filterNegocios(
       filters.competence === 'Todas' ||
       getCompetenceValue(negocio) === filters.competence;
 
-    const matchesMesCobranca = filters.mesCobranca === 'Todos' ||
-      negocio.mesesCobranca.includes(filters.mesCobranca);
+    const matchesMesCobranca = filters.mesCobranca === NEGOCIOS_OCULTOS
+      ? negocio.oculto === true
+      : !negocio.oculto && (filters.mesCobranca === DEFAULT_NEGOCIOS_FILTERS.mesCobranca ||
+        negocio.mesesCobranca.includes(filters.mesCobranca));
 
     const matchesFimCobranca = filters.fimCobranca === 'Todas' ||
       (filters.fimCobranca === 'Sem data' && negocio.dataFimCobranca == null) ||
@@ -65,7 +91,8 @@ export function filterNegocios(
     const matchesOwner =
       filters.owner === 'Todos' || negocio.nomeOperador === filters.owner;
 
-    return matchesSearch && matchesMesCobranca && matchesFimCobranca && matchesCompetence && matchesOrigin && matchesOwner;
+    return matchesSearch && matchesMesCobranca && matchesFimCobranca && matchesCompetence && matchesOrigin && matchesOwner
+      && correspondeFiltroEtiqueta(negocio.etiqueta, filters.etiqueta);
   });
 }
 

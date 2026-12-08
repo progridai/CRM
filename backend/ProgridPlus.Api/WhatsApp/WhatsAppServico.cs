@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
 using ProgridPlus.Api.Contatos;
+using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.WhatsApp;
 
@@ -169,7 +171,31 @@ public sealed partial class WhatsAppServico
     {
         await using var connection = new NpgsqlConnection(_connectionString);
         var configuracao = await CarregarConfiguracaoAsync(connection, ct);
-        return await WhatsAppCatalogoTemplates.ListarAsync(connection, configuracao, ct);
+        var catalogo = await WhatsAppCatalogoTemplates.ListarAsync(connection, configuracao, ct);
+        var dePara = await WhatsAppMapeamentosStore.DescreverAsync(connection, configuracao.Canal, catalogo, ct);
+        return dePara.Select(WhatsAppDePara.Aplicar).ToArray();
+    }
+
+    public async Task<IReadOnlyList<WhatsAppTemplateDeParaDto>> ListarDeParaAsync(CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        var config = await CarregarConfiguracaoAsync(connection, ct);
+        var modelos = await WhatsAppCatalogoTemplates.ListarParaDeParaAsync(connection, config, ct);
+        return await WhatsAppMapeamentosStore.DescreverAsync(connection, config.Canal, modelos, ct);
+    }
+
+    public async Task<WhatsAppTemplateDeParaDto?> SalvarDeParaAsync(
+        Guid? templateId, WhatsAppSalvarDeParaRequest request, long usuarioId, CancellationToken ct)
+    {
+        await using var connection = new NpgsqlConnection(_connectionString);
+        await connection.OpenAsync(ct);
+        var config = await CarregarConfiguracaoAsync(connection, ct);
+        var modelos = await WhatsAppCatalogoTemplates.ListarParaDeParaAsync(connection, config, ct);
+        var template = modelos.FirstOrDefault(item => item.PublicId == templateId);
+        if (template is null) return null;
+        var dePara = await WhatsAppMapeamentosStore.DescreverAsync(connection, template, ct);
+        await WhatsAppMapeamentosStore.SalvarAsync(connection, dePara, request, usuarioId, ct);
+        return await WhatsAppMapeamentosStore.DescreverAsync(connection, template, ct);
     }
 
     public async Task<WhatsAppImportacaoTemplatesDto> ImportarTemplatesAsync(Stream arquivo, CancellationToken ct)
@@ -187,10 +213,11 @@ public sealed partial class WhatsAppServico
         var ids = ValidarNegocios(request.NegocioIds);
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(ct);
+        await ValidarNegociosVisiveisAsync(connection, ids, request, ct);
         var configuracao = await CarregarConfiguracaoAsync(connection, ct);
-        var modelo = await PrepararModeloAsync(connection, configuracao, request, usuarioNome, ct);
-        var preparacao = await PrepararDestinatariosAsync(connection, configuracao, ids, modelo, ct);
-        return ParaPreview(preparacao, modelo.Template);
+        var (template, preparacao) = await PrepararDisparoAsync(
+            connection, configuracao, ids, request, usuarioNome, paraEnvio: false, ct);
+        return ParaPreview(preparacao, template);
     }
 
     public async Task<WhatsAppDisparoResumoDto> CriarDisparoAsync(
@@ -207,9 +234,10 @@ public sealed partial class WhatsAppServico
         var idsSolicitados = ValidarNegocios(request.NegocioIds);
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(ct);
+        await ValidarNegociosVisiveisAsync(connection, idsSolicitados, request, ct);
         var configuracao = await CarregarConfiguracaoAsync(connection, ct);
-        var modelo = await PrepararModeloAsync(connection, configuracao, request, usuarioNome, ct);
-        var preparacao = await PrepararDestinatariosAsync(connection, configuracao, idsSolicitados, modelo, ct);
+        var (template, preparacao) = await PrepararDisparoAsync(
+            connection, configuracao, idsSolicitados, request, usuarioNome, paraEnvio: true, ct);
         if (preparacao.Destinatarios.Count == 0)
             throw new ArgumentException("Nenhum dos negócios selecionados possui um telefone válido para envio.");
 
@@ -244,8 +272,8 @@ public sealed partial class WhatsAppServico
                         configuracao.IntegracaoId,
                         Tipo = tipo,
                         Titulo = titulo,
-                        Template = modelo.Template.Nome,
-                        TemplateLanguage = modelo.Template.Idioma,
+                        Template = template.Nome,
+                        TemplateLanguage = template.Idioma,
                         UsuarioId = usuarioId,
                         UsuarioNome = usuarioNome,
                         TotalSelecionados = idsSolicitados.Length,
@@ -321,7 +349,7 @@ public sealed partial class WhatsAppServico
         {
             resultado = await _client.DispararAsync(
                 configuracao,
-                modelo.Template,
+                template,
                 titulo,
                 preparacao.Destinatarios,
                 ct);
@@ -583,30 +611,39 @@ public sealed partial class WhatsAppServico
         return ids;
     }
 
-    private static async Task<ModeloDisparo> PrepararModeloAsync(
-        NpgsqlConnection connection, WhatsAppConfiguracaoInterna configuracao,
-        CriarDisparoWhatsAppRequest request, string usuarioNome, CancellationToken ct)
+    private static async Task ValidarNegociosVisiveisAsync(
+        NpgsqlConnection connection, Guid[] ids, CriarDisparoWhatsAppRequest request, CancellationToken ct)
     {
-        var (parcela, seguro) = ValidarSobrescritas(request.Parcela, request.Seguro);
-        var template = await WhatsAppCatalogoTemplates.ResolverAsync(connection, configuracao, request.TemplateId, ct);
-        var variaveis = WhatsAppTemplateMensagem.ValidarSobrescritas(template, request.Variaveis);
-        return new(template, usuarioNome, parcela, seguro, variaveis);
+        if (await NegociosConsulta.TemNegocioOcultoAsync(connection, ids, ct))
+            throw new InvalidOperationException(EhIndividual(request)
+                ? NegociosConsulta.MotivoNegocioOculto
+                : NegociosConsulta.MotivoSelecaoComOcultos);
     }
 
-    private async Task<PreparacaoDestinatarios> PrepararDestinatariosAsync(
+    private static async Task<(WhatsAppTemplateDto Template, PreparacaoDestinatarios Preparacao)> PrepararDisparoAsync(
         NpgsqlConnection connection,
         WhatsAppConfiguracaoInterna configuracao,
         Guid[] ids,
-        ModeloDisparo modelo,
+        CriarDisparoWhatsAppRequest request,
+        string usuarioNome,
+        bool paraEnvio,
         CancellationToken ct)
     {
+        var modelo = await WhatsAppCatalogoTemplates.ResolverAsync(connection, configuracao, request.TemplateId, ct);
+        var template = WhatsAppDePara.Aplicar(await WhatsAppMapeamentosStore.DescreverAsync(connection, modelo, ct));
         const string query = """
             SELECT
                 n.id AS NegocioId,
                 n.public_id AS NegocioPublicId,
+                n.cliente_id AS ClienteId,
                 n.competencia_mes AS CompetenciaMes,
                 n.competencia_ano AS CompetenciaAno,
                 n.origem AS Origem,
+                n.valor AS Valor,
+                n.data_vencimento::timestamp AS Vencimento,
+                n.referencia AS Referencia,
+                op.nome AS Responsavel,
+                e.classificacao = 'aberta' AS Aberto,
                 p.nome AS Nome,
                 (
                     SELECT pc.valor
@@ -622,6 +659,8 @@ public sealed partial class WhatsAppServico
                     LIMIT 1
                 ) AS Telefone
             FROM crm.negocio n
+            INNER JOIN crm.negocio_etapa e ON e.id = n.etapa_id
+            LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
             INNER JOIN cadastro.cliente cl ON cl.id = n.cliente_id
             INNER JOIN core.pessoa p ON p.id = cl.pessoa_id
             WHERE n.public_id = ANY(@Ids)
@@ -633,7 +672,48 @@ public sealed partial class WhatsAppServico
             query,
             new { Ids = ids },
             cancellationToken: ct))).AsList();
+        IReadOnlyList<NegocioWhatsAppRow> outrosNegocios = [];
+        if (EhIndividual(request) && rows.Count > 0 &&
+            template.Variaveis.Any(variavel => (variavel.Fonte ?? variavel.CampoPadrao) is
+                WhatsAppTemplateMensagem.Parcela or WhatsAppTemplateMensagem.Seguro or WhatsAppDePara.TodasCompetencias or WhatsAppDePara.ValorTotal))
+        {
+            const string queryOutros = $"""
+                SELECT n.cliente_id AS ClienteId,
+                       n.competencia_mes AS CompetenciaMes,
+                       n.competencia_ano AS CompetenciaAno,
+                       n.origem AS Origem,
+                       n.valor AS Valor,
+                       true AS Aberto
+                FROM crm.negocio n
+                INNER JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
+                WHERE n.cliente_id = ANY(@Clientes)
+                  AND n.ativo = true
+                  AND n.deleted_at IS NULL
+                  AND etapa.classificacao = 'aberta'
+                  AND NOT {NegociosConsulta.NegocioOcultoSql}
+                  AND NOT (n.public_id = ANY(@Ids))
+                ORDER BY n.competencia_ano, n.competencia_mes, n.id;
+                """;
+            outrosNegocios = (await connection.QueryAsync<NegocioWhatsAppRow>(new CommandDefinition(
+                queryOutros, new { Clientes = rows.Select(row => row.ClienteId).Distinct().ToArray(), Ids = ids },
+                cancellationToken: ct))).AsList();
+        }
 
+        var preparacao = PrepararDestinatarios(
+            ids, rows, template, request, usuarioNome, configuracao.SeguroPadrao, paraEnvio, outrosNegocios);
+        return (template, preparacao);
+    }
+
+    internal static PreparacaoDestinatarios PrepararDestinatarios(
+        Guid[] ids,
+        IReadOnlyList<NegocioWhatsAppRow> rows,
+        WhatsAppTemplateDto template,
+        CriarDisparoWhatsAppRequest request,
+        string usuarioNome,
+        string seguroPadrao,
+        bool paraEnvio,
+        IReadOnlyList<NegocioWhatsAppRow>? outrosNegocios = null)
+    {
         var encontrados = rows.Select(row => row.NegocioPublicId).ToHashSet();
         var excluidos = ids
             .Where(id => !encontrados.Contains(id))
@@ -663,15 +743,43 @@ public sealed partial class WhatsAppServico
             negociosDoNumero.Add(row);
         }
 
+        if (porNumero.Count > 1)
+        {
+            if (request.Variaveis is { Count: > 0 } || request.Parcela is not null || request.Seguro is not null)
+                throw new ArgumentException("Em envios para mais de um destinatário, os campos da mensagem são preenchidos automaticamente e não podem ser alterados.");
+
+            // A prévia ainda informa quantos números ficaram aptos para o seletor poder bloquear o modelo.
+            if (paraEnvio && template.Variaveis.Any(variavel => string.IsNullOrWhiteSpace(variavel.Fonte ?? variavel.CampoPadrao)))
+                throw new ArgumentException("Este modelo tem variável sem preenchimento automático. Use-o apenas no envio individual.");
+        }
+
+        if (paraEnvio && (porNumero.Count > 1 || string.Equals(request.Tipo, "massa", StringComparison.OrdinalIgnoreCase)) &&
+            template.BloqueioMassa is { } bloqueioMassa)
+            throw new ArgumentException(bloqueioMassa);
+
+        var (parcela, seguro) = ValidarSobrescritas(request.Parcela, request.Seguro);
+        var sobrescritas = WhatsAppTemplateMensagem.ValidarSobrescritas(template, request.Variaveis);
         var destinatarios = new List<WhatsAppDestinatarioPreparado>();
         var variaveisPendentes = new HashSet<string>(StringComparer.Ordinal);
+        var outrosPorCliente = (EhIndividual(request) ? outrosNegocios ?? [] : []).ToLookup(row => row.ClienteId);
+        var cultura = CultureInfo.GetCultureInfo("pt-BR");
         foreach (var (numero, negociosDoNumero) in porNumero)
         {
             var principal = negociosDoNumero[0];
-            var dados = new WhatsAppTemplateDados(principal.Nome, modelo.UsuarioNome,
-                principal.CompetenciaMes, principal.CompetenciaAno, principal.Origem,
-                configuracao.SeguroPadrao, modelo.Parcela, modelo.Seguro);
-            var (mensagem, variaveis) = WhatsAppTemplateMensagem.Montar(modelo.Template, dados, modelo.Variaveis);
+            // Um número compartilhado não deve misturar parcelas de clientes diferentes na mesma mensagem.
+            var negociosDoCliente = negociosDoNumero.Where(row => row.ClienteId == principal.ClienteId)
+                .Concat(outrosPorCliente[principal.ClienteId]).ToArray();
+            var emAberto = negociosDoCliente.Where(row => row.Aberto).ToArray();
+            var dados = new WhatsAppTemplateDados(principal.Nome, usuarioNome,
+                parcela ?? WhatsAppDadosCobranca.FormatarParcelas(negociosDoCliente.Select(row => (row.CompetenciaMes, row.CompetenciaAno))),
+                seguro ?? WhatsAppDadosCobranca.FormatarSeguro(negociosDoCliente.Select(row => row.Origem), seguroPadrao),
+                Competencia: parcela ?? WhatsAppDadosCobranca.FormatarParcelas([(principal.CompetenciaMes, principal.CompetenciaAno)]),
+                TodasCompetencias: parcela ?? WhatsAppDadosCobranca.FormatarParcelas(emAberto.Select(row => (row.CompetenciaMes, row.CompetenciaAno))),
+                ValorParcela: principal.Valor.ToString("C", cultura),
+                ValorTotal: emAberto.Length == 0 ? "" : emAberto.Sum(row => row.Valor).ToString("C", cultura),
+                DataVencimento: principal.Vencimento?.ToString("dd/MM/yyyy", cultura) ?? "",
+                Referencia: principal.Referencia ?? "", Responsavel: principal.Responsavel ?? "");
+            var (mensagem, variaveis) = WhatsAppTemplateMensagem.Montar(template, dados, sobrescritas);
             foreach (var (chave, valor) in variaveis)
             {
                 if (string.IsNullOrWhiteSpace(valor))
@@ -701,12 +809,15 @@ public sealed partial class WhatsAppServico
         return new PreparacaoDestinatarios(ids.Length, destinatarios, excluidos, variaveisPendentes.Order().ToArray());
     }
 
+    private static bool EhIndividual(CriarDisparoWhatsAppRequest request) =>
+        string.Equals(request.Tipo, "individual", StringComparison.OrdinalIgnoreCase);
+
     internal static (string? Parcela, string? Seguro) ValidarSobrescritas(string? parcela, string? seguro)
     {
         parcela = TextoOpcional(parcela);
         seguro = TextoOpcional(seguro);
-        if (parcela?.Length > 7)
-            throw new ArgumentException("A parcela deve ter no máximo 7 caracteres.");
+        if (parcela?.Length > WhatsAppDadosCobranca.LimiteParcela)
+            throw new ArgumentException($"A parcela deve ter no máximo {WhatsAppDadosCobranca.LimiteParcela} caracteres.");
         if (seguro?.Length > 150)
             throw new ArgumentException("O seguro deve ter no máximo 150 caracteres.");
         return (parcela, seguro);
@@ -714,8 +825,8 @@ public sealed partial class WhatsAppServico
 
     private static WhatsAppPreviewDto ParaPreview(PreparacaoDestinatarios preparacao, WhatsAppTemplateDto template)
     {
-        var chaveParcela = template.Variaveis.FirstOrDefault(v => v.CampoPadrao == WhatsAppTemplateMensagem.Parcela)?.Chave;
-        var chaveSeguro = template.Variaveis.FirstOrDefault(v => v.CampoPadrao == WhatsAppTemplateMensagem.Seguro)?.Chave;
+        var chaveParcela = template.Variaveis.FirstOrDefault(v => (v.Fonte ?? v.CampoPadrao) is WhatsAppTemplateMensagem.Parcela or WhatsAppDePara.Competencia or WhatsAppDePara.TodasCompetencias)?.Chave;
+        var chaveSeguro = template.Variaveis.FirstOrDefault(v => (v.Fonte ?? v.CampoPadrao) == WhatsAppTemplateMensagem.Seguro)?.Chave;
         return new(
             preparacao.TotalSelecionados,
             preparacao.Destinatarios.Count,
@@ -883,13 +994,19 @@ public sealed partial class WhatsAppServico
     [GeneratedRegex("\\D+")]
     private static partial Regex DigitosRegex();
 
-    private sealed class NegocioWhatsAppRow
+    internal sealed class NegocioWhatsAppRow
     {
         public long NegocioId { get; init; }
+        public long ClienteId { get; init; }
         public Guid NegocioPublicId { get; init; }
         public short CompetenciaMes { get; init; }
         public short CompetenciaAno { get; init; }
         public string? Origem { get; init; }
+        public bool Aberto { get; init; }
+        public decimal Valor { get; init; }
+        public DateTime? Vencimento { get; init; }
+        public string? Referencia { get; init; }
+        public string? Responsavel { get; init; }
         public string Nome { get; init; } = string.Empty;
         public string? Telefone { get; init; }
     }
@@ -920,18 +1037,14 @@ public sealed partial class WhatsAppServico
         public string OperadorNome { get; init; } = string.Empty;
     }
 
-    private sealed record DestinatarioExcluido(
+    internal sealed record DestinatarioExcluido(
         long NegocioId,
         Guid NegocioPublicId,
         string Nome,
         string? Numero,
         string Motivo);
 
-    private sealed record ModeloDisparo(
-        WhatsAppTemplateDto Template, string UsuarioNome, string? Parcela, string? Seguro,
-        IReadOnlyDictionary<string, string> Variaveis);
-
-    private sealed record PreparacaoDestinatarios(
+    internal sealed record PreparacaoDestinatarios(
         int TotalSelecionados,
         IReadOnlyList<WhatsAppDestinatarioPreparado> Destinatarios,
         IReadOnlyList<DestinatarioExcluido> Excluidos,

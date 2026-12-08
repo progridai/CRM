@@ -5,7 +5,11 @@ import { enviarSmsFicha, erroSms, listarSmsCliente, obterTelefonesSms, PAGINA_SM
 import { botaoSecundarioSms, botaoSms, caixaSms, campoSms, resumoSms } from './smsApresentacao';
 import { SmsHistoricoLista, SmsMensagem } from './SmsComum';
 
-export function SmsFicha({ negocioId, clienteId }: { negocioId: string; clienteId: string }) {
+export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
+  negocioId: string;
+  clienteId: string;
+  envioBloqueado?: boolean;
+}) {
   const [ficha, setFicha] = useState<Awaited<ReturnType<typeof obterTelefonesSms>> | null>(null);
   const [telefone, setTelefone] = useState('');
   const [texto, setTexto] = useState('');
@@ -21,14 +25,16 @@ export function SmsFicha({ negocioId, clienteId }: { negocioId: string; clienteI
 
   useEffect(() => {
     let ativo = true;
-    obterTelefonesSms(negocioId).then(
-      (dados) => {
-        if (!ativo) return;
-        setFicha(dados);
-        setTelefone(dados.telefones[0]?.telefone ?? '');
-      },
-      (falha: unknown) => { if (ativo) setErro(erroSms(falha)); },
-    );
+    if (!envioBloqueado) {
+      obterTelefonesSms(negocioId).then(
+        (dados) => {
+          if (!ativo) return;
+          setFicha(dados);
+          setTelefone(dados.telefones[0]?.telefone ?? '');
+        },
+        (falha: unknown) => { if (ativo) setErro(erroSms(falha)); },
+      );
+    }
     listarSmsCliente(clienteId).then(
       (dados) => {
         if (!ativo) return;
@@ -43,7 +49,7 @@ export function SmsFicha({ negocioId, clienteId }: { negocioId: string; clienteI
       },
     );
     return () => { ativo = false; };
-  }, [negocioId, clienteId]);
+  }, [negocioId, clienteId, envioBloqueado]);
 
   async function atualizarHistorico(proximaPagina: number) {
     setCarregando(true);
@@ -63,7 +69,7 @@ export function SmsFicha({ negocioId, clienteId }: { negocioId: string; clienteI
 
   async function enviar(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!ficha?.chaveConfigurada || enviando || !telefone || !texto.trim()) return;
+    if (envioBloqueado || !ficha?.chaveConfigurada || enviando || !telefone || !texto.trim()) return;
     const id = operacao ?? crypto.randomUUID();
     setOperacao(id);
     setEnviando(true);
@@ -84,31 +90,33 @@ export function SmsFicha({ negocioId, clienteId }: { negocioId: string; clienteI
 
   return (
     <div className="space-y-4">
-      <section className={caixaSms}>
-        <h2 className="mb-3 font-display text-base font-bold">Enviar SMS</h2>
-        {erro && <p role="alert" className="mb-3 text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
-        {!ficha && !erro && <p role="status" className="text-sm text-slate-500">Carregando telefones…</p>}
-        {ficha && (
-          <form onSubmit={enviar} className="space-y-3">
-            {!ficha.chaveConfigurada && <p className="text-sm text-amber-700 dark:text-amber-300">A chave de API da Comtele ainda precisa ser configurada.</p>}
-            <label className="block space-y-1 text-sm font-semibold">
-              <span>Número de destino</span>
-              <select value={telefone} disabled={enviando || ficha.telefones.length === 0} className={campoSms}
-                onChange={(event) => { setTelefone(event.target.value); setOperacao(null); }}>
-                {ficha.telefones.length === 0 && <option value="">Sem telefone ativo e válido</option>}
-                {ficha.telefones.map((item) => <option key={item.telefone} value={item.telefone}>
-                  {item.telefone} · {item.tipo === 'CELULAR' ? 'Celular' : 'Telefone'}{item.principal ? ' principal' : ''}
-                </option>)}
-              </select>
-            </label>
-            <SmsMensagem texto={texto} desabilitado={enviando}
-              alterar={(valor) => { setTexto(valor); setOperacao(null); }} />
-            <button type="submit" disabled={enviando || !ficha.chaveConfigurada || !telefone || !texto.trim()}
-              className={botaoSms}><Send className="h-4 w-4" />{enviando ? 'Enviando…' : operacao && (erro || resultado) ? 'Verificar envio' : 'Enviar SMS'}</button>
-            {resultado && <p role="status" className="text-sm">{resultado}. O aceite da Comtele se refere ao envio.</p>}
-          </form>
-        )}
-      </section>
+      {!envioBloqueado && (
+        <section className={caixaSms}>
+          <h2 className="mb-3 font-display text-base font-bold">Enviar SMS</h2>
+          {erro && <p role="alert" className="mb-3 text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
+          {!ficha && !erro && <p role="status" className="text-sm text-slate-500">Carregando telefones…</p>}
+          {ficha && (
+            <form onSubmit={enviar} className="space-y-3">
+              {!ficha.chaveConfigurada && <p className="text-sm text-amber-700 dark:text-amber-300">A chave de API da Comtele ainda precisa ser configurada.</p>}
+              <label className="block space-y-1 text-sm font-semibold">
+                <span>Número de destino</span>
+                <select value={telefone} disabled={enviando || ficha.telefones.length === 0} className={campoSms}
+                  onChange={(event) => { setTelefone(event.target.value); setOperacao(null); }}>
+                  {ficha.telefones.length === 0 && <option value="">Sem telefone ativo e válido</option>}
+                  {ficha.telefones.map((item) => <option key={item.telefone} value={item.telefone}>
+                    {item.telefone} · {item.tipo === 'CELULAR' ? 'Celular' : 'Telefone'}{item.principal ? ' principal' : ''}
+                  </option>)}
+                </select>
+              </label>
+              <SmsMensagem texto={texto} desabilitado={enviando}
+                alterar={(valor) => { setTexto(valor); setOperacao(null); }} />
+              <button type="submit" disabled={enviando || !ficha.chaveConfigurada || !telefone || !texto.trim()}
+                className={botaoSms}><Send className="h-4 w-4" />{enviando ? 'Enviando…' : operacao && (erro || resultado) ? 'Verificar envio' : 'Enviar SMS'}</button>
+              {resultado && <p role="status" className="text-sm">{resultado}. O aceite da Comtele se refere ao envio.</p>}
+            </form>
+          )}
+        </section>
+      )}
       <section className={caixaSms}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-base font-bold">Histórico de SMS do cliente</h2>

@@ -6,8 +6,10 @@ import { Login } from './pages/Login';
 import { ContatosPage } from './pages/Contatos';
 import { UsuariosPage } from './pages/Usuarios';
 import { NegociosPage } from './pages/Negocios';
+import { IndicadoresPage } from './pages/Indicadores';
 import { ImportarDadosPage } from './pages/ImportarDados';
 import { WhatsAppPage } from './pages/WhatsApp';
+import { WhatsAppDeParaPage } from './pages/WhatsAppDePara';
 import { SmsRoute } from './pages/Sms';
 import { IntegracoesPage } from './pages/Integracoes';
 import { HistoricoVersoesPage } from './pages/HistoricoVersoes';
@@ -28,11 +30,13 @@ function App() {
               <Route path="/contatos" element={<ContatosPage />} />
               <Route path="/usuarios" element={<UsuariosPage />} />
               <Route path="/negocios" element={<NegociosPage />} />
+              <Route path="/indicadores" element={<IndicadoresPage />} />
               <Route path="/importacoes" element={<ImportarDadosPage />} />
               <Route path="/whatsapp" element={<WhatsAppPage />} />
               <Route path="/sms" element={<SmsRoute />} />
               <Route path="/versoes" element={<HistoricoVersoesPage />} />
               <Route element={<AdminRoute />}>
+                <Route path="/whatsapp/variaveis" element={<WhatsAppDeParaPage />} />
                 <Route path="/integracoes" element={<IntegracoesPage />} />
               </Route>
             </Route>

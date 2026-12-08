@@ -1,3 +1,4 @@
+using ProgridPlus.Api.Infraestrutura;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -18,6 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllers();
+builder.Services.AdicionarCompressaoNegocios();
 builder.Services.AddEndpointsApiExplorer();
 
 // IHttpContextAccessor: necessario para o CrmAcessoHandler disponibilizar o UsuarioId
@@ -61,6 +63,8 @@ builder.Services.AddScoped<CadastroClienteComando>();
 
 // NegociosConsulta: executa queries de leitura no schema crm.
 builder.Services.AddScoped<ProgridPlus.Api.Negocios.NegociosConsulta>();
+builder.Services.AddScoped<ProgridPlus.Api.Indicadores.IndicadoresServico>();
+builder.Services.AddScoped<ProgridPlus.Api.Negocios.EtiquetasNegocioServico>();
 builder.Services.AddScoped<ProgridPlus.Api.Negocios.AtividadeAtalhosConsulta>();
 
 // NegocioComando: serviço de escrita no schema crm (criação de negócios).
@@ -199,6 +203,7 @@ using (var scope = app.Services.CreateScope())
 app.UseCors("FrontendPolicy");
 app.UseAuthentication();
 app.UseAuthorization();
+app.UsarCompressaoNegocios();
 app.MapControllers();
 
 app.Run();

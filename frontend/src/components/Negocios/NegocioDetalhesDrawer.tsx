@@ -16,6 +16,7 @@ import { DiscadorVoipChamada } from './DiscadorVoipChamada';
 import { ResponsavelAtualNegocio } from './ResponsavelAtualNegocio';
 import { ValorDoNegocio } from './ValorDoNegocio';
 import { ObservacoesDoNegocio } from './ObservacoesDoNegocio';
+import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
@@ -24,6 +25,7 @@ interface NegocioDetalhesDrawerProps {
   etapas: EtapaDto[];
   isOpen: boolean;
   onClose: () => void;
+  onGerenciarEtiqueta: (negocio: NegocioDto) => void;
   onUpdateEtapa: (negocioPublicId: string, etapaCodigo: string) => Promise<boolean>;
   onAtividadeRegistrada?: () => void;
   onTelefonesAtualizados: () => Promise<void> | void;
@@ -78,6 +80,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   etapas,
   isOpen,
   onClose,
+  onGerenciarEtiqueta,
   onUpdateEtapa,
   onAtividadeRegistrada,
   onTelefonesAtualizados,
@@ -192,12 +195,14 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
     }
   }, [isOpen, activeTab, negocio?.publicId]);
 
+  const etiquetaPublicId = negocio?.etiqueta?.publicId;
+
   // Load historico immediately to get the count for the tab badge
   useEffect(() => {
     if (isOpen && negocio) {
       loadHistorico();
     }
-  }, [isOpen, negocio?.publicId]);
+  }, [isOpen, negocio?.publicId, etiquetaPublicId]);
 
   useEffect(() => {
     if (!isOpen || activeTab !== 'historico' || !negocioId) return;
@@ -304,6 +309,12 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
               )}
             </div>
 
+            {negocio.oculto && (
+              <p role="status" className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                Este negócio está oculto porque está fora de qualquer carga ativa. O envio de WhatsApp e SMS está bloqueado.
+              </p>
+            )}
+
             <div className="flex w-full flex-col items-start gap-2">
               <div aria-label="Ações do cliente" className="flex flex-wrap items-center justify-start gap-2">
                 {negocio.clientePublicId && (
@@ -318,7 +329,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </a>
                 )}
 
-                {negocio.telefonePrincipal && negocio.telefonePrincipal.trim() && (
+                {!negocio.oculto && negocio.telefonePrincipal?.trim() && (
                   <a
                     href={getWhatsAppLink(negocio.telefonePrincipal)}
                     target="_blank"
@@ -381,7 +392,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
             <AssertivaFicha key={clienteId} clienteId={clienteId} onEmailAdicionado={onTelefonesAtualizados} />
           )}
           {activeTab === 'sms' && clienteId && (
-            <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} />
+            <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} envioBloqueado={negocio.oculto} />
           )}
 
           {activeTab === 'voip' && (
@@ -411,9 +422,10 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
               <div className="grid grid-cols-2 gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800">
                 
                 <TelefoneDoCliente
-                  key={negocio.clientePublicId}
+                  key={`telefone-${negocio.clientePublicId}`}
                   clientePublicId={negocio.clientePublicId}
                   telefone={negocio.telefonePrincipal}
+                  whatsAppHabilitado={!negocio.oculto}
                   onSaved={onTelefonesAtualizados}
                 />
 
@@ -427,8 +439,14 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </div>
                 </div>
 
-                <EmailPrincipal key={negocio.clientePublicId} clienteId={negocio.clientePublicId}
+                <EmailPrincipal key={`email-${negocio.clientePublicId}`} clienteId={negocio.clientePublicId}
                   email={negocio.emailPrincipal} onSaved={onTelefonesAtualizados} />
+
+                <div className="col-span-2 flex items-center gap-2">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Etiqueta</span>
+                  <BotaoEtiquetaNegocio etiqueta={negocio.etiqueta} rotulo="Gerenciar etiqueta do negócio"
+                    aoClicar={() => onGerenciarEtiqueta(negocio)} />
+                </div>
 
                 {/* Matrícula */}
                 <div className="flex flex-col">
@@ -453,7 +471,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 <div className="flex flex-col">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">Meses de cobrança</span>
                   <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                    {negocio.mesesCobranca.map(formatarPeriodo).join(', ') || 'Sem vínculos com cargas'}
+                    {negocio.oculto ? 'Sem cargas ativas' : negocio.mesesCobranca.map(formatarPeriodo).join(', ') || 'Sem vínculos com cargas'}
                   </span>
                 </div>
 
@@ -480,7 +498,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 </div>
 
                 <ResponsavelAtualNegocio
-                  key={negocio.publicId}
+                  key={`responsavel-${negocio.publicId}`}
                   negocio={negocio}
                   podeAlterar={user?.isAdmin === true}
                   onAtualizado={recarregarNegocioEHistorico}
@@ -512,7 +530,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 </label>
 
                 <ObservacoesDoNegocio
-                  key={negocio.publicId}
+                  key={`observacoes-${negocio.publicId}`}
                   negocio={negocio}
                   onAtualizado={recarregarNegocioEHistorico}
                 />

@@ -1,136 +1,75 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, MessageCircle, Send, X, XCircle } from 'lucide-react';
-import {
-  criarDisparoWhatsApp,
-  listarTemplatesWhatsApp,
-  prepararDisparoWhatsApp,
-  type WhatsAppDisparoResumoDto,
-  type WhatsAppPreviewDto,
-  type WhatsAppTemplateDto,
-} from '../../services/whatsappService';
-import { filtrarTemplates, limiteVariavel, obterSobrescritas, renderizarMensagem, rotuloVariavel } from './whatsappTemplates';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../auth/AuthProvider';
+import { ChevronDown, Loader2, MessageCircle, Send, X } from 'lucide-react';
+import type { WhatsAppDisparoResumoDto, WhatsAppPreviewDto } from '../../services/whatsappService';
+import type { GrupoDisparo } from '../Negocios/gruposDisparo';
+import { resumirClientesSelecionados } from './clientesSelecionadosWhatsApp';
+import { filtrarTemplates, motivoBloqueioTemplate, rotuloVariavel } from './whatsappTemplates';
+import { ErroRequisicaoWhatsApp } from './ErroRequisicaoWhatsApp';
+import { bloqueioModelo, bloqueioPasso, passosWhatsApp, rotuloClientesSelecionados, type PassoWhatsApp } from './whatsappWizard';
+import { useWhatsAppDisparo } from './useWhatsAppDisparo';
+import { CamposVariaveisWhatsApp, PreviaTextoWhatsApp, ResultadoDisparoWhatsApp, classeCampo } from './WhatsAppCamposMensagem';
 
 interface WhatsAppDisparoModalProps {
   isOpen: boolean;
   negocioIds: string[];
+  gruposSelecionados: GrupoDisparo[];
   tipo?: 'individual' | 'massa';
   tituloInicial?: string;
   onClose: () => void;
   onCompleted?: (resultado: WhatsAppDisparoResumoDto) => void;
 }
 
-const getErrorMessage = (error: any) =>
-  error?.response?.data?.message ?? error?.message ?? 'Não foi possível preparar o disparo.';
-
-const classeCampo = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
-
 export const WhatsAppDisparoModal: React.FC<WhatsAppDisparoModalProps> = ({ isOpen, ...props }) =>
   isOpen ? <ModalAberto {...props} /> : null;
 
 const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
   negocioIds,
+  gruposSelecionados,
   tipo,
   tituloInicial = 'Aviso de parcela em aberto',
   onClose,
   onCompleted,
 }) => {
+  const { user } = useAuth();
   const [titulo, setTitulo] = useState(tituloInicial);
-  const [templates, setTemplates] = useState<WhatsAppTemplateDto[] | null>(null);
-  const [template, setTemplate] = useState<WhatsAppTemplateDto | null>(null);
   const [busca, setBusca] = useState('');
-  const [edicoes, setEdicoes] = useState<Record<string, string>>({});
-  const [consulta, setConsulta] = useState<{
-    negocioIds: string[];
-    preview?: WhatsAppPreviewDto;
-    erro?: string;
-  } | null>(null);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [resultado, setResultado] = useState<WhatsAppDisparoResumoDto | null>(null);
-  const individual = tipo === 'individual' || negocioIds.length === 1;
+  const [listaAberta, setListaAberta] = useState(false);
+  const idListaClientes = useId();
+  const [navegacao, setNavegacao] = useState<{ preview: WhatsAppPreviewDto; passo: PassoWhatsApp } | null>(null);
+  const conteudo = useRef<HTMLDivElement>(null);
+  const tituloPasso = useRef<HTMLHeadingElement>(null);
+  const {
+    templates, template, selecionarTemplate, preview, erroModelos, erroPreparacao, erroEnvio, carregandoPreview,
+    aptos, emMassa, editavel, motivoBloqueio, destinatario, variaveis, pendentes, edicoes, setEdicoes, valoresPadrao,
+    valoresDaPrevia, nomeLegado, mensagem, indicePreview, setIndicePreview, sending, resultado, enviar, fechar,
+  } = useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, onClose, onCompleted });
+  const resultadosBusca = filtrarTemplates(templates ?? [], busca);
+  const opcoes = template && !resultadosBusca.includes(template) ? [template, ...resultadosBusca] : resultadosBusca;
+
+  const passo = navegacao && navegacao.preview === preview ? navegacao.passo : 1;
+  const bloqueioInicial = bloqueioModelo({
+    titulo, carregando: !templates || carregandoPreview, falhou: !!erroPreparacao,
+    temModelo: !!template, aptos, restricao: motivoBloqueio,
+  });
+  const bloqueioAtual = bloqueioPasso(passo, bloqueioInicial, pendentes.map(rotuloVariavel), emMassa);
+  const modeloSelecionado = preview?.template ?? template;
 
   useEffect(() => {
-    const controller = new AbortController();
-    listarTemplatesWhatsApp(controller.signal)
-      .then((modelos) => {
-        if (controller.signal.aborted) return;
-        setTemplates(modelos);
-        setTemplate(modelos.find((item) => item.padrao) ?? null);
-      })
-      .catch((requestError) => {
-        if (!controller.signal.aborted) setError(getErrorMessage(requestError));
-      });
-    return () => controller.abort();
-  }, []);
+    if (conteudo.current) conteudo.current.scrollTop = 0;
+    tituloPasso.current?.focus({ preventScroll: true });
+  }, [passo, resultado]);
 
-  useEffect(() => {
-    if (!template || !negocioIds.length) return;
-    const controller = new AbortController();
-    prepararDisparoWhatsApp({ titulo: tituloInicial, negocioIds, tipo, templateId: template.publicId ?? undefined }, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setConsulta({ negocioIds, preview: data });
-      })
-      .catch((requestError) => {
-        if (!controller.signal.aborted) setConsulta({ negocioIds, erro: getErrorMessage(requestError) });
-      });
-    return () => controller.abort();
-  }, [template, negocioIds, tipo, tituloInicial]);
-
-  const consultaAtual = consulta?.negocioIds === negocioIds ? consulta : null;
-  const preview = consultaAtual?.preview;
-  const erroPreview = consultaAtual?.erro;
-  const opcoes = filtrarTemplates(templates ?? [], busca);
-  const primeiro = preview?.destinatarios[0];
-  const valoresPadrao = primeiro?.variaveis ?? {};
-  const sobrescritas = obterSobrescritas(edicoes, valoresPadrao, individual);
-  const modeloPreview = preview?.template;
-  const variaveis = modeloPreview?.variaveis.filter((variavel, i, lista) =>
-    lista.findIndex((item) => item.chave === variavel.chave) === i) ?? [];
-  const pendentes = variaveis.filter(({ chave }) =>
-    preview?.variaveisPendentes.includes(chave) && !Object.hasOwn(sobrescritas, chave));
-  const mensagem = preview && primeiro && renderizarMensagem(
-    preview.mensagemTemplate, { ...valoresPadrao, ...sobrescritas },
-    modeloPreview?.padrao && modeloPreview.parameterFormat === 'POSITIONAL',
-  );
-
-  const selecionarTemplate = (id: string) => {
-    const escolhido = templates?.find((item) => (item.publicId ?? 'padrao') === id);
-    if (!escolhido || escolhido === template) return;
-    setTemplate(escolhido);
-    setConsulta(null);
-    setError(null);
-    setEdicoes({});
+  const irParaPasso = (destino: PassoWhatsApp) => {
+    if (!preview || sending || (destino > passo && bloqueioAtual)) return;
+    setNavegacao({ preview, passo: destino });
   };
-
-  const enviar = async () => {
-    if (sending || !titulo.trim() || !preview?.aptos || pendentes.length) return;
-    setSending(true);
-    setError(null);
-    try {
-      const data = await criarDisparoWhatsApp({
-        titulo: titulo.trim(), negocioIds, tipo,
-        templateId: preview.template.publicId ?? undefined, variaveis: sobrescritas,
-      });
-      setResultado(data);
-      onCompleted?.(data);
-    } catch (requestError) {
-      setError(getErrorMessage(requestError));
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const fechar = () => {
-    if (!sending) onClose();
-  };
-
-  const accepted = resultado?.status === 'aceito_fornecedor';
-  const uncertain = resultado?.status === 'resultado_incerto';
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" onMouseDown={fechar}>
-      <div role="dialog" aria-modal="true" aria-labelledby="whatsapp-disparo-title" className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900" onMouseDown={(event) => event.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
+      <div role="dialog" aria-modal="true" aria-labelledby="whatsapp-disparo-title" className="flex h-[min(720px,calc(100dvh-2rem))] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-100 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
               <MessageCircle className="h-5 w-5" />
@@ -145,139 +84,171 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-5 custom-scrollbar">
+        {!resultado && (
+          <nav aria-label="Passos do envio" className="shrink-0 border-b border-slate-100 px-3 py-2 dark:border-slate-800 sm:px-5">
+            <ol className="grid grid-cols-2 gap-1.5">
+              {passosWhatsApp.map((nome, indice) => {
+                const numero = indice + 1;
+                const atual = numero === passo;
+                const concluido = numero < passo;
+                return (
+                  <li key={nome} aria-current={atual ? 'step' : undefined} className={`flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-2 text-xs font-semibold sm:px-2 ${
+                    atual ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
+                      : concluido ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'
+                  }`}>
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current" aria-hidden="true">{numero}</span>
+                    <span>{nome}{concluido && <span className="sr-only"> (concluído)</span>}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+        )}
+
+        <div ref={conteudo} className="min-h-0 flex-1 overflow-y-auto p-5 custom-scrollbar">
           {resultado ? (
-            <div className={`rounded-2xl border p-5 ${accepted ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30' : uncertain ? 'border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30' : 'border-rose-200 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30'}`}>
-              <div className="flex items-start gap-3">
-                {accepted ? <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600" /> : uncertain ? <AlertCircle className="h-6 w-6 shrink-0 text-amber-600" /> : <XCircle className="h-6 w-6 shrink-0 text-rose-600" />}
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-slate-100">{accepted ? 'Campanha aceita pela Sisnetsul' : uncertain ? 'Envio sem confirmação' : 'Envio rejeitado pela Sisnetsul'}</h3>
-                  <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">{resultado.mensagemRetorno || resultado.erro || 'Consulte o histórico para mais detalhes.'}</p>
-                  {resultado.campanhaIdExterno && <p className="mt-2 text-[11px] font-semibold text-slate-500">Campanha externa #{resultado.campanhaIdExterno}</p>}
-                </div>
-              </div>
-            </div>
+            <ResultadoDisparoWhatsApp resultado={resultado} tituloRef={tituloPasso} />
           ) : (
             <div className="space-y-4">
-              <label className="block">
-                <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Título da campanha</span>
-                <input value={titulo} onChange={(event) => setTitulo(event.target.value)} maxLength={200} className={classeCampo} />
-              </label>
-
-              {templates ? (
-                <div className="space-y-2">
-                  <label className="block">
-                    <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Buscar modelo</span>
-                    <input type="search" value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Nome ou trecho da mensagem" disabled={sending} className={classeCampo} />
-                  </label>
-                  <label className="block">
-                    <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Modelo de mensagem</span>
-                    <select value={template ? (template.publicId ?? 'padrao') : ''} onChange={(event) => selecionarTemplate(event.target.value)} disabled={sending || !templates.length} className={classeCampo}>
-                      <option value="" disabled>{templates.length ? 'Selecione um modelo' : 'Nenhum modelo disponível'}</option>
-                      {template && !opcoes.includes(template) && (
-                        <option value={template.publicId ?? 'padrao'}>{template.nome} ({template.idioma})</option>
-                      )}
-                      {opcoes.map((item) => (
-                        <option key={item.publicId ?? 'padrao'} value={item.publicId ?? 'padrao'}>
-                          {item.nome} ({item.idioma}){item.padrao ? ' · Padrão' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {busca.trim() && !opcoes.length && <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum modelo encontrado para esta busca.</p>}
-                </div>
-              ) : !error && (
-                <div role="status" className="flex items-center gap-2 py-4 text-sm text-slate-500 dark:text-slate-400">
-                  <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> Carregando modelos…
-                </div>
-              )}
-
-              {template && !preview && !erroPreview && (
-                <div role="status" className="flex items-center gap-2 py-4 text-sm text-slate-500 dark:text-slate-400">
-                  <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> Preparando destinatários…
-                </div>
-              )}
-
-              {preview && (
+              <h3 ref={tituloPasso} tabIndex={-1} className="font-display text-sm font-bold text-slate-900 outline-none dark:text-slate-100">
+                {passosWhatsApp[passo - 1]}
+              </h3>
+              {passo === 1 && (
                 <>
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800"><p className="text-[10px] font-bold uppercase text-slate-400">Selecionados</p><p className="mt-1 text-xl font-extrabold text-slate-900 dark:text-slate-100">{preview.selecionados}</p></div>
-                    <div className="rounded-xl border border-emerald-200 p-3 dark:border-emerald-900"><p className="text-[10px] font-bold uppercase text-emerald-600">Aptos</p><p className="mt-1 text-xl font-extrabold text-emerald-600">{preview.aptos}</p></div>
-                    <div className="rounded-xl border border-amber-200 p-3 dark:border-amber-900"><p className="text-[10px] font-bold uppercase text-amber-600">Excluídos</p><p className="mt-1 text-xl font-extrabold text-amber-600">{preview.excluidos}</p></div>
-                  </div>
+                  <label className="block">
+                    <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Título da campanha</span>
+                    <input value={titulo} onChange={(event) => setTitulo(event.target.value)} maxLength={200} className={classeCampo} />
+                  </label>
 
-                  {primeiro && (
-                    <>
-                      {variaveis.length > 0 && (
-                        <div>
-                          <div className="grid gap-3 sm:grid-cols-2">
-                            {variaveis.map((variavel) => {
-                              const { chave, campoPadrao, exemplo } = variavel;
-                              const valorPadrao = individual && Object.hasOwn(valoresPadrao, chave) ? valoresPadrao[chave] : '';
-                              return (
-                                <label key={chave} className="block">
-                                  <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{rotuloVariavel(variavel)}</span>
-                                  <input
-                                    value={Object.hasOwn(edicoes, chave) ? edicoes[chave] : valorPadrao}
-                                    onChange={(event) => setEdicoes({ ...edicoes, [chave]: event.target.value })}
-                                    maxLength={limiteVariavel(variavel)}
-                                    placeholder={!individual && campoPadrao ? 'Valor de cada destinatário' : exemplo ?? undefined}
-                                    disabled={sending}
-                                    className={classeCampo}
-                                  />
-                                </label>
-                              );
-                            })}
-                          </div>
-                          {!individual && (
-                            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Um valor preenchido vale para todos. Campos vazios usam os dados de cada destinatário quando disponíveis.</p>
-                          )}
-                          {pendentes.length > 0 && (
-                            <p role="status" className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                              Preencha {pendentes.map(rotuloVariavel).join(', ')} para habilitar o envio.
-                            </p>
-                          )}
-                        </div>
+                  {templates ? (
+                    <div className="space-y-2">
+                      <label className="block">
+                        <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Buscar modelo</span>
+                        <input type="search" value={busca} onChange={(event) => setBusca(event.target.value)} placeholder="Nome ou trecho da mensagem" disabled={sending} className={classeCampo} />
+                      </label>
+                      <label className="block">
+                        <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Modelo de mensagem</span>
+                        <select value={template ? (template.publicId ?? 'padrao') : ''} onChange={(event) => selecionarTemplate(event.target.value)} disabled={sending || carregandoPreview || !templates.length} className={classeCampo}>
+                          <option value="" disabled>{templates.length ? 'Selecione um modelo' : 'Nenhum modelo disponível'}</option>
+                          {opcoes.map((item) => {
+                            const motivo = item === template ? motivoBloqueio : motivoBloqueioTemplate(item, aptos, tipo);
+                            return (
+                              <option key={item.publicId ?? 'padrao'} value={item.publicId ?? 'padrao'} disabled={!!motivo}>
+                                {item.nome} ({item.idioma}){item.padrao ? ' · Padrão' : ''}{motivo ? ' · Indisponível' : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </label>
+                      {busca.trim() && !resultadosBusca.length && <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum modelo encontrado para esta busca.</p>}
+                      {motivoBloqueio && (
+                        <p className="text-xs text-amber-800 dark:text-amber-200">
+                          {motivoBloqueio}
+                          {user?.isAdmin && <> <Link to="/whatsapp/variaveis" className="font-semibold underline">Variáveis dos modelos</Link></>}
+                        </p>
                       )}
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/50">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Prévia da primeira mensagem</p>
-                        <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-700 dark:text-slate-300">{mensagem}</p>
-                      </div>
-                    </>
+                      {modeloSelecionado && (
+                        <section aria-label="Texto do modelo" className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-300">
+                          <h4 className="font-semibold text-slate-900 dark:text-slate-100">Texto do modelo</h4>
+                          {modeloSelecionado.cabecalho && <p className="whitespace-pre-wrap break-words font-semibold">{modeloSelecionado.cabecalho}</p>}
+                          <p className="whitespace-pre-wrap break-words">{modeloSelecionado.corpo}</p>
+                          {modeloSelecionado.rodape && <p className="whitespace-pre-wrap break-words text-slate-500 dark:text-slate-400">{modeloSelecionado.rodape}</p>}
+                        </section>
+                      )}
+                    </div>
+                  ) : !erroModelos && (
+                    <div role="status" className="flex items-center gap-2 py-4 text-sm text-slate-500 dark:text-slate-400">
+                      <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> Carregando modelos…
+                    </div>
                   )}
 
-                  <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-                    <div className="max-h-48 overflow-y-auto custom-scrollbar">
-                      {preview.destinatarios.map((destinatario) => (
-                        <div key={`${destinatario.negocioPublicId}-${destinatario.numero}`} className="flex items-center justify-between border-b border-slate-100 px-3 py-2.5 last:border-0 dark:border-slate-800">
-                          <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{destinatario.nome}</span>
-                          <span className="ml-3 shrink-0 text-[11px] text-slate-500">+{destinatario.numero}</span>
+                  {carregandoPreview && (
+                    <div role="status" className="flex items-center gap-2 py-4 text-sm text-slate-500 dark:text-slate-400">
+                      <Loader2 className="h-4 w-4 animate-spin text-emerald-600" /> Preparando destinatários…
+                    </div>
+                  )}
+
+                  {preview && (
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800">
+                      <button type="button" aria-expanded={listaAberta} aria-controls={idListaClientes}
+                        onClick={() => setListaAberta((aberta) => !aberta)}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        {rotuloClientesSelecionados(gruposSelecionados.length)}
+                        <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 ${listaAberta ? 'rotate-180' : ''}`} />
+                      </button>
+                      <ul id={idListaClientes} hidden={!listaAberta} className="max-h-52 divide-y divide-slate-100 overflow-y-auto border-t border-slate-100 px-3 dark:divide-slate-800 dark:border-slate-800">
+                        {listaAberta && resumirClientesSelecionados(gruposSelecionados, preview).map((item) => (
+                          <li key={item.chave} className="flex flex-wrap items-baseline gap-x-2 py-2 text-xs text-slate-700 dark:text-slate-200">
+                            <span>{item.nome}</span>
+                            {item.motivos.length > 0 && (
+                              <span className="text-[11px] text-slate-600 dark:text-slate-400">
+                                {item.apto ? 'Parte da seleção não será incluída' : 'Não receberá'}: {item.motivos.join(' · ')}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {erroPreparacao && <ErroRequisicaoWhatsApp erro={erroPreparacao} />}
+                </>
+              )}
+
+              {passo === 2 && destinatario && (
+                <>
+                  <CamposVariaveisWhatsApp variaveis={variaveis} valoresPadrao={valoresPadrao} edicoes={edicoes}
+                    setEdicoes={setEdicoes} editavel={editavel} emMassa={emMassa} sending={sending} />
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950/50">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Prévia da mensagem</p>
+                      {emMassa ? (
+                        <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                          <button type="button" onClick={() => setIndicePreview(indicePreview - 1)} disabled={sending || indicePreview === 0} className="rounded-md px-2 py-1 font-semibold hover:bg-slate-200 disabled:opacity-50 dark:hover:bg-slate-800">Anterior</button>
+                          <span>{indicePreview + 1} de {aptos}</span>
+                          <button type="button" onClick={() => setIndicePreview(indicePreview + 1)} disabled={sending || indicePreview + 1 === aptos} className="rounded-md px-2 py-1 font-semibold hover:bg-slate-200 disabled:opacity-50 dark:hover:bg-slate-800">Próximo</button>
                         </div>
-                      ))}
-                      {preview.itensExcluidos.map((item) => (
-                        <div key={`${item.negocioPublicId}-${item.motivo}`} className="flex items-start gap-2 border-b border-slate-100 bg-amber-50/50 px-3 py-2.5 last:border-0 dark:border-slate-800 dark:bg-amber-950/10">
-                          <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
-                          <div className="min-w-0"><p className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">{item.nome}</p><p className="text-[10px] text-amber-700 dark:text-amber-300">{item.motivo}</p></div>
-                        </div>
-                      ))}
+                      ) : <span className="text-xs text-slate-600 dark:text-slate-300">1 de 1</span>}
+                    </div>
+                    <div aria-live={emMassa ? 'polite' : undefined}>
+                      <p className="mt-2 text-xs font-semibold text-slate-700 dark:text-slate-200">{destinatario.nome}</p>
+                      <PreviaTextoWhatsApp mensagem={mensagem} modelo={preview?.mensagemTemplate ?? ''}
+                        valores={valoresDaPrevia} nomeLegado={nomeLegado} />
                     </div>
                   </div>
                 </>
               )}
+
+              {passo === 2 && erroEnvio && <ErroRequisicaoWhatsApp erro={erroEnvio} />}
             </div>
           )}
-
-          {(error || erroPreview) && <div role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"><AlertCircle className="h-4 w-4 shrink-0" />{error || erroPreview}</div>}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4 dark:border-slate-800">
-          <button type="button" onClick={fechar} disabled={sending} className="h-9 rounded-xl border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">{resultado ? 'Fechar' : 'Cancelar'}</button>
-          {!resultado && (
-            <button type="button" onClick={() => void enviar()} disabled={sending || !preview?.aptos || !titulo.trim() || pendentes.length > 0} className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40">
-              {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {sending ? 'Enviando…' : `Confirmar envio${preview?.aptos ? ` (${preview.aptos})` : ''}`}
-            </button>
+        <div className="shrink-0 space-y-2 border-t border-slate-100 px-4 py-3 dark:border-slate-800 sm:px-5">
+          {!resultado && bloqueioAtual && (
+            <p id="whatsapp-bloqueio-passo" role="status" className="text-xs font-semibold text-amber-800 dark:text-amber-200">
+              {bloqueioAtual}
+            </p>
           )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={fechar} disabled={sending} className="h-9 rounded-xl border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">{resultado ? 'Fechar' : 'Cancelar'}</button>
+            {!resultado && passo > 1 && (
+              <button type="button" onClick={() => irParaPasso(1)} disabled={sending} className="h-9 rounded-xl border border-slate-200 px-4 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Voltar</button>
+            )}
+            {!resultado && (
+              <button
+                type="button"
+                onClick={() => passo === 2 ? void enviar() : irParaPasso(2)}
+                disabled={sending || !!bloqueioAtual}
+                aria-describedby={bloqueioAtual ? 'whatsapp-bloqueio-passo' : undefined}
+                className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {passo === 2
+                  ? <>{sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}{sending ? 'Enviando…' : `Confirmar envio (${aptos})`}</>
+                  : 'Avançar'}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

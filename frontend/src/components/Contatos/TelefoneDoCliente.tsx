@@ -11,6 +11,7 @@ interface TelefoneDoClienteProps {
   onSaved: () => Promise<void> | void;
   rotulo?: string | null;
   vazio?: 'nao-informado' | 'adicionar';
+  whatsAppHabilitado?: boolean;
 }
 
 export function TelefoneDoCliente({
@@ -20,6 +21,7 @@ export function TelefoneDoCliente({
   onSaved,
   rotulo = 'Telefone Principal',
   vazio = 'nao-informado',
+  whatsAppHabilitado = true,
 }: TelefoneDoClienteProps) {
   const { getWhatsAppLink } = useWhatsAppLink();
   const [contato, setContato] = useState<ContatoDto | null>(null);
@@ -80,14 +82,18 @@ export function TelefoneDoCliente({
       <div className={`flex items-center gap-1.5 ${rotulo ? 'mt-0.5' : ''}`}>
         {numero ? (
           <>
-            <a
-              href={getWhatsAppLink(numero)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors flex items-center gap-1"
-            >
-              {numero}
-            </a>
+            {whatsAppHabilitado ? (
+              <a
+                href={getWhatsAppLink(numero)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors flex items-center gap-1"
+              >
+                {numero}
+              </a>
+            ) : (
+              <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">{numero}</span>
+            )}
             {engrenagem}
           </>
         ) : vazio === 'adicionar' ? (

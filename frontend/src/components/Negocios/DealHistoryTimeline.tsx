@@ -3,6 +3,7 @@ import {
   DownloadCloud,
   CircleDollarSign,
   FileText,
+  Tag,
   ArrowRightLeft,
   CheckCircle2,
   UserCheck,
@@ -44,6 +45,8 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
         return 'Valor alterado';
       case 'notas_alteradas':
         return 'Observações alteradas';
+      case 'etiqueta_alterada':
+        return 'Etiqueta alterada';
       case 'encerrado':
         return 'Negócio encerrado';
       default:
@@ -95,6 +98,12 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
           icon: <FileText className="w-3 h-3 text-teal-600 dark:text-teal-400" />,
           dotBg: 'bg-teal-50 border-teal-200 text-teal-700 dark:bg-teal-950/60 dark:border-teal-800 dark:text-teal-300',
           badgeBg: 'bg-teal-50 text-teal-800 border-teal-200/80 dark:bg-teal-950/40 dark:border-teal-800/60'
+        };
+      case 'etiqueta_alterada':
+        return {
+          icon: <Tag className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />,
+          dotBg: 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-indigo-300',
+          badgeBg: 'bg-indigo-50 text-indigo-800 border-indigo-200/80 dark:bg-indigo-950/40 dark:border-indigo-800/60'
         };
       case 'encerrado':
         return {

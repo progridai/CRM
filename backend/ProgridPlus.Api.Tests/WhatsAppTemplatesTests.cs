@@ -91,7 +91,7 @@ public sealed class WhatsAppTemplatesTests
     public void UsaChavesPosicionaisEExigeValorParaCampoSemPadrao()
     {
         var modelo = LerModelo(ModeloPosicional);
-        var dados = new WhatsAppTemplateDados("Ana", "Lia", 12, 2026, "Associação Exemplo", "Seguro");
+        var dados = new WhatsAppTemplateDados("Ana", "Lia", "12/2026", "Associação Exemplo");
         var previa = WhatsAppTemplateMensagem.Montar(modelo, dados, WhatsAppTemplateMensagem.ValidarSobrescritas(modelo,
             new Dictionary<string, string?> { ["4"] = "  " }));
         Assert.Contains("{{4}}", previa.Mensagem);
@@ -111,14 +111,14 @@ public sealed class WhatsAppTemplatesTests
         var modelo = LerModelo(ModeloNomeado);
         var valores = WhatsAppTemplateMensagem.ValidarSobrescritas(modelo,
             new Dictionary<string, string?> { ["valor_parcela"] = "R$ 55,00", ["nome_assessor"] = "Bia" });
-        var ana = WhatsAppTemplateMensagem.Montar(modelo, new("Ana", "Lia", 12, 2026, null, "Seguro padrão"), valores);
-        var caio = WhatsAppTemplateMensagem.Montar(modelo, new("Caio", "Lia", 1, 2027, "Associação B", "Seguro padrão"), valores);
+        var ana = WhatsAppTemplateMensagem.Montar(modelo, new("Ana", "Lia", "12/2026", "Seguro padrão"), valores);
+        var caio = WhatsAppTemplateMensagem.Montar(modelo, new("Caio", "Lia", "01/2027", "Associação B"), valores);
 
         Assert.Equal("Olá, Ana\n\nBia informa: Seguro padrão, 12/2026, R$ 55,00.", ana.Mensagem);
         Assert.Equal("Olá, Caio\n\nBia informa: Associação B, 01/2027, R$ 55,00.", caio.Mensagem);
         Assert.Equal("Ana", ana.Variaveis["nome_cliente"]);
         Assert.Equal("R$ 55,00", caio.Variaveis["valor_parcela"]);
-        var semSobrescrita = WhatsAppTemplateMensagem.Montar(modelo, new("Ana", "Lia", 12, 2026, null, "Seguro padrão"),
+        var semSobrescrita = WhatsAppTemplateMensagem.Montar(modelo, new("Ana", "Lia", "12/2026", "Seguro padrão"),
             new Dictionary<string, string>());
         Assert.Equal("Lia", semSobrescrita.Variaveis["nome_assessor"]);
     }
@@ -133,13 +133,53 @@ public sealed class WhatsAppTemplatesTests
         Assert.Equal(esperado, WhatsAppTemplateMensagem.CampoPadrao(nome, formato, chave));
 
     [Fact]
+    public void ResolveCatalogoJaImportadoEPreencheDadosNoModeloEscolhido()
+    {
+        const string corpo = "Olá, {{1}}. Sua parcela {{2}} de cobertura do seu seguro {{3}}. Sou {{4}}.";
+        const string json = """
+            [{"chave":"1","componente":"body","campoPadrao":"nome_cliente"},
+             {"chave":"2","componente":"body","campoPadrao":null},
+             {"chave":"3","componente":"body","campoPadrao":null},
+             {"chave":"4","componente":"body","campoPadrao":null}]
+            """;
+        var variaveis = WhatsAppCatalogoTemplates.ResolverVariaveis("aviso_de_cobertura", "POSITIONAL", null, corpo, json);
+        var modelo = LerModelo(ModeloPosicional) with { Nome = "aviso_de_cobertura", Cabecalho = null, Corpo = corpo, Variaveis = variaveis };
+
+        var resultado = WhatsAppTemplateMensagem.Montar(modelo, new("Ana", "Lia", "10 e 11/26", "Postales"),
+            new Dictionary<string, string>());
+
+        Assert.Equal("Olá, Ana. Sua parcela 10 e 11/26 de cobertura do seu seguro Postales. Sou Lia.", resultado.Mensagem);
+        Assert.All(resultado.Variaveis.Values, valor => Assert.False(string.IsNullOrWhiteSpace(valor)));
+    }
+
+    [Theory]
+    [InlineData("Sobre {{2}}", "11/2026", "parcela")]
+    [InlineData("Sobre {{2}}", "12/01", null)]
+    [InlineData("Sobre {{2}}", "R$ 15,00", null)]
+    [InlineData("Valor da parcela {{2}}", "11/2026", null)]
+    [InlineData("Seu código é {{2}}", null, null)]
+    [InlineData("Sua parcela {{2}} e seu seguro {{2}}", null, null)]
+    public void InfereCamposPosicionaisSomenteComSinalClaro(string corpo, string? exemplo, string? esperado) =>
+        Assert.Equal(esperado, WhatsAppTemplateMensagem.CampoPadrao("outro_modelo", "POSITIONAL", "2", corpo, exemplo));
+
+    [Fact]
+    public void DataVencimentoMantemCompetenciasEPermiteSobrescritaMaior()
+    {
+        var modelo = LerModelo(ModeloNomeado);
+        var ajustadas = WhatsAppTemplateMensagem.ValidarSobrescritas(modelo,
+            new Dictionary<string, string?> { ["data_vencimento"] = "09, 10 e 11/26" });
+        var mensagem = WhatsAppTemplateMensagem.Montar(modelo, new("Ana", "Lia", "10 e 11/26", "Postales"), ajustadas);
+        Assert.Equal("09, 10 e 11/26", mensagem.Variaveis["data_vencimento"]);
+    }
+
+    [Fact]
     public void RejeitaVariavelInexistenteOuAcimaDoLimite()
     {
         var modelo = LerModelo(ModeloNomeado);
         Assert.Throws<ArgumentException>(() => WhatsAppTemplateMensagem.ValidarSobrescritas(modelo,
             new Dictionary<string, string?> { ["1"] = "Engano" }));
         Assert.Throws<ArgumentException>(() => WhatsAppTemplateMensagem.ValidarSobrescritas(modelo,
-            new Dictionary<string, string?> { ["data_vencimento"] = "01/12/2026" }));
+            new Dictionary<string, string?> { ["data_vencimento"] = new string('1', 61) }));
     }
 
     [Theory]

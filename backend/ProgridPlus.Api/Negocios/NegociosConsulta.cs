@@ -1,6 +1,5 @@
 using Dapper;
 using Npgsql;
-using ProgridPlus.Api.Contatos;
 
 namespace ProgridPlus.Api.Negocios;
 
@@ -27,16 +26,103 @@ public sealed class NegociosConsulta
         ORDER BY ordem ASC;
         """;
 
+    private const string OrigemMesesCobrancaSql = """
+        FROM crm.importacao_negocio i
+        INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
+        """;
+
+    private const string ImportacaoMensalSql = "o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL";
+    private const string VinculoAbertoSql = "i.encerrado_por_operacao_id IS NULL";
+    private const string ImportacaoAbertaSql = ImportacaoMensalSql + " AND " + VinculoAbertoSql;
+    private const string PeriodoMesCobrancaSql = "o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')";
+
+    internal const string ResumoVinculosMensaisSql = $"""
+        SELECT i.negocio_id,
+               ARRAY_AGG(DISTINCT {PeriodoMesCobrancaSql} ORDER BY {PeriodoMesCobrancaSql})
+                   FILTER (WHERE {VinculoAbertoSql}) AS meses
+        {OrigemMesesCobrancaSql}
+        WHERE {ImportacaoMensalSql}
+        GROUP BY i.negocio_id
+        """;
+
+    // Uma linha no resumo prova que houve uma carga mensal bem-sucedida.
+    internal const string OcultoNoResumoSql = "(mc.negocio_id IS NOT NULL AND mc.meses IS NULL)";
+
+    // Para buscar poucos negócios por ID, usa o índice dos vínculos por negócio.
+    internal const string NegocioOcultoSql = $"""
+        (EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
+                 WHERE {ImportacaoMensalSql} AND i.negocio_id = n.id
+                   AND i.encerrado_por_operacao_id IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
+                        WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id))
+        """;
+
+    internal const string MotivoNegocioOculto = "Este negócio está oculto porque está fora de qualquer carga ativa.";
+    internal const string MotivoSelecaoComOcultos = "A seleção inclui negócio fora de qualquer carga ativa. Atualize a lista e revise a seleção.";
+
+    internal static Task<bool> TemNegocioOcultoAsync(NpgsqlConnection conn, Guid[] ids, CancellationToken ct) =>
+        conn.QuerySingleAsync<bool>(new CommandDefinition($"""
+            SELECT EXISTS (
+                SELECT 1 FROM crm.negocio n
+                WHERE n.public_id = ANY(@ids) AND n.ativo AND n.deleted_at IS NULL
+                  AND {NegocioOcultoSql}
+            );
+            """, new { ids }, cancellationToken: ct));
+
+    private const string QueryMesesCobranca = $"""
+        SELECT DISTINCT {PeriodoMesCobrancaSql}
+        {OrigemMesesCobrancaSql}
+        INNER JOIN crm.negocio n ON n.id = i.negocio_id
+        INNER JOIN crm.negocio_etapa e ON e.id = n.etapa_id
+        INNER JOIN cadastro.cliente cl ON cl.id = n.cliente_id
+        INNER JOIN core.pessoa p ON p.id = cl.pessoa_id
+        WHERE {ImportacaoAbertaSql} AND n.ativo = true AND n.deleted_at IS NULL
+        ORDER BY 1 DESC;
+        """;
+
+    private const string FiltroMesCobrancaSql = $"""
+        AND EXISTS (
+            SELECT 1
+            {OrigemMesesCobrancaSql}
+            WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id
+                AND o.ano_cobranca = @AnoCobranca AND o.mes_cobranca = @MesCobranca
+        )
+        """;
+
     private const string QueryNegocios = $"""
         WITH ultima_recuperacao AS (
-            SELECT
-                h.negocio_id,
-                MAX(h.ocorrido_em) AS recuperado_em
+            SELECT h.negocio_id, MAX(h.ocorrido_em) AS recuperado_em
             FROM crm.negocio_historico h
             INNER JOIN crm.negocio_etapa etapa_historico
                 ON etapa_historico.id = h.etapa_nova_id
                AND etapa_historico.classificacao = 'fechada_positiva'
             GROUP BY h.negocio_id
+        ),
+        meses_cobranca AS (
+            {ResumoVinculosMensaisSql}
+        ),
+        atividades AS (
+            SELECT a.negocio_id, COUNT(*) AS total
+            FROM crm.atividade a
+            GROUP BY a.negocio_id
+        ),
+        telefone AS (
+            SELECT DISTINCT ON (pc.pessoa_id) pc.pessoa_id, pc.valor
+            FROM core.pessoa_contato pc
+            WHERE UPPER(pc.tipo_contato) IN ('CELULAR', 'TELEFONE')
+              AND pc.ativo = true
+              AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
+            ORDER BY pc.pessoa_id, pc.principal DESC,
+              CASE UPPER(pc.tipo_contato) WHEN 'CELULAR' THEN 0 ELSE 1 END, pc.id
+        ),
+        email AS (
+            SELECT DISTINCT ON (pc.pessoa_id) pc.pessoa_id, BTRIM(pc.valor) AS valor
+            FROM core.pessoa_contato pc
+            WHERE pc.pessoa_id IS NOT NULL
+              AND UPPER(pc.tipo_contato) = 'EMAIL'
+              AND pc.ativo = true
+              AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
+            ORDER BY pc.pessoa_id, pc.principal DESC NULLS LAST, pc.id
         )
         SELECT
             n.public_id       AS PublicId,
@@ -45,14 +131,8 @@ public sealed class NegociosConsulta
             n.referencia      AS Referencia,
             n.competencia_mes AS CompetenciaMes,
             n.competencia_ano AS CompetenciaAno,
-            ARRAY(
-                SELECT DISTINCT o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')
-                FROM crm.importacao_negocio i
-                INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
-                WHERE i.negocio_id = n.id AND o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
-                    AND i.encerrado_por_operacao_id IS NULL
-                ORDER BY 1
-            ) AS MesesCobranca,
+            COALESCE(mc.meses, ARRAY[]::text[]) AS MesesCobranca,
+            {OcultoNoResumoSql} AS Oculto,
             n.origem          AS Origem,
             n.notas           AS Notas,
             n.data_vencimento::timestamp AS DataVencimento,
@@ -72,37 +152,30 @@ public sealed class NegociosConsulta
                 THEN EXTRACT(YEAR FROM AGE((CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo')::date, p.data_nascimento))::int
             END               AS IdadeCliente,
             p.documento_principal AS Documento,
-            (
-                SELECT pc.valor 
-                FROM core.pessoa_contato pc 
-                WHERE pc.pessoa_id = cl.pessoa_id 
-                  AND UPPER(pc.tipo_contato) IN ('CELULAR', 'TELEFONE')
-                  AND pc.ativo = true 
-                  AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
-                ORDER BY
-                  pc.principal DESC,
-                  CASE UPPER(pc.tipo_contato)
-                    WHEN 'CELULAR' THEN 0
-                    ELSE 1
-                  END,
-                  pc.id
-                LIMIT 1
-            ) AS TelefonePrincipal,
-            {ContatoEmailComando.EmailEfetivo} AS EmailPrincipal,
-            (
-                SELECT COUNT(*)
-                FROM crm.atividade a
-                WHERE a.negocio_id = n.id
-            ) AS AtividadesCount
+            tel.valor AS TelefonePrincipal,
+            em.valor AS EmailPrincipal,
+            COALESCE(atv.total, 0) AS AtividadesCount,
+            etiqueta.public_id AS PublicId,
+            etiqueta.nome AS Nome,
+            etiqueta.cor AS Cor
         FROM crm.negocio n
         INNER JOIN crm.negocio_etapa e ON e.id = n.etapa_id
         INNER JOIN cadastro.cliente cl ON cl.id = n.cliente_id
         INNER JOIN core.pessoa p ON p.id = cl.pessoa_id
         LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
         LEFT JOIN ultima_recuperacao ur ON ur.negocio_id = n.id
+        LEFT JOIN crm.etiqueta_negocio etiqueta ON etiqueta.id = n.etiqueta_id
+        LEFT JOIN meses_cobranca mc ON mc.negocio_id = n.id
+        LEFT JOIN atividades atv ON atv.negocio_id = n.id
+        LEFT JOIN telefone tel ON tel.pessoa_id = cl.pessoa_id
+        LEFT JOIN email em ON em.pessoa_id = p.id
         WHERE n.ativo = true AND n.deleted_at IS NULL
-        ORDER BY n.created_at DESC;
         """;
+
+    private const string OrdemNegociosSql = "ORDER BY n.created_at DESC;";
+    private const string QueryNegociosPorMes = QueryNegocios + "\n" + FiltroMesCobrancaSql + "\n" + OrdemNegociosSql;
+    private const string QueryTodosNegocios = QueryNegocios + "\n" + OrdemNegociosSql;
+    private const string QueryNegociosVisiveis = QueryNegocios + "\nAND NOT " + OcultoNoResumoSql + "\n" + OrdemNegociosSql;
 
     public async Task<IReadOnlyList<EtapaDto>> ListarEtapasAsync(CancellationToken ct = default)
     {
@@ -112,11 +185,31 @@ public sealed class NegociosConsulta
         return rows.AsList();
     }
 
-    public async Task<IReadOnlyList<NegocioListaDto>> ListarNegociosAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> ListarMesesCobrancaAsync(CancellationToken ct = default)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
-        var rows = await conn.QueryAsync<NegocioListaDto>(
-            new CommandDefinition(QueryNegocios, cancellationToken: ct));
+        var rows = await conn.QueryAsync<string>(
+            new CommandDefinition(QueryMesesCobranca, cancellationToken: ct));
+        return rows.AsList();
+    }
+
+    public async Task<IReadOnlyList<NegocioListaDto>> ListarNegociosAsync(
+        DateOnly? mesCobranca = null, CancellationToken ct = default, bool incluirOcultos = false)
+    {
+        await using var conn = new NpgsqlConnection(_connectionString);
+        var consulta = mesCobranca is { } periodo
+            ? new CommandDefinition(QueryNegociosPorMes,
+                new { AnoCobranca = (short)periodo.Year, MesCobranca = (short)periodo.Month },
+                cancellationToken: ct)
+            : new CommandDefinition(incluirOcultos ? QueryTodosNegocios : QueryNegociosVisiveis, cancellationToken: ct);
+
+        var rows = await conn.QueryAsync<NegocioListaDto, EtiquetaNegocioDto, NegocioListaDto>(
+            consulta,
+            (negocio, etiqueta) =>
+            {
+                negocio.Etiqueta = etiqueta;
+                return negocio;
+            }, splitOn: "PublicId");
         return rows.AsList();
     }
 
@@ -232,6 +325,7 @@ public sealed class NegocioListaDto
     public int CompetenciaMes { get; set; }
     public int CompetenciaAno { get; set; }
     public string[] MesesCobranca { get; set; } = [];
+    public bool Oculto { get; set; }
     public string? Origem { get; set; }
     public string? Notas { get; set; }
     public DateTime? DataVencimento { get; set; }
@@ -245,4 +339,5 @@ public sealed class NegocioListaDto
     public long? OperadorId { get; set; }
     public string? NomeOperador { get; set; }
     public int AtividadesCount { get; set; }
+    public EtiquetaNegocioDto? Etiqueta { get; set; }
 }

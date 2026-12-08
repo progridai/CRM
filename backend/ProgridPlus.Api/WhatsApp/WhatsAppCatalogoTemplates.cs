@@ -42,6 +42,20 @@ internal static class WhatsAppCatalogoTemplates
         return resultado.OrderByDescending(template => template.Padrao).ToList();
     }
 
+    internal static async Task<IReadOnlyList<WhatsAppTemplateDto>> ListarParaDeParaAsync(
+        NpgsqlConnection connection, WhatsAppConfiguracaoInterna config, CancellationToken ct)
+    {
+        var rows = (await connection.QueryAsync<TemplateRow>(new CommandDefinition(Consulta + """
+
+            WHERE canal = @Canal AND (origem <> 'config' OR (nome = @TemplatePadrao AND idioma = @TemplateLanguage))
+            ORDER BY nome, idioma;
+            """, config, cancellationToken: ct))).AsList();
+        var templates = rows.Select(row => ParaDto(row, config, EhPadrao(row, config))).ToList();
+        if (!templates.Any(template => template.Padrao))
+            templates.Insert(0, WhatsAppTemplateMensagem.DaConfiguracao(config));
+        return templates;
+    }
+
     internal static async Task<WhatsAppTemplateDto> ResolverAsync(
         NpgsqlConnection connection, WhatsAppConfiguracaoInterna config, Guid? templateId, CancellationToken ct)
     {
@@ -150,8 +164,17 @@ internal static class WhatsAppCatalogoTemplates
         row.Origem == "config"
             ? WhatsAppTemplateMensagem.DaConfiguracao(config, row.PublicId)
             : new(row.PublicId, row.Nome, row.Canal, row.Idioma, row.Categoria, row.ParameterFormat, row.Cabecalho,
-                row.Corpo, row.Rodape, JsonSerializer.Deserialize<List<WhatsAppTemplateVariavelDto>>(row.Variaveis, Json) ?? [],
+                row.Corpo, row.Rodape, ResolverVariaveis(row.Nome, row.ParameterFormat, row.Cabecalho, row.Corpo, row.Variaveis),
                 padrao);
+
+    internal static IReadOnlyList<WhatsAppTemplateVariavelDto> ResolverVariaveis(
+        string nome, string formato, string? cabecalho, string corpo, string json) =>
+        (JsonSerializer.Deserialize<List<WhatsAppTemplateVariavelDto>>(json, Json) ?? [])
+        .Select(item => item with
+        {
+            CampoPadrao = WhatsAppTemplateMensagem.CampoPadrao(nome, formato, item.Chave,
+                item.Componente == "header" ? cabecalho : corpo, item.Exemplo, item.CampoPadrao),
+        }).ToArray();
 
     private sealed record TemplateRow(Guid PublicId, string Nome, string Canal, string Idioma, string? Categoria,
         string Status, string ParameterFormat, string? Cabecalho, string Corpo, string? Rodape, string Variaveis,

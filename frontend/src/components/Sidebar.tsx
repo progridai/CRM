@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { Users, Handshake, ShieldCheck, Briefcase, FileUp, MessageCircle, MessageSquare, PlugZap } from 'lucide-react';
+import { BarChart3, Users, Handshake, ShieldCheck, Briefcase, FileUp, MessageCircle, MessageSquare, PlugZap } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 
 interface SidebarProps {
@@ -76,6 +76,21 @@ export const Sidebar: React.FC<SidebarProps> = ({ negociosCount, contactsCount, 
               )}
             </>
           )}
+        </NavLink>
+
+        <NavLink
+          id="nav-indicadores"
+          to="/indicadores"
+          className={({ isActive }) =>
+            `flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs transition-all ${
+              isActive
+                ? 'bg-indigo-50/80 font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                : 'font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900/60 dark:hover:text-slate-100'
+            }`
+          }
+        >
+          <BarChart3 className="size-4" />
+          <span>Indicadores</span>
         </NavLink>
 
         {/* Importação */}

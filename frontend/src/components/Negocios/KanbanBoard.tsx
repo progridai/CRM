@@ -3,24 +3,28 @@ import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } f
 import { createPortal } from 'react-dom';
 import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronDown, ChevronLeft } from 'lucide-react';
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
-import { useQuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
+import type { QuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
-import { getNameInitial } from '../../utils';
+import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
+import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 
 interface KanbanBoardProps {
   etapas: EtapaDto[];
+  atalhos: QuickActivityTemplates;
   negocios: NegocioDto[];
   onCardClick: (negocio: NegocioDto) => void;
+  onGerenciarEtiqueta: (negocio: NegocioDto) => void;
   onDropCard: (negocioPublicIds: string[], novaEtapaCodigo: string) => void;
   onOpenQuickActivitiesManager: () => void;
-  onOpenWhatsApp: (negocioIds: string[]) => void;
+  onOpenWhatsApp: (negocio: NegocioDto) => void;
   onAtividadeRegistrada?: () => void;
   sortMode: NegociosSort;
 }
 
 type ActivityType = 'whatsapp' | 'ligacao' | 'pagamento' | 'anotacao';
 const LIMITE_NEGOCIOS_ATIVIDADE = 50;
+const CARTOES_POR_VEZ = 40;
 const estiloCheckboxDestino = 'size-4 shrink-0 cursor-pointer accent-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed dark:accent-indigo-400';
 
 const formatCurrency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format;
@@ -43,8 +47,62 @@ function resumirCompetenciasAntigas(grupo: NegocioDto[], primeiroMesRecente: num
   return { quantidade: competencias.size, maisAntiga };
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCardClick, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: string }) {
+  const texto = useRef<HTMLParagraphElement>(null);
+  const descricaoId = useId();
+  const [expandida, setExpandida] = useState(false);
+  const [truncada, setTruncada] = useState(false);
+  const podeExpandir = truncada || /[\r\n]/.test(descricao.trim());
+
+  useLayoutEffect(() => {
+    const elemento = texto.current;
+    if (!elemento || expandida) return;
+
+    const medir = () => setTruncada(elemento.scrollWidth > elemento.clientWidth);
+    medir();
+    const observer = new ResizeObserver(medir);
+    observer.observe(elemento);
+    document.fonts.addEventListener('loadingdone', medir);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', medir);
+    };
+  }, [descricao, expandida]);
+
+  return (
+    <>
+      <p
+        id={descricaoId}
+        ref={texto}
+        className={`mt-0.5 text-[11px] leading-4 text-slate-500 dark:text-slate-400 ${
+          expandida ? 'whitespace-pre-wrap wrap-anywhere' : 'truncate'
+        }`}
+      >
+        {descricao}
+      </p>
+      {(podeExpandir || expandida) && (
+        <button
+          type="button"
+          aria-controls={descricaoId}
+          aria-expanded={expandida}
+          aria-label={`${expandida ? 'Ver menos' : 'Ver mais'} sobre ${titulo}`}
+          onClick={event => {
+            event.stopPropagation();
+            setExpandida(atual => !atual);
+          }}
+          className="mt-0.5 inline-flex cursor-pointer items-center gap-0.5 rounded text-[10px] font-medium text-indigo-600 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 after:absolute after:inset-0 dark:text-indigo-400"
+        >
+          {expandida ? 'Ver menos' : 'Ver mais'}
+          <ChevronDown aria-hidden="true" className={`size-3 ${expandida ? 'rotate-180' : ''}`} />
+        </button>
+      )}
+    </>
+  );
+}
+
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
+  const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[]>([]);
   const [loadingAtividades, setLoadingAtividades] = useState(false);
@@ -144,7 +202,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
     };
   }, [openGroup, panelMode, panelAnchor]);
 
-  const { templates: shortcuts, loading: loadingShortcuts } = useQuickActivityTemplates();
+  const { templates: shortcuts, loading: loadingShortcuts } = atalhos;
 
   useEffect(() => {
     if (!openGroup) return;
@@ -266,6 +324,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
         {etapas.map((etapa) => {
           const { grupos, totalValor, quantidade } = colunas.get(etapa.codigo) ?? { grupos: [], totalValor: 0, quantidade: 0 };
 
+          const limite = limitesPorEtapa[etapa.codigo] ?? CARTOES_POR_VEZ;
+
           // Fallback para cor_hex vazio
           const color = etapa.corHex || '#94a3b8';
           
@@ -318,7 +378,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                       Nenhum negócio
                     </span>
                   </div>
-                ) : grupos.map(({ chave, grupo, totalGrupo }) => {
+                ) : grupos.slice(0, limite).map(({ chave, grupo, totalGrupo }) => {
                       const totalAtividades = grupo.reduce((acc, n) => acc + (n.atividadesCount || 0), 0);
                       const primeiro = grupo[0];
                       const ids = grupo.map(negocio => negocio.publicId);
@@ -434,7 +494,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                               <h3 className="font-display font-semibold text-xs text-slate-900 dark:text-slate-100 tracking-tight truncate">
                                 {primeiro.nomeCliente}
                               </h3>
-                              {primeiro.telefonePrincipal ? (
+                              {primeiro.telefonePrincipal && !primeiro.oculto ? (
                                 <a
                                   href={getWhatsAppLink(primeiro.telefonePrincipal)}
                                   target="_blank"
@@ -451,7 +511,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                 </a>
                               ) : (
                                 <div className="mt-0.5 truncate text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400">
-                                  Telefone não informado
+                                  {primeiro.telefonePrincipal || 'Telefone não informado'}
                                 </div>
                               )}
                             </div>
@@ -543,9 +603,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                       <span className="text-xs text-slate-500">Nenhuma atividade registrada</span>
                                     </div>
                                   ) : (
-                                    <div className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+                                    <div className="shrink-0 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
                                       {groupAtividades.map(ativ => (
-                                        <div key={ativ.publicId} className="flex items-start gap-2.5 px-3 py-2.5">
+                                        <div key={ativ.publicId} className="relative flex items-start gap-2.5 px-3 py-2.5">
                                           <div className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
                                             ativ.tipo === 'whatsapp' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400' :
                                             ativ.tipo === 'ligacao' ? 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-400' :
@@ -565,11 +625,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                                 {new Date(ativ.ocorridoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
                                               </time>
                                             </div>
-                                            {ativ.descricao && (
-                                              <p className="mt-0.5 truncate text-[11px] leading-4 text-slate-500 dark:text-slate-400" title={ativ.descricao}>
-                                                {ativ.descricao}
-                                              </p>
-                                            )}
+                                            {ativ.descricao && <DescricaoAtividade descricao={ativ.descricao} titulo={ativ.titulo} />}
                                             <p className="mt-1 truncate text-[9px] text-slate-400">
                                               {ativ.tipo.charAt(0).toUpperCase() + ativ.tipo.slice(1)} · {ativ.nomeUsuario}
                                             </p>
@@ -580,22 +636,24 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                   )
                                 ) : panelMode === 'menu' ? (
                                   <div className="flex flex-col gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenGroup(null);
-                                        onOpenWhatsApp(grupo.map((negocio) => negocio.publicId));
-                                      }}
-                                      className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/70 dark:hover:border-emerald-900 dark:hover:bg-emerald-950/30"
-                                    >
-                                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                        <MessageCircle className="h-4 w-4" />
-                                      </span>
-                                      <span className="min-w-0 flex-1">
-                                        <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Enviar mensagem inicial</span>
-                                        <span className="mt-0.5 block text-[10px] text-slate-400">Dispare o template oficial pelo WhatsApp.</span>
-                                      </span>
-                                    </button>
+                                    {!primeiro.oculto && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenGroup(null);
+                                          onOpenWhatsApp(primeiro);
+                                        }}
+                                        className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/70 dark:hover:border-emerald-900 dark:hover:bg-emerald-950/30"
+                                      >
+                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                          <MessageCircle className="h-4 w-4" />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                          <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Enviar mensagem inicial</span>
+                                          <span className="mt-0.5 block text-[10px] text-slate-400">Dispare o template oficial pelo WhatsApp.</span>
+                                        </span>
+                                      </button>
+                                    )}
 
                                     <button
                                       type="button"
@@ -847,12 +905,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                 className={`flex items-center justify-between py-2 cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-800/50 -mx-1 px-1 rounded transition-colors ${idx > 0 ? 'border-t border-slate-100 dark:border-slate-800/80' : ''}`}
                               >
                                 <div className="flex items-center gap-2 shrink-0">
-                                  <div
-                                    className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border shrink-0 bg-indigo-50 text-indigo-600 border-indigo-200"
-                                    title={`Responsável: ${negocio.nomeOperador?.trim() || 'Sem responsável'}`}
-                                  >
-                                    {getNameInitial(negocio.nomeOperador)}
-                                  </div>
+                                  <CobradorAvatar
+                                    operadorId={negocio.operadorId}
+                                    nomeOperador={negocio.nomeOperador}
+                                    className="h-5 w-5 text-[10px]"
+                                  />
                                   <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                                     {negocio.dataVencimento
                                       ? new Date(negocio.dataVencimento).toLocaleDateString('pt-BR', { timeZone: 'UTC' })
@@ -860,6 +917,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                                         ? `${MESES_ABREV[negocio.competenciaMes - 1]}/${negocio.competenciaAno}` 
                                         : '—'}
                                   </span>
+                                </div>
+                                <div className="mx-2 flex min-w-0 flex-1 justify-center">
+                                  <BotaoEtiquetaNegocio
+                                    etiqueta={negocio.etiqueta}
+                                    rotulo={`Gerenciar etiqueta de ${negocio.nomeCliente}, negócio ${idx + 1}`}
+                                    aoClicar={() => onGerenciarEtiqueta(negocio)}
+                                    noKanban
+                                  />
                                 </div>
                                 <span className="font-display font-bold text-[13px] tracking-tight shrink-0 text-slate-900 dark:text-slate-100">
                                   {formatCurrency(negocio.valor)}
@@ -882,6 +947,19 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, onCa
                         </div>
                       );
                 })}
+                {limite < grupos.length && (
+                  <button
+                    type="button"
+                    onClick={() => setLimitesPorEtapa(atuais => ({
+                      ...atuais,
+                      [etapa.codigo]: (atuais[etapa.codigo] ?? CARTOES_POR_VEZ) + CARTOES_POR_VEZ,
+                    }))}
+                    aria-label={`Carregar mais cartões em ${etapa.nome}`}
+                    className="mx-1 my-1 shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-300 dark:hover:bg-slate-800"
+                  >
+                    Carregar mais ({grupos.length - limite} restantes)
+                  </button>
+                )}
               </div>
               </section>
             </div>

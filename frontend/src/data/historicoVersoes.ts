@@ -34,12 +34,102 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-08',
+    itens: [
+      {
+        categoria: 'correcao',
+        titulo: 'Aviso de modelo no envio em massa do WhatsApp',
+        texto: 'O aviso só aparece quando o modelo escolhido não pode ser usado no envio em massa e explica o motivo.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Entenda os números dos Indicadores',
+        texto: 'Clique no ponto de interrogação de um cartão da Visão geral para saber de onde vem o valor e como ele é calculado.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Encontre negócios que saíram da planilha',
+        texto: 'Quem saiu de todas as planilhas de cobrança fica em Ocultos, no fim do filtro Mês de Cobrança. Em Todos, você continua vendo os negócios das cargas ativas e os cadastrados à parte. A etapa, o histórico e as atividades ficam guardados. Enquanto estiverem em Ocultos, esses negócios ficam fora dos envios de WhatsApp e SMS.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Selecione clientes de WhatsApp e SMS com mais facilidade',
+        texto: 'As parcelas de um cliente com o mesmo telefone aparecem juntas. Basta selecionar uma linha para incluir as parcelas exibidas. O SMS também abre no mês de cobrança mais recente.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Filtros mais compactos nos Indicadores',
+        texto: 'Os filtros da carteira ficam na mesma linha em telas largas. No Diário, você ainda pode escolher as datas dos eventos ou usar Hoje.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'WhatsApp abre no mês de cobrança mais recente',
+        texto: 'No Novo disparo, a lista abre no último mês de cobrança importado. Você pode escolher outro mês ou ver todos.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Revise o preenchimento dos modelos de WhatsApp',
+        texto: 'Administradores podem escolher quais dados entram em cada campo da mensagem. O envio em massa usa modelos com os campos confirmados e prontos para preencher automaticamente.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Envio rápido de WhatsApp pelo cartão do negócio',
+        texto: 'No menu + do cartão, escolha um modelo, confira a mensagem e envie na mesma tela.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Envio em massa de WhatsApp em dois passos',
+        texto: 'Escolha o modelo e confira a mensagem antes de enviar, sem passar por outra tela de revisão. A lista de clientes começa fechada. Clique na quantidade selecionada para ver quem vai receber e quem ficou de fora.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Mais espaço para acompanhar os Indicadores',
+        texto: 'Os Indicadores abrem no Mês de Cobrança mais recente. Use Mais filtros para refinar a consulta e o botão de ajuda para entender os números. A lista por etiqueta e o Excel mostram o nome do cliente e a referência, quando disponível.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Mais espaço para ver seus negócios',
+        texto: 'A tela de Negócios abre no mês de cobrança mais recente. Use Mais filtros para ver as opções adicionais. Os filtros aplicados aparecem abaixo da barra e podem ser removidos pelo X.',
+      },
+    ],
+  },
+  {
     data: '2026-12-07',
     itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Envio de WhatsApp em três passos',
+        texto: 'Escolha o modelo, confira a prévia e revise todas as mensagens antes de confirmar. Você pode voltar um passo para fazer ajustes.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Abra o Kanban de negócios mais rápido',
+        texto: 'As colunas mostram os primeiros cartões e você pode ver os próximos com Carregar mais. Os filtros e os totais continuam considerando todos os negócios da coluna.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Confira as mensagens antes de enviar pelo WhatsApp',
+        texto: 'Ao trocar de modelo, os dados disponíveis são preenchidos automaticamente. A mensagem pode reunir várias parcelas e mostrar os nomes dos seguros sem os códigos das apólices. No envio em massa, use Todas as mensagens para buscar e conferir o texto de cada cliente.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Acompanhe a cobrança em Indicadores',
+        texto: 'Escolha o Mês de Cobrança para ver carteira e quitações por estipulante e apólice, acompanhar o que foi quitado no dia e encontrar negócios por etiqueta. Administradores podem definir metas com prazo por empresa e mês e baixar os relatórios em Excel.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Etiquetas coloridas nos negócios',
+        texto: 'Passe o mouse sobre um cartão do Kanban e clique em + Tag na linha do negócio. Você pode escolher uma etiqueta ou criar uma nova. A etiqueta fica visível no cartão e você pode usar o filtro Etiqueta para encontrar os negócios marcados.',
+      },
       {
         categoria: 'correcao',
         titulo: 'Mensagens e prints no chat de suporte',
         texto: 'O chat de suporte agora envia ao atendimento só as mensagens mais recentes da conversa, para que a sua mensagem nova chegue completa. Você também pode colar prints com Ctrl+V em qualquer parte do chat.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Mensagens do WhatsApp com os dados de cada cliente',
+        texto: 'Ao enviar para vários clientes, o WhatsApp preenche o nome, a parcela e o seguro com os dados de cada pessoa. Esses campos ficam travados para evitar que todos recebam o mesmo texto. Ao enviar para uma pessoa só, você ainda pode ajustar a mensagem.',
       },
     ],
   },

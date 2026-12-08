@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ProgridPlus.Api.Suporte;
 using ProgridPlus.Api.Voip;
+using ProgridPlus.Api.WhatsApp;
 
 namespace ProgridPlus.Api.Data;
 
@@ -18,6 +19,7 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbCon
         // Nenhuma entidade pode ser mapeada para outros schemas (ex: seguranca, public).
         modelBuilder.HasDefaultSchema("crm");
         SuporteModelo.Configurar(modelBuilder);
+        WhatsAppVariavelMapeamento.Configurar(modelBuilder);
 
         var chamada = modelBuilder.Entity<VoipChamada>();
         // O SQL da migration gerencia a tabela e as suas chaves externas.

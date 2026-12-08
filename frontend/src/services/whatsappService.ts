@@ -39,11 +39,40 @@ export interface AtualizarWhatsAppConfiguracaoPayload {
   timeoutSegundos: number;
 }
 
+export type WhatsAppFonteVariavel =
+  | 'nome_cliente' | 'competencia' | 'todas_competencias' | 'valor_parcela' | 'valor_total' | 'data_vencimento'
+  | 'seguro' | 'referencia' | 'nome_operador' | 'responsavel' | 'texto_fixo' | 'manual';
+
+export type WhatsAppStatusMapeamento = 'confirmado' | 'sugerido' | 'incompleto';
+
+export interface WhatsAppVariavelDeParaDto {
+  chave: string;
+  componentes: string[];
+  exemplo: string | null;
+  sugestao: WhatsAppFonteVariavel | null;
+  configuracao: { fonte: WhatsAppFonteVariavel; textoFixo: string | null; confirmadoPor: number; confirmadoEm: string } | null;
+}
+
+export interface WhatsAppTemplateDeParaDto {
+  template: WhatsAppTemplateDto;
+  versao: string;
+  status: WhatsAppStatusMapeamento;
+  variaveis: WhatsAppVariavelDeParaDto[];
+}
+
+export interface WhatsAppSalvarVariavel {
+  chave: string;
+  fonte: WhatsAppFonteVariavel;
+  textoFixo?: string;
+}
+
 export interface WhatsAppTemplateVariavelDto {
   chave: string;
   componente: 'header' | 'body';
   exemplo: string | null;
   campoPadrao: 'nome_cliente' | 'nome_operador' | 'parcela' | 'seguro' | null;
+  fonte?: WhatsAppFonteVariavel | null;
+  confirmada?: boolean;
 }
 
 export interface WhatsAppTemplateDto {
@@ -58,6 +87,7 @@ export interface WhatsAppTemplateDto {
   rodape: string | null;
   variaveis: WhatsAppTemplateVariavelDto[];
   padrao: boolean;
+  bloqueioMassa?: string | null;
 }
 
 export interface WhatsAppImportacaoTemplatesDto {
@@ -186,6 +216,20 @@ export async function importarTemplatesWhatsApp(arquivo: File): Promise<WhatsApp
   return data;
 }
 
+export async function listarDeParaWhatsApp(signal?: AbortSignal): Promise<WhatsAppTemplateDeParaDto[]> {
+  const { data } = await api.get<WhatsAppTemplateDeParaDto[]>('/api/whatsapp/templates/mapeamentos', { signal });
+  return data;
+}
+
+export async function salvarDeParaWhatsApp(
+  id: string, versao: string, variaveis?: WhatsAppSalvarVariavel[], confirmarSugestoes = false,
+): Promise<WhatsAppTemplateDeParaDto> {
+  const { data } = await api.put<WhatsAppTemplateDeParaDto>(
+    `/api/whatsapp/templates/mapeamentos/${id}`, { versao, variaveis, confirmarSugestoes },
+  );
+  return data;
+}
+
 export async function listarTemplatesWhatsApp(signal?: AbortSignal): Promise<WhatsAppTemplateDto[]> {
   const { data } = await api.get<WhatsAppTemplateDto[]>('/api/whatsapp/templates', { signal });
   return data;
@@ -284,8 +328,8 @@ function parseResponseBody(body?: string) {
   }
 }
 
-export async function listarDisparosWhatsApp(limite = 100): Promise<WhatsAppDisparoResumoDto[]> {
-  const { data } = await api.get<WhatsAppDisparoResumoDto[]>(`/api/whatsapp/disparos?limite=${limite}`);
+export async function listarDisparosWhatsApp(limite = 100, signal?: AbortSignal): Promise<WhatsAppDisparoResumoDto[]> {
+  const { data } = await api.get<WhatsAppDisparoResumoDto[]>(`/api/whatsapp/disparos?limite=${limite}`, { signal });
   return data;
 }
 
