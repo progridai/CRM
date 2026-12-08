@@ -304,8 +304,8 @@ function AjudaIndicador({ nome, texto, recorte }: { nome: string; texto: string;
   return (
     <>
       <button type="button" popoverTarget={id} aria-label={`Como é calculado: ${nome}`}
-        className="grid size-6 shrink-0 place-items-center rounded-full border border-indigo-300/70 bg-indigo-100 text-indigo-800 hover:bg-indigo-200/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 motion-safe:transition-colors dark:border-indigo-700/80 dark:bg-indigo-900/60 dark:text-indigo-100 dark:hover:bg-indigo-800/80">
-        <CircleHelp aria-hidden="true" size={14} strokeWidth={2.25} />
+        className="grid size-6 shrink-0 place-items-center rounded-full text-slate-500 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 motion-safe:transition-colors dark:text-slate-400 dark:hover:text-slate-200">
+        <CircleHelp aria-hidden="true" size={16} strokeWidth={1.75} />
       </button>
       <div id={id} popover="auto" role="note" aria-label={nome}
         style={{ positionArea: 'bottom span-left', positionTryFallbacks: 'flip-block, flip-inline, flip-block flip-inline' }}
