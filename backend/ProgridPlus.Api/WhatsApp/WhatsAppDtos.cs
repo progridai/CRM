@@ -74,7 +74,10 @@ public sealed record WhatsAppTemplateVariavelDto(
     string Chave,
     string Componente,
     string? Exemplo,
-    string? CampoPadrao);
+    string? CampoPadrao,
+    string? Fonte = null,
+    bool Confirmada = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? TextoFixo = null);
 
 public sealed record WhatsAppTemplateDto(
     Guid? PublicId,
@@ -87,7 +90,20 @@ public sealed record WhatsAppTemplateDto(
     string Corpo,
     string? Rodape,
     IReadOnlyList<WhatsAppTemplateVariavelDto> Variaveis,
-    bool Padrao);
+    bool Padrao,
+    string? BloqueioMassa = null);
+
+public sealed record WhatsAppConfigVariavelDto(string Fonte, string? TextoFixo, long ConfirmadoPor, DateTime ConfirmadoEm);
+
+public sealed record WhatsAppVariavelDeParaDto(
+    string Chave, IReadOnlyList<string> Componentes, string? Exemplo, string? Sugestao, WhatsAppConfigVariavelDto? Configuracao);
+
+public sealed record WhatsAppTemplateDeParaDto(
+    WhatsAppTemplateDto Template, string Versao, string Status, IReadOnlyList<WhatsAppVariavelDeParaDto> Variaveis);
+
+public sealed record WhatsAppSalvarVariavelDto(string Chave, string Fonte, string? TextoFixo);
+public sealed record WhatsAppSalvarDeParaRequest(
+    string Versao, IReadOnlyList<WhatsAppSalvarVariavelDto>? Variaveis = null, bool ConfirmarSugestoes = false);
 
 public sealed record WhatsAppImportacaoTemplatesDto(
     int Inseridos, int Atualizados, int Ignorados, string? Mensagem = null);

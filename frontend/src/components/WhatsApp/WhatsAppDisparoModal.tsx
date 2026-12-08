@@ -1,4 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../auth/AuthProvider';
 import { ChevronDown, Loader2, MessageCircle, Send, X } from 'lucide-react';
 import type { WhatsAppDisparoResumoDto, WhatsAppPreviewDto } from '../../services/whatsappService';
 import { filtrarTemplates, motivoBloqueioTemplate, rotuloVariavel } from './whatsappTemplates';
@@ -26,6 +28,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
   onClose,
   onCompleted,
 }) => {
+  const { user } = useAuth();
   const [titulo, setTitulo] = useState(tituloInicial);
   const [busca, setBusca] = useState('');
   const [listaAberta, setListaAberta] = useState(false);
@@ -124,18 +127,21 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                         <select value={template ? (template.publicId ?? 'padrao') : ''} onChange={(event) => selecionarTemplate(event.target.value)} disabled={sending || carregandoPreview || !templates.length} className={classeCampo}>
                           <option value="" disabled>{templates.length ? 'Selecione um modelo' : 'Nenhum modelo disponível'}</option>
                           {opcoes.map((item) => {
-                            const motivo = motivoBloqueioTemplate(item, aptos);
+                            const motivo = motivoBloqueioTemplate(item, aptos, tipo);
                             return (
                               <option key={item.publicId ?? 'padrao'} value={item.publicId ?? 'padrao'} disabled={!!motivo}>
-                                {item.nome} ({item.idioma}){item.padrao ? ' · Padrão' : ''}{motivo ? ` · ${motivo}` : ''}
+                                {item.nome} ({item.idioma}){item.padrao ? ' · Padrão' : ''}{motivo ? ' · Indisponível' : ''}
                               </option>
                             );
                           })}
                         </select>
                       </label>
                       {busca.trim() && !resultadosBusca.length && <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum modelo encontrado para esta busca.</p>}
-                      {motivoBloqueio && (
-                        <p role="alert" className="text-xs font-semibold text-amber-700 dark:text-amber-300">{motivoBloqueio}</p>
+                      {(motivoBloqueio || opcoes.some(item => motivoBloqueioTemplate(item, aptos, tipo))) && (
+                        <p className="text-xs text-amber-800 dark:text-amber-200">
+                          {motivoBloqueio ?? 'O envio em massa exige variáveis confirmadas e automáticas.'}
+                          {user?.isAdmin && <> <Link to="/whatsapp/variaveis" className="font-semibold underline">Variáveis dos modelos</Link></>}
+                        </p>
                       )}
                       {modeloSelecionado && (
                         <section aria-label="Texto do modelo" className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs leading-5 text-slate-700 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-300">

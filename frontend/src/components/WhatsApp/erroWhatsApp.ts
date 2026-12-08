@@ -3,7 +3,7 @@ import { isAxiosError } from 'axios';
 export interface ErroWhatsApp {
   mensagem: string;
   endpoint: string;
-  metodo: 'GET' | 'POST';
+  metodo: 'GET' | 'POST' | 'PUT';
   status?: number;
   codigo?: string;
   horario: string;

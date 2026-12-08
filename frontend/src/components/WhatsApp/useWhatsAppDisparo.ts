@@ -4,7 +4,7 @@ import { criarDisparoWhatsApp, listarTemplatesWhatsApp, prepararDisparoWhatsApp,
   type WhatsAppDisparoResumoDto, type WhatsAppPreviewDto, type WhatsAppTemplateDto,
 } from '../../services/whatsappService';
 import { detalharErroWhatsApp, type ErroWhatsApp } from './erroWhatsApp';
-import { motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem } from './whatsappTemplates';
+import { camposEsvaziados, motivoBloqueioTemplate, obterSobrescritas, renderizarMensagem } from './whatsappTemplates';
 
 interface OpcoesDisparo {
   negocioIds: string[];
@@ -38,7 +38,8 @@ export function useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, on
       .then((modelos) => {
         if (controller.signal.aborted) return;
         setTemplates(modelos);
-        setTemplate(modelos.find((item) => item.padrao) ?? modelos[0] ?? null);
+        const disponiveis = tipo === 'massa' ? modelos.filter(item => !item.bloqueioMassa) : modelos;
+        setTemplate(disponiveis.find(item => item.padrao) ?? disponiveis[0] ?? modelos[0] ?? null);
       })
       .catch((requestError) => {
         if (!controller.signal.aborted && !isCancel(requestError)) {
@@ -46,7 +47,7 @@ export function useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, on
         }
       });
     return () => controller.abort();
-  }, []);
+  }, [tipo]);
 
   useEffect(() => {
     if (!template || !negocioIds.length) return;
@@ -74,15 +75,16 @@ export function useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, on
   const emMassa = aptos > 1;
   const editavel = aptos === 1;
   const modeloPreview = preview?.template;
-  const motivoBloqueio = modeloPreview && motivoBloqueioTemplate(modeloPreview, aptos);
+  const motivoBloqueio = modeloPreview && motivoBloqueioTemplate(modeloPreview, aptos, tipo);
   const destinatario = !motivoBloqueio ? preview?.destinatarios[indicePreview] : undefined;
   const valoresPadrao = destinatario?.variaveis ?? {};
   const sobrescritas = obterSobrescritas(edicoes, valoresPadrao, aptos);
   const variaveis = modeloPreview?.variaveis.filter((variavel, i, lista) =>
     lista.findIndex((item) => item.chave === variavel.chave) === i) ?? [];
+  const vazios = camposEsvaziados(edicoes, editavel);
   const pendentes = variaveis.filter(({ chave }) =>
-    preview?.variaveisPendentes.includes(chave) && !Object.hasOwn(sobrescritas, chave));
-  const valoresDaPrevia = { ...valoresPadrao, ...sobrescritas };
+    Object.hasOwn(vazios, chave) || (preview?.variaveisPendentes.includes(chave) && !Object.hasOwn(sobrescritas, chave)));
+  const valoresDaPrevia = { ...valoresPadrao, ...sobrescritas, ...vazios };
   const nomeLegado = modeloPreview?.padrao && modeloPreview.parameterFormat === 'POSITIONAL';
   const mensagem = preview && destinatario && (emMassa ? destinatario.mensagem : renderizarMensagem(
     preview.mensagemTemplate, valoresDaPrevia, nomeLegado,
@@ -91,7 +93,7 @@ export function useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, on
 
   const selecionarTemplate = (id: string) => {
     const escolhido = templates?.find((item) => (item.publicId ?? 'padrao') === id);
-    if (envioEmCurso.current || !escolhido || escolhido === template || motivoBloqueioTemplate(escolhido, aptos)) return;
+    if (envioEmCurso.current || !escolhido || escolhido === template || motivoBloqueioTemplate(escolhido, aptos, tipo)) return;
     setTemplate(escolhido);
     setConsulta(null);
     setErroEnvio(null);
