@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
 using ProgridPlus.Api.Contatos;
+using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.WhatsApp;
 
@@ -619,7 +620,7 @@ public sealed partial class WhatsAppServico
     {
         var modelo = await WhatsAppCatalogoTemplates.ResolverAsync(connection, configuracao, request.TemplateId, ct);
         var template = WhatsAppDePara.Aplicar(await WhatsAppMapeamentosStore.DescreverAsync(connection, modelo, ct));
-        const string query = """
+        const string query = $"""
             SELECT
                 n.id AS NegocioId,
                 n.public_id AS NegocioPublicId,
@@ -632,6 +633,7 @@ public sealed partial class WhatsAppServico
                 n.referencia AS Referencia,
                 op.nome AS Responsavel,
                 e.classificacao = 'aberta' AS Aberto,
+                (@Massa AND {NegociosConsulta.NegocioOcultoSql}) AS Oculto,
                 p.nome AS Nome,
                 (
                     SELECT pc.valor
@@ -658,14 +660,14 @@ public sealed partial class WhatsAppServico
             """;
         var rows = (await connection.QueryAsync<NegocioWhatsAppRow>(new CommandDefinition(
             query,
-            new { Ids = ids },
+            new { Ids = ids, Massa = !EhIndividual(request) },
             cancellationToken: ct))).AsList();
         IReadOnlyList<NegocioWhatsAppRow> outrosNegocios = [];
         if (EhIndividual(request) && rows.Count > 0 &&
             template.Variaveis.Any(variavel => (variavel.Fonte ?? variavel.CampoPadrao) is
                 WhatsAppTemplateMensagem.Parcela or WhatsAppTemplateMensagem.Seguro or WhatsAppDePara.TodasCompetencias or WhatsAppDePara.ValorTotal))
         {
-            const string queryOutros = """
+            const string queryOutros = $"""
                 SELECT n.cliente_id AS ClienteId,
                        n.competencia_mes AS CompetenciaMes,
                        n.competencia_ano AS CompetenciaAno,
@@ -678,6 +680,7 @@ public sealed partial class WhatsAppServico
                   AND n.ativo = true
                   AND n.deleted_at IS NULL
                   AND etapa.classificacao = 'aberta'
+                  AND NOT {NegociosConsulta.NegocioOcultoSql}
                   AND NOT (n.public_id = ANY(@Ids))
                 ORDER BY n.competencia_ano, n.competencia_mes, n.id;
                 """;
@@ -710,6 +713,13 @@ public sealed partial class WhatsAppServico
         var porNumero = new Dictionary<string, List<NegocioWhatsAppRow>>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
+            if (row.Oculto && !EhIndividual(request))
+            {
+                excluidos.Add(new DestinatarioExcluido(row.NegocioId, row.NegocioPublicId, row.Nome, null,
+                    "Negócio fora das cargas ativas."));
+                continue;
+            }
+
             var numero = TelefoneBrasileiro.Normalizar(row.Telefone);
             if (numero is null)
             {
@@ -990,6 +1000,7 @@ public sealed partial class WhatsAppServico
         public short CompetenciaAno { get; init; }
         public string? Origem { get; init; }
         public bool Aberto { get; init; }
+        public bool Oculto { get; init; }
         public decimal Valor { get; init; }
         public DateTime? Vencimento { get; init; }
         public string? Referencia { get; init; }
