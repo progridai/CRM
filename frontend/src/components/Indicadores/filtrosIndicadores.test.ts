@@ -14,8 +14,12 @@ test('Hoje no diário não esvazia a carteira nas outras abas', () => {
   assert.deepEqual(filtrosDaAba('etiquetas', filtros, hoje), filtros);
 });
 
-test('o período da carteira é preservado ao consultar eventos no diário', () => {
-  const carteira = { ...filtros, inicio: '2026-10-01', mesCobranca: '2026-10' };
-  assert.deepEqual(filtrosDaAba('diario', carteira, { inicio: '', fim: '' }), { ...carteira, inicio: '' });
-  assert.deepEqual(filtrosDaAba('estipulantes', carteira, { inicio: '', fim: '' }), carteira);
+test('datas antigas da carteira são descartadas em todas as abas enquanto o filtro está oculto', () => {
+  const carteira = { ...filtros, inicio: '2026-10-01', fim: '2026-10-15', mesCobranca: '2026-10' };
+  const semPeriodo = { inicio: '', fim: '' };
+  for (const aba of ['visao-geral', 'estipulantes', 'produtividade', 'etiquetas', 'diario'] as const) {
+    assert.deepEqual(filtrosDaAba(aba, carteira, semPeriodo), { ...carteira, ...semPeriodo });
+  }
+  const eventos = { inicio: '2026-11-01', fim: '2026-11-06' };
+  assert.deepEqual(filtrosDaAba('diario', carteira, eventos), { ...carteira, ...eventos });
 });

@@ -38,6 +38,11 @@ export const historicoVersoes: Versao[] = [
     itens: [
       {
         categoria: 'melhoria',
+        titulo: 'Filtros mais compactos nos Indicadores',
+        texto: 'Os filtros da carteira ficam na mesma linha em telas largas. No Diário, você ainda pode escolher as datas dos eventos ou usar Hoje.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'WhatsApp abre no mês de cobrança mais recente',
         texto: 'No Novo disparo, a lista abre no último mês de cobrança importado. Você pode escolher outro mês ou ver todos.',
       },
