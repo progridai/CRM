@@ -17,7 +17,7 @@ interface KanbanBoardProps {
   onGerenciarEtiqueta: (negocio: NegocioDto) => void;
   onDropCard: (negocioPublicIds: string[], novaEtapaCodigo: string) => void;
   onOpenQuickActivitiesManager: () => void;
-  onOpenWhatsApp: (negocioIds: string[]) => void;
+  onOpenWhatsApp: (negocio: NegocioDto) => void;
   onAtividadeRegistrada?: () => void;
   sortMode: NegociosSort;
 }
@@ -640,7 +640,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                       type="button"
                                       onClick={() => {
                                         setOpenGroup(null);
-                                        onOpenWhatsApp(grupo.map((negocio) => negocio.publicId));
+                                        onOpenWhatsApp(primeiro);
                                       }}
                                       className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/70 dark:hover:border-emerald-900 dark:hover:bg-emerald-950/30"
                                     >

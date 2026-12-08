@@ -11,7 +11,7 @@ import { NegociosListView } from '../components/Negocios/NegociosListView';
 import { NovoNegocioModal } from '../components/Negocios/NovoNegocioModal';
 import { NegocioDetalhesDrawer } from '../components/Negocios/NegocioDetalhesDrawer';
 import { QuickActivitiesDrawer } from '../components/Negocios/QuickActivitiesDrawer';
-import { WhatsAppDisparoModal } from '../components/WhatsApp/WhatsAppDisparoModal';
+import { WhatsAppEnvioRapidoModal } from '../components/WhatsApp/WhatsAppEnvioRapidoModal';
 import {
   DEFAULT_NEGOCIOS_FILTERS,
   filterNegocios,
@@ -38,7 +38,7 @@ export const NegociosPage: React.FC = () => {
   const [modalAberto, setModalAberto] = useState(false);
   const [negocioAberto, setSelectedNegocio] = useState<NegocioDto | null>(null);
   const [quickActivitiesOpen, setQuickActivitiesOpen] = useState(false);
-  const [whatsAppNegocioIds, setWhatsAppNegocioIds] = useState<string[]>([]);
+  const [negocioWhatsApp, setNegocioWhatsApp] = useState<NegocioDto | null>(null);
   const [filters, setFilters] = useState<NegociosFilters>(() => ({
     ...DEFAULT_NEGOCIOS_FILTERS,
     owner: operadorFiltroInicial || DEFAULT_NEGOCIOS_FILTERS.owner,
@@ -182,7 +182,7 @@ export const NegociosPage: React.FC = () => {
           onDropCard={handleDropCards}
           atalhos={atalhos}
           onOpenQuickActivitiesManager={() => setQuickActivitiesOpen(true)}
-          onOpenWhatsApp={setWhatsAppNegocioIds}
+          onOpenWhatsApp={setNegocioWhatsApp}
           onAtividadeRegistrada={carregarDados}
           sortMode={ordenacaoDaVista}
         />
@@ -235,13 +235,14 @@ export const NegociosPage: React.FC = () => {
         onClose={() => setQuickActivitiesOpen(false)} 
       />
 
-      <WhatsAppDisparoModal
-        isOpen={whatsAppNegocioIds.length > 0}
-        negocioIds={whatsAppNegocioIds}
-        tipo="individual"
-        onClose={() => setWhatsAppNegocioIds([])}
-        onCompleted={() => void carregarDados()}
-      />
+      {negocioWhatsApp && (
+        <WhatsAppEnvioRapidoModal
+          key={negocioWhatsApp.publicId}
+          negocio={negocioWhatsApp}
+          onClose={() => setNegocioWhatsApp(null)}
+          onCompleted={() => void carregarDados()}
+        />
+      )}
     </div>
   );
 };

@@ -34,6 +34,21 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-08',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Envio rápido de WhatsApp pelo cartão do negócio',
+        texto: 'No menu + do cartão, escolha um modelo, confira a mensagem e envie na mesma tela.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Envio em massa de WhatsApp em dois passos',
+        texto: 'Escolha o modelo e confira a mensagem antes de enviar, sem passar por outra tela de revisão. A lista de clientes começa fechada. Clique na quantidade selecionada para ver quem vai receber e quem ficou de fora.',
+      },
+    ],
+  },
+  {
     data: '2026-12-07',
     itens: [
       {

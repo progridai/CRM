@@ -1,6 +1,6 @@
-export const passosWhatsApp = ['Modelo', 'Variáveis e prévia', 'Todas as mensagens'] as const;
+export const passosWhatsApp = ['Modelo', 'Variáveis e prévia'] as const;
 
-export type PassoWhatsApp = 1 | 2 | 3;
+export type PassoWhatsApp = 1 | 2;
 
 interface EstadoModelo {
   titulo: string;
@@ -20,10 +20,14 @@ export function bloqueioModelo({ titulo, carregando, falhou, temModelo, aptos, r
   if (!titulo.trim()) return 'Informe o título da campanha.';
 }
 
-export function bloqueioVariaveis(pendentes: string[], emMassa: boolean) {
-  if (!pendentes.length) return;
+export function bloqueioPasso(
+  passo: PassoWhatsApp, motivoModelo: string | undefined, pendentes: string[], emMassa: boolean,
+) {
+  if (motivoModelo || passo === 1 || !pendentes.length) return motivoModelo;
   const campos = pendentes.join(', ');
-  return emMassa
-    ? `Há clientes sem dados para ${campos}. Confira os cadastros antes de avançar.`
-    : `Preencha ${campos} antes de avançar.`;
+  return emMassa ? `Confira os dados de ${campos} nos cadastros.` : `Preencha ${campos} para enviar.`;
+}
+
+export function rotuloClientesSelecionados(quantidade: number): string {
+  return quantidade === 1 ? '1 cliente selecionado' : `${quantidade} clientes selecionados`;
 }
