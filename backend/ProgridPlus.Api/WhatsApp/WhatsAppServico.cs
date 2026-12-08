@@ -213,6 +213,7 @@ public sealed partial class WhatsAppServico
         var ids = ValidarNegocios(request.NegocioIds);
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(ct);
+        await ValidarNegociosVisiveisAsync(connection, ids, request, ct);
         var configuracao = await CarregarConfiguracaoAsync(connection, ct);
         var (template, preparacao) = await PrepararDisparoAsync(
             connection, configuracao, ids, request, usuarioNome, paraEnvio: false, ct);
@@ -233,6 +234,7 @@ public sealed partial class WhatsAppServico
         var idsSolicitados = ValidarNegocios(request.NegocioIds);
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(ct);
+        await ValidarNegociosVisiveisAsync(connection, idsSolicitados, request, ct);
         var configuracao = await CarregarConfiguracaoAsync(connection, ct);
         var (template, preparacao) = await PrepararDisparoAsync(
             connection, configuracao, idsSolicitados, request, usuarioNome, paraEnvio: true, ct);
@@ -609,6 +611,15 @@ public sealed partial class WhatsAppServico
         return ids;
     }
 
+    private static async Task ValidarNegociosVisiveisAsync(
+        NpgsqlConnection connection, Guid[] ids, CriarDisparoWhatsAppRequest request, CancellationToken ct)
+    {
+        if (await NegociosConsulta.TemNegocioOcultoAsync(connection, ids, ct))
+            throw new InvalidOperationException(EhIndividual(request)
+                ? NegociosConsulta.MotivoNegocioOculto
+                : NegociosConsulta.MotivoSelecaoComOcultos);
+    }
+
     private static async Task<(WhatsAppTemplateDto Template, PreparacaoDestinatarios Preparacao)> PrepararDisparoAsync(
         NpgsqlConnection connection,
         WhatsAppConfiguracaoInterna configuracao,
@@ -620,7 +631,7 @@ public sealed partial class WhatsAppServico
     {
         var modelo = await WhatsAppCatalogoTemplates.ResolverAsync(connection, configuracao, request.TemplateId, ct);
         var template = WhatsAppDePara.Aplicar(await WhatsAppMapeamentosStore.DescreverAsync(connection, modelo, ct));
-        const string query = $"""
+        const string query = """
             SELECT
                 n.id AS NegocioId,
                 n.public_id AS NegocioPublicId,
@@ -633,7 +644,6 @@ public sealed partial class WhatsAppServico
                 n.referencia AS Referencia,
                 op.nome AS Responsavel,
                 e.classificacao = 'aberta' AS Aberto,
-                (@Massa AND {NegociosConsulta.NegocioOcultoSql}) AS Oculto,
                 p.nome AS Nome,
                 (
                     SELECT pc.valor
@@ -660,7 +670,7 @@ public sealed partial class WhatsAppServico
             """;
         var rows = (await connection.QueryAsync<NegocioWhatsAppRow>(new CommandDefinition(
             query,
-            new { Ids = ids, Massa = !EhIndividual(request) },
+            new { Ids = ids },
             cancellationToken: ct))).AsList();
         IReadOnlyList<NegocioWhatsAppRow> outrosNegocios = [];
         if (EhIndividual(request) && rows.Count > 0 &&
@@ -713,13 +723,6 @@ public sealed partial class WhatsAppServico
         var porNumero = new Dictionary<string, List<NegocioWhatsAppRow>>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
-            if (row.Oculto && !EhIndividual(request))
-            {
-                excluidos.Add(new DestinatarioExcluido(row.NegocioId, row.NegocioPublicId, row.Nome, null,
-                    "Negócio fora das cargas ativas."));
-                continue;
-            }
-
             var numero = TelefoneBrasileiro.Normalizar(row.Telefone);
             if (numero is null)
             {
@@ -1000,7 +1003,6 @@ public sealed partial class WhatsAppServico
         public short CompetenciaAno { get; init; }
         public string? Origem { get; init; }
         public bool Aberto { get; init; }
-        public bool Oculto { get; init; }
         public decimal Valor { get; init; }
         public DateTime? Vencimento { get; init; }
         public string? Referencia { get; init; }

@@ -135,27 +135,6 @@ public sealed class WhatsAppDisparoDestinatariosTests
         Assert.Equal(outroCliente.NegocioPublicId, Assert.Single(resultado.Excluidos).NegocioPublicId);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OcultoNaMassaNaoOcupaNumeroDeOutroNegocioMasAceitaEnvioIndividual(bool paraEnvio)
-    {
-        var oculto = new NegocioWhatsAppRow
-        {
-            NegocioId = Repetido.NegocioId, NegocioPublicId = Repetido.NegocioPublicId, Nome = Repetido.Nome,
-            ClienteId = Repetido.ClienteId, Telefone = Repetido.Telefone, Oculto = true,
-            CompetenciaMes = 1, CompetenciaAno = 2026, Origem = Repetido.Origem, Aberto = true,
-        };
-        NegocioWhatsAppRow[] negocios = [oculto, Ana];
-        var massa = Preparar(negocios, Automatico, Pedido(negocios), paraEnvio);
-        Assert.Equal(Ana.NegocioPublicId, Assert.Single(massa.Destinatarios).NegocioPublicId);
-        Assert.Equal("Negócio fora das cargas ativas.", Assert.Single(massa.Excluidos).Motivo);
-
-        var individual = Preparar([oculto], Automatico, Pedido([oculto]) with { Tipo = "individual" }, paraEnvio);
-        Assert.Equal(oculto.NegocioPublicId, Assert.Single(individual.Destinatarios).NegocioPublicId);
-        Assert.Empty(individual.Excluidos);
-    }
-
     private static PreparacaoDestinatarios Preparar(
         NegocioWhatsAppRow[] negocios, WhatsAppTemplateDto template, CriarDisparoWhatsAppRequest pedido, bool paraEnvio = true) =>
         PrepararDestinatarios(pedido.NegocioIds.ToArray(), negocios, template, pedido, "Operadora", "Seguro padrão", paraEnvio);

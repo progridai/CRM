@@ -12,10 +12,9 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     private const int MaxNegocios = 500;
     private const int TamanhoPagina = 50;
 
-    private const string NegociosSql = $"""
+    private const string NegociosSql = """
         SELECT n.id AS NegocioId, n.public_id AS NegocioPublicId, cl.id AS ClienteId, p.nome AS Nome,
-               pc.valor AS Valor, UPPER(pc.tipo_contato) AS Tipo, COALESCE(pc.principal, false) AS Principal,
-               (@Massa AND {NegociosConsulta.NegocioOcultoSql}) AS Oculto
+               pc.valor AS Valor, UPPER(pc.tipo_contato) AS Tipo, COALESCE(pc.principal, false) AS Principal
         FROM crm.negocio n
         JOIN cadastro.cliente cl ON cl.id = n.cliente_id
         JOIN core.pessoa p ON p.id = cl.pessoa_id
@@ -102,6 +101,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     public async Task<SmsFichaDto> ObterFichaAsync(Guid negocioId, CancellationToken ct)
     {
         await using var conn = Conectar();
+        await ValidarNegociosVisiveisAsync(conn, [negocioId], massa: false, ct);
         var config = await CarregarConfiguracaoAsync(conn, ct);
         var contatos = await BuscarContatosAsync(conn, [negocioId], ct);
         if (contatos.Count == 0)
@@ -113,6 +113,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     {
         var ids = ValidarSelecao(request.NegocioIds);
         await using var conn = Conectar();
+        await ValidarNegociosVisiveisAsync(conn, ids, massa: true, ct);
         var config = await CarregarConfiguracaoAsync(conn, ct);
         var selecao = await SelecionarAsync(conn, config, ids, ct);
         var validos = selecao.Count(item => item.Motivo is null);
@@ -127,6 +128,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
         var conteudo = ValidarMensagem(request.OperacaoId, request.Conteudo);
         var ids = ValidarSelecao(request.NegocioIds);
         await using var conn = Conectar();
+        await ValidarNegociosVisiveisAsync(conn, ids, massa: true, ct);
         var anterior = await BuscarOperacaoAsync(conn, request.OperacaoId, "massa", usuario, ct);
         if (anterior is not null)
             return anterior;
@@ -141,6 +143,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     {
         var conteudo = ValidarMensagem(request.OperacaoId, request.Conteudo);
         await using var conn = Conectar();
+        await ValidarNegociosVisiveisAsync(conn, [negocioId], massa: false, ct);
         var anterior = await BuscarOperacaoAsync(conn, request.OperacaoId, "ficha", usuario, ct);
         if (anterior is not null)
             return anterior;
@@ -275,26 +278,27 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
             ResumoSql + " WHERE d.id = @id AND d.usuario_id = @usuario AND d.origem = @origem;",
             new { id, usuario, origem }, cancellationToken: ct));
 
+    private static async Task ValidarNegociosVisiveisAsync(
+        NpgsqlConnection conn, Guid[] ids, bool massa, CancellationToken ct)
+    {
+        if (await NegociosConsulta.TemNegocioOcultoAsync(conn, ids, ct))
+            throw new ComteleFalha(422, massa ? NegociosConsulta.MotivoSelecaoComOcultos : NegociosConsulta.MotivoNegocioOculto);
+    }
+
     private static async Task<List<Destinatario>> SelecionarAsync(
         NpgsqlConnection conn, ComteleConfiguracao config, Guid[] ids, CancellationToken ct)
     {
-        var contatos = await BuscarContatosAsync(conn, ids, ct, massa: true);
+        var contatos = await BuscarContatosAsync(conn, ids, ct);
         var encontrados = new HashSet<Guid>();
         var numeros = new HashSet<string>(StringComparer.Ordinal);
         var resultado = new List<Destinatario>();
         foreach (var grupo in contatos.GroupBy(item => item.NegocioPublicId))
         {
             encontrados.Add(grupo.Key);
-            var negocio = grupo.First();
-            if (negocio.Oculto)
-            {
-                resultado.Add(Destinatario.DoNegocio(negocio, null, "Negócio fora das cargas ativas."));
-                continue;
-            }
             var telefone = Telefones(grupo, config).FirstOrDefault()?.Telefone;
             var motivo = telefone is null ? "Sem telefone ativo e válido."
                 : numeros.Add(telefone) ? null : "Telefone repetido no disparo.";
-            resultado.Add(Destinatario.DoNegocio(negocio, telefone, motivo));
+            resultado.Add(Destinatario.DoNegocio(grupo.First(), telefone, motivo));
         }
         resultado.AddRange(ids.Where(id => !encontrados.Contains(id)).Select(id =>
             new Destinatario(id, null, null, "Negócio indisponível", null, "Negócio não encontrado ou inativo.")));
@@ -305,8 +309,8 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(selecao)));
 
     private static async Task<IReadOnlyList<ContatoNegocio>> BuscarContatosAsync(
-        NpgsqlConnection conn, Guid[] ids, CancellationToken ct, bool massa = false) =>
-        (await conn.QueryAsync<ContatoNegocio>(new CommandDefinition(NegociosSql, new { ids, Massa = massa }, cancellationToken: ct))).AsList();
+        NpgsqlConnection conn, Guid[] ids, CancellationToken ct) =>
+        (await conn.QueryAsync<ContatoNegocio>(new CommandDefinition(NegociosSql, new { ids }, cancellationToken: ct))).AsList();
 
     private static IEnumerable<SmsTelefoneDto> Telefones(IEnumerable<ContatoNegocio> contatos, ComteleConfiguracao config)
     {
@@ -355,7 +359,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     }
 
     private sealed record ContatoNegocio(
-        long NegocioId, Guid NegocioPublicId, long ClienteId, string Nome, string? Valor, string? Tipo, bool Principal, bool Oculto);
+        long NegocioId, Guid NegocioPublicId, long ClienteId, string Nome, string? Valor, string? Tipo, bool Principal);
 
     private sealed record Destinatario(
         Guid NegocioPublicId, long? NegocioId, long? ClienteId, string Nome, string? Telefone, string? Motivo)

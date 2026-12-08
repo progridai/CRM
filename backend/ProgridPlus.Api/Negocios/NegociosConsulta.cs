@@ -57,6 +57,18 @@ public sealed class NegociosConsulta
                         WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id))
         """;
 
+    internal const string MotivoNegocioOculto = "Este negócio está oculto porque está fora de qualquer carga ativa.";
+    internal const string MotivoSelecaoComOcultos = "A seleção inclui negócio fora de qualquer carga ativa. Atualize a lista e revise a seleção.";
+
+    internal static Task<bool> TemNegocioOcultoAsync(NpgsqlConnection conn, Guid[] ids, CancellationToken ct) =>
+        conn.QuerySingleAsync<bool>(new CommandDefinition($"""
+            SELECT EXISTS (
+                SELECT 1 FROM crm.negocio n
+                WHERE n.public_id = ANY(@ids) AND n.ativo AND n.deleted_at IS NULL
+                  AND {NegocioOcultoSql}
+            );
+            """, new { ids }, cancellationToken: ct));
+
     private const string QueryMesesCobranca = $"""
         SELECT DISTINCT {PeriodoMesCobrancaSql}
         {OrigemMesesCobrancaSql}
