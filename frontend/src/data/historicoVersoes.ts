@@ -38,6 +38,11 @@ export const historicoVersoes: Versao[] = [
     itens: [
       {
         categoria: 'melhoria',
+        titulo: 'Filtros mais compactos nos Indicadores',
+        texto: 'Os filtros da carteira ficam na mesma linha em telas largas. No Diário, você ainda pode escolher as datas dos eventos ou usar Hoje.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Revise o preenchimento dos modelos de WhatsApp',
         texto: 'Administradores podem escolher quais dados entram em cada campo da mensagem. O envio em massa usa modelos com os campos confirmados e prontos para preencher automaticamente.',
       },

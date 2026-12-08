@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'rea
 import { BarChart3, CircleHelp, Download, SlidersHorizontal, Target, X } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 import { formatarPeriodo } from '../components/Negocios/negociosIndicators';
-import { filtrosDaAba, type PeriodoIndicadores } from '../components/Indicadores/filtrosIndicadores';
+import { filtrosDaAba, filtrosDaCarteira, MOSTRAR_DATAS_ENTRADA, type PeriodoIndicadores } from '../components/Indicadores/filtrosIndicadores';
 import {
   competenciaBr, dataBr, GraficoDias, moeda, percentual, TabelaDiaria, TabelaEstipulantes,
   TabelaEtiquetas, TabelaProdutividade, VisaoGeral,
@@ -20,7 +20,9 @@ const abas: { chave: AbaIndicadores; titulo: string }[] = [
   { chave: 'etiquetas', titulo: 'Negócios por etiqueta' },
 ];
 
-const campo = 'min-w-0 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 disabled:opacity-55';
+const estiloCampo = 'min-w-0 w-full rounded-lg border border-slate-200 bg-white text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 disabled:opacity-55';
+const campo = `${estiloCampo} px-3 py-2 text-sm`;
+const combo = `${estiloCampo} h-8 px-2 text-xs dark:[color-scheme:dark]`;
 const botao = 'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 disabled:opacity-55';
 const principal = 'inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-55';
 const painel = 'rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900';
@@ -48,9 +50,9 @@ function Selecao({ titulo, valor, onChange, opcoes = [], extra, todos = 'Todos' 
   todos?: string;
 }) {
   return (
-    <label className={rotulo}>
+    <label className={`${rotulo} min-w-0 flex-[1_1_7rem]`}>
       <span>{titulo}</span>
-      <select className={campo} aria-label={titulo} value={valor} onChange={e => onChange(e.target.value)}>
+      <select className={combo} aria-label={titulo} value={valor} onChange={e => onChange(e.target.value)}>
         <option value="">{todos}</option>
         {extra && <option value={extra.valor}>{extra.nome}</option>}
         {opcoes.map(o => <option key={o.valor} value={o.valor}>{o.nome}</option>)}
@@ -88,7 +90,7 @@ function AjudaIndicadores({ relatorio, aba }: { relatorio: RelatorioIndicadores 
             </button>
           </div>
           <div className="space-y-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-            <p>Os números são da carteira do Mês de Cobrança escolhido, o mesmo da tela Negócios. As datas são opcionais. No diário, elas filtram os eventos e são independentes do período de entrada da carteira das outras abas.</p>
+            <p>Os números são da carteira do Mês de Cobrança escolhido, o mesmo da tela Negócios. No Diário, as datas opcionais filtram quando os eventos aconteceram.</p>
             <p>Quitado conta o valor integral na data do histórico do Kanban, no horário de São Paulo. Apólice e grupo vêm do texto da origem. O relatório usa a etiqueta atual.</p>
             {relatorio && <p>Meta global de {percentual(relatorio.metaPercentual)} da carteira. O mês escolhido pode ter metas específicas por empresa.
               {aba !== 'diario' && aba !== 'etiquetas' && <> A meta neste recorte é de {moeda(relatorio.totais.meta)}.</>}
@@ -151,13 +153,14 @@ export function IndicadoresPage() {
   function aplicar(proximos: IndicadoresFiltro) {
     iniciarConsulta();
     setPagina(1);
-    setFiltros(proximos);
-    if (aba === 'diario') {
-      setPeriodoDiario({ inicio: proximos.inicio, fim: proximos.fim });
-      setAplicados({ ...proximos, inicio: aplicados.inicio, fim: aplicados.fim });
-    } else {
-      setAplicados({ ...proximos });
-    }
+    const evento = aba === 'diario';
+    const periodo = evento ? { inicio: proximos.inicio, fim: proximos.fim } : periodoDiario;
+    const carteira = filtrosDaCarteira(evento
+      ? { ...proximos, inicio: aplicados.inicio, fim: aplicados.fim }
+      : proximos);
+    setFiltros(filtrosDaAba(aba, carteira, periodo));
+    setAplicados(carteira);
+    if (evento) setPeriodoDiario(periodo);
   }
 
   function limparFiltros() {
@@ -325,15 +328,16 @@ export function IndicadoresPage() {
 
         <div id={painelFiltrosId} hidden={!maisFiltros} className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
           {maisFiltros && <>
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] items-end gap-2">
+            <div className="flex flex-wrap items-end gap-2">
               <Selecao titulo="Estipulante" valor={filtros.estipulante} opcoes={opcoes?.estipulantes} onChange={v => mudarFiltro('estipulante', v)} />
               <Selecao titulo="Apólice / grupo" valor={filtros.apolice} opcoes={opcoes?.apolices} onChange={v => mudarFiltro('apolice', v)} />
               {isAdmin && <Selecao titulo="Cobrador" valor={filtros.cobrador} opcoes={opcoes?.cobradores} onChange={v => mudarFiltro('cobrador', v)} />}
               <Selecao titulo="Competência" valor={filtros.competencia} onChange={v => mudarFiltro('competencia', v)} opcoes={opcoesCompetencia} />
               <Selecao titulo="Etiqueta atual" valor={filtros.etiqueta} opcoes={opcoes?.etiquetas} onChange={v => mudarFiltro('etiqueta', v)}
                 todos="Todas" extra={opcoesEtiqueta[0]} />
+              <button type="submit" className={`${principal} h-8 shrink-0 px-2.5 py-1 text-xs`}>Aplicar filtros</button>
             </div>
-            <fieldset className="mt-2 flex flex-wrap items-end gap-2">
+            {(aba === 'diario' || MOSTRAR_DATAS_ENTRADA) && <fieldset className="mt-2 flex flex-wrap items-end gap-2">
               <legend className="text-xs font-medium text-slate-600 dark:text-slate-300">
                 {aba === 'diario' ? 'Datas dos eventos (opcional)' : 'Datas de entrada da carteira (opcional)'}
               </legend>
@@ -345,8 +349,7 @@ export function IndicadoresPage() {
                 <input className={campo} type="date" value={filtros.fim} max={hoje}
                   min={filtros.inicio || '2000-01-01'} onChange={e => mudarFiltro('fim', e.target.value)} />
               </label>
-              <button type="submit" className={`${principal} px-2.5 py-1.5 text-xs`}>Aplicar filtros</button>
-            </fieldset>
+            </fieldset>}
           </>}
         </div>
       </form>
