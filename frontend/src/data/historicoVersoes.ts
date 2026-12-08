@@ -34,6 +34,16 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-08',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Mais espaço para ver seus negócios',
+        texto: 'A tela de Negócios abre no mês de cobrança mais recente. Use Mais filtros para ver as opções adicionais. Os filtros aplicados aparecem abaixo da barra e podem ser removidos pelo X.',
+      },
+    ],
+  },
+  {
     data: '2026-12-07',
     itens: [
       {
