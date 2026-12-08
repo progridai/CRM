@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { ArrowUpDown, Search, Kanban, List, Plus } from 'lucide-react';
+import React, { useId, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Search, Kanban, List, Plus, X } from 'lucide-react';
 import { NegociosOriginFilter } from './NegociosOriginFilter';
 import { listarEtiquetasDosNegocios, SEM_ETIQUETA } from './etiquetasNegocio';
 import type { NegociosSort, ViewMode } from '../../types';
@@ -7,6 +7,7 @@ import { formatCurrency, formatarData } from '../../utils';
 import type { NegocioDto } from '../../services/negociosService';
 import {
   computeIndicators,
+  DEFAULT_NEGOCIOS_FILTERS,
   formatarPeriodo,
   getCompetenceValue,
   type NegociosFilters,
@@ -19,7 +20,9 @@ interface NegociosHeaderProps {
   negocios: NegocioDto[];
   todosNegocios: NegocioDto[];
   filters: NegociosFilters;
-  onFiltersChange: (filters: NegociosFilters) => void;
+  mesesCobranca: string[];
+  onFiltersChange: (filters: Partial<NegociosFilters>) => void;
+  onLimparFiltros: () => void;
   sortMode: NegociosSort;
   onSortModeChange: (sortMode: NegociosSort) => void;
   carregando?: boolean;
@@ -32,21 +35,21 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
   negocios,
   todosNegocios,
   filters,
+  mesesCobranca,
   onFiltersChange,
+  onLimparFiltros,
   sortMode,
   onSortModeChange,
   carregando = false,
 }) => {
+  const [maisFiltrosAberto, setMaisFiltrosAberto] = useState(false);
+  const painelId = useId();
+  const botaoMaisFiltros = useRef<HTMLButtonElement>(null);
   const ind = useMemo(() => computeIndicators(negocios), [negocios]);
   const etiquetas = useMemo(() => listarEtiquetasDosNegocios(todosNegocios), [todosNegocios]);
 
   const competenceOptions = useMemo(
     () => [...new Set(todosNegocios.map(getCompetenceValue))].sort().reverse(),
-    [todosNegocios],
-  );
-
-  const mesesCobranca = useMemo(
-    () => [...new Set(todosNegocios.flatMap((negocio) => negocio.mesesCobranca))].sort().reverse(),
     [todosNegocios],
   );
 
@@ -67,30 +70,57 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
     [todosNegocios],
   );
 
+  const filtrosOcultosAtivos: { nome: string; valor: string; limpar: Partial<NegociosFilters> }[] = [];
+  const padrao = DEFAULT_NEGOCIOS_FILTERS;
+  if (filters.competence !== padrao.competence) {
+    filtrosOcultosAtivos.push({ nome: 'Competência', valor: formatarPeriodo(filters.competence), limpar: { competence: padrao.competence } });
+  }
+  if (filters.fimCobranca !== padrao.fimCobranca) {
+    filtrosOcultosAtivos.push({
+      nome: 'Fim da cobrança',
+      valor: filters.fimCobranca === 'Sem data' ? filters.fimCobranca : formatarData(filters.fimCobranca),
+      limpar: { fimCobranca: padrao.fimCobranca },
+    });
+  }
+  if (filters.origins.length) {
+    filtrosOcultosAtivos.push({ nome: 'Origem', valor: filters.origins.join(', '), limpar: { origins: padrao.origins } });
+  }
+  if (filters.owner !== padrao.owner) {
+    filtrosOcultosAtivos.push({ nome: 'Operador', valor: filters.owner, limpar: { owner: padrao.owner } });
+  }
+  if (filters.etiqueta !== padrao.etiqueta) {
+    const nome = filters.etiqueta === SEM_ETIQUETA
+      ? 'Sem etiqueta'
+      : etiquetas.find(item => item.publicId === filters.etiqueta)?.nome ?? 'Sem negócios';
+    filtrosOcultosAtivos.push({ nome: 'Etiqueta', valor: nome, limpar: { etiqueta: padrao.etiqueta } });
+  }
+  const podeLimpar = filtrosOcultosAtivos.length > 0 || Boolean(filters.search)
+    || filters.mesCobranca !== (mesesCobranca[0] ?? padrao.mesCobranca);
+
   return (
     <div className="flex flex-col gap-5 w-full mb-6">
-      {/* Top Filter & Toolbar Bar */}
-      <div className="relative bg-white dark:bg-slate-900/90 p-3 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-        {/* Left: Search input */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-2xs dark:border-slate-800/80 dark:bg-slate-900/90">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative basis-full sm:min-w-32 sm:flex-[1_1_8rem]">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
             <input
               type="search"
+              aria-label="Filtrar por nome, documento ou referência"
               value={filters.search}
-              onChange={(event) => onFiltersChange({ ...filters, search: event.target.value })}
-              placeholder="Filtrar por nome, documento ou referência"
-              className="h-8 pl-8 pr-3 w-72 sm:w-80 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-indigo-500 transition-all font-medium"
+              onChange={(event) => onFiltersChange({ search: event.target.value })}
+              title="Filtrar por nome, documento ou referência"
+              placeholder="Nome, doc., ref."
+              className="h-8 pl-8 pr-2 w-full rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 text-xs text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-indigo-500 transition-all font-medium"
             />
           </div>
 
-          <label className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
-            <span className="text-xs text-slate-400 whitespace-nowrap">Mês de Cobrança</span>
+          <label className="flex items-center gap-1.5 h-8 px-2 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+            <span className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">Mês de Cobrança</span>
             <select
               aria-label="Filtrar por mês de cobrança"
               value={filters.mesCobranca}
-              onChange={(event) => onFiltersChange({ ...filters, mesCobranca: event.target.value })}
-              className="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent outline-none cursor-pointer"
+              onChange={(event) => onFiltersChange({ mesCobranca: event.target.value })}
+              className="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus-visible:outline-indigo-500 dark:[color-scheme:dark] cursor-pointer"
             >
               <option value="Todos">Todos</option>
               {mesesCobranca.map((periodo) => (
@@ -99,81 +129,13 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
             </select>
           </label>
 
-          <label className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
-            <span className="text-xs text-slate-400 whitespace-nowrap">Competência</span>
-            <select
-              aria-label="Filtrar por competência"
-              value={filters.competence}
-              onChange={(event) => onFiltersChange({ ...filters, competence: event.target.value })}
-              className="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent outline-none cursor-pointer"
-            >
-              <option value="Todas">Todas</option>
-              {competenceOptions.map((periodo) => (
-                <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
-            <span className="text-xs text-slate-400 whitespace-nowrap">Fim da cobrança</span>
-            <select
-              aria-label="Filtrar por fim da cobrança"
-              value={filters.fimCobranca}
-              onChange={(event) => onFiltersChange({ ...filters, fimCobranca: event.target.value })}
-              className="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent outline-none cursor-pointer"
-            >
-              <option value="Todas">Todas</option>
-              <option value="Sem data">Sem data</option>
-              {datasFimCobranca.map(data => <option key={data} value={data}>{formatarData(data)}</option>)}
-            </select>
-          </label>
-
-          <NegociosOriginFilter
-            options={originOptions}
-            selected={filters.origins}
-            onChange={(origins) => onFiltersChange({ ...filters, origins })}
-          />
-
-          <label className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
-            <span className="text-xs text-slate-400 whitespace-nowrap">Operador:</span>
-            <select
-              aria-label="Filtrar por operador"
-              value={filters.owner}
-              onChange={(event) => onFiltersChange({ ...filters, owner: event.target.value })}
-              className="max-w-36 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent outline-none cursor-pointer"
-            >
-              <option value="Todos">Todos</option>
-              {ownerOptions.map((owner) => (
-                <option key={owner} value={owner}>{owner}</option>
-              ))}
-            </select>
-          </label>
-
-          <label className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 dark:border-slate-700/80 dark:bg-slate-800/80">
-            <span className="text-xs text-slate-500 dark:text-slate-400">Etiqueta:</span>
-            <select
-              aria-label="Filtrar por etiqueta"
-              value={filters.etiqueta}
-              onChange={(event) => onFiltersChange({ ...filters, etiqueta: event.target.value })}
-              className="max-w-36 cursor-pointer bg-transparent text-xs font-semibold text-slate-800 focus-visible:outline-indigo-500 dark:text-slate-100 dark:[color-scheme:dark]"
-            >
-              <option value="">Todas</option>
-              <option value={SEM_ETIQUETA}>Sem etiqueta</option>
-              {filters.etiqueta && filters.etiqueta !== SEM_ETIQUETA && !etiquetas.some(item => item.publicId === filters.etiqueta) && (
-                <option value={filters.etiqueta}>Sem negócios</option>
-              )}
-              {etiquetas.map(etiqueta => <option key={etiqueta.publicId} value={etiqueta.publicId}>{etiqueta.nome}</option>)}
-            </select>
-          </label>
-
-          <label className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 dark:border-slate-700/80 dark:bg-slate-800/80">
-            <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            <span className="whitespace-nowrap text-xs text-slate-400">Ordenar:</span>
+          <label className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2 dark:border-slate-700/80 dark:bg-slate-800/80">
+            <span className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">Ordenar:</span>
             <select
               aria-label="Ordenar negócios"
               value={sortMode}
               onChange={(event) => onSortModeChange(event.target.value as NegociosSort)}
-              className="max-w-44 cursor-pointer bg-transparent text-xs font-semibold text-slate-800 outline-none dark:text-slate-100"
+              className="w-[5.75rem] cursor-pointer bg-transparent text-xs font-semibold text-slate-800 focus-visible:outline-indigo-500 dark:text-slate-100 dark:[color-scheme:dark]"
             >
               <option value="name-asc">Nome A–Z</option>
               <option value="name-desc">Nome Z–A</option>
@@ -183,47 +145,170 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
               {viewMode === 'kanban' && <option value="competencias-antigas-desc">Prioridade</option>}
             </select>
           </label>
-        </div>
 
-        {/* Right: View Mode Toggle & Primary Action */}
-        <div className="flex items-center gap-2">
-          {/* View Mode Toggle */}
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700/80">
+          <button
+            ref={botaoMaisFiltros}
+            type="button"
+            aria-expanded={maisFiltrosAberto}
+            aria-controls={maisFiltrosAberto ? painelId : undefined}
+            onClick={() => setMaisFiltrosAberto(aberto => !aberto)}
+            className="flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 hover:bg-indigo-50 aria-expanded:border-indigo-200 aria-expanded:bg-indigo-50 aria-expanded:text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800 dark:aria-expanded:border-indigo-800 dark:aria-expanded:bg-indigo-950/70 dark:aria-expanded:text-indigo-300"
+          >
+            Mais filtros
+            {filtrosOcultosAtivos.length > 0 && (
+              <span className="rounded-full bg-indigo-100 px-1.5 text-[10px] leading-4 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-200">
+                {filtrosOcultosAtivos.length}<span className="sr-only"> filtros ativos</span>
+              </span>
+            )}
+            <ChevronDown aria-hidden="true" className={`size-3.5 ${maisFiltrosAberto ? 'rotate-180' : ''}`} />
+          </button>
+
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {/* View Mode Toggle */}
+            <div className="flex items-center bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700/80">
+              <button
+                onClick={() => setViewMode('kanban')}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
+                  viewMode === 'kanban'
+                    ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 shadow-2xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                <Kanban className="w-3.5 h-3.5" />
+                <span>Kanban</span>
+              </button>
+              <button
+                onClick={() => setViewMode('list')}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
+                  viewMode === 'list'
+                    ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 shadow-2xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Lista</span>
+              </button>
+            </div>
+
+            {/* Create Deal Button */}
             <button
-              onClick={() => setViewMode('kanban')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
-                viewMode === 'kanban'
-                  ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 shadow-2xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
+              id="btn-novo-negocio"
+              type="button"
+              onClick={onNovoNegocio}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-semibold shadow-sm shadow-indigo-200 dark:shadow-none transition-all"
             >
-              <Kanban className="w-3.5 h-3.5" />
-              <span>Kanban</span>
-            </button>
-            <button
-              onClick={() => setViewMode('list')}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold transition-all ${
-                viewMode === 'list'
-                  ? 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 shadow-2xs'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <List className="w-3.5 h-3.5" />
-              <span>Lista</span>
+              <Plus className="w-4 h-4" />
+              <span>Novo Negócio</span>
             </button>
           </div>
-
-          {/* Create Deal Button */}
-          <button
-            id="btn-novo-negocio"
-            type="button"
-            onClick={onNovoNegocio}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-semibold shadow-sm shadow-indigo-200 dark:shadow-none transition-all"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Novo Negócio</span>
-          </button>
         </div>
+
+        {maisFiltrosAberto && (
+          <div
+            id={painelId}
+            role="group"
+            aria-label="Filtros adicionais"
+            className="relative mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/60 p-2 dark:border-slate-800 dark:bg-slate-950/40"
+            onKeyDown={event => {
+              if (event.key !== 'Escape') return;
+              setMaisFiltrosAberto(false);
+              botaoMaisFiltros.current?.focus();
+            }}
+          >
+            <label className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+              <span className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">Competência</span>
+              <select
+                aria-label="Filtrar por competência"
+                value={filters.competence}
+                onChange={(event) => onFiltersChange({ competence: event.target.value })}
+                className="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus-visible:outline-indigo-500 dark:[color-scheme:dark] cursor-pointer"
+              >
+                <option value="Todas">Todas</option>
+                {competenceOptions.map((periodo) => (
+                  <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+              <span className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">Fim da cobrança</span>
+              <select
+                aria-label="Filtrar por fim da cobrança"
+                value={filters.fimCobranca}
+                onChange={(event) => onFiltersChange({ fimCobranca: event.target.value })}
+                className="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus-visible:outline-indigo-500 dark:[color-scheme:dark] cursor-pointer"
+              >
+                <option value="Todas">Todas</option>
+                <option value="Sem data">Sem data</option>
+                {datasFimCobranca.map(data => <option key={data} value={data}>{formatarData(data)}</option>)}
+              </select>
+            </label>
+
+            <NegociosOriginFilter
+              options={originOptions}
+              selected={filters.origins}
+              onChange={(origins) => onFiltersChange({ origins })}
+            />
+
+            <label className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80">
+              <span className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">Operador:</span>
+              <select
+                aria-label="Filtrar por operador"
+                value={filters.owner}
+                onChange={(event) => onFiltersChange({ owner: event.target.value })}
+                className="max-w-36 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus-visible:outline-indigo-500 dark:[color-scheme:dark] cursor-pointer"
+              >
+                <option value="Todos">Todos</option>
+                {ownerOptions.map((owner) => (
+                  <option key={owner} value={owner}>{owner}</option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex h-8 items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 dark:border-slate-700/80 dark:bg-slate-800/80">
+              <span className="text-xs text-slate-500 dark:text-slate-400">Etiqueta:</span>
+              <select
+                aria-label="Filtrar por etiqueta"
+                value={filters.etiqueta}
+                onChange={(event) => onFiltersChange({ etiqueta: event.target.value })}
+                className="max-w-36 cursor-pointer bg-transparent text-xs font-semibold text-slate-800 focus-visible:outline-indigo-500 dark:text-slate-100 dark:[color-scheme:dark]"
+              >
+                <option value="">Todas</option>
+                <option value={SEM_ETIQUETA}>Sem etiqueta</option>
+                {filters.etiqueta && filters.etiqueta !== SEM_ETIQUETA && !etiquetas.some(item => item.publicId === filters.etiqueta) && (
+                  <option value={filters.etiqueta}>Sem negócios</option>
+                )}
+                {etiquetas.map(etiqueta => <option key={etiqueta.publicId} value={etiqueta.publicId}>{etiqueta.nome}</option>)}
+              </select>
+            </label>
+
+          </div>
+        )}
+
+        {podeLimpar && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtros ativos">
+            {filtrosOcultosAtivos.map(({ nome, valor, limpar }) => (
+              <button
+                key={nome}
+                type="button"
+                title={`${nome}: ${valor}`}
+                aria-label={`Remover filtro ${nome}: ${valor}`}
+                onClick={() => onFiltersChange(limpar)}
+                className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-indigo-100 bg-indigo-50 px-2 py-1 text-[11px] leading-none text-indigo-700 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-indigo-900 dark:bg-indigo-950/70 dark:text-indigo-200 dark:hover:bg-indigo-900"
+              >
+                <span className="truncate"><strong>{nome}:</strong> {valor}</span>
+                <X aria-hidden="true" className="size-3 shrink-0" />
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={onLimparFiltros}
+              className="cursor-pointer rounded-md px-2 py-1 text-xs font-medium text-slate-600 hover:text-indigo-700 hover:underline focus-visible:outline-2 focus-visible:outline-indigo-500 dark:text-slate-300 dark:hover:text-indigo-300"
+            >
+              Limpar filtros
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ── Indicator Cards ──────────────────────────────────────────────────── */}
