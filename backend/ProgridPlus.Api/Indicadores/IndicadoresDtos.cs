@@ -24,17 +24,19 @@ public sealed record ContatosIndicadores(int Ligacao, int WhatsApp, int Sms, int
 public sealed record ProdutividadeIndicadores(long? CobradorId, string Cobrador, TotaisIndicadores Totais,
     ContatosIndicadores Contatos);
 public sealed record NegocioIndicadores(Guid PublicId, string Etapa, string Cobrador, string Estipulante,
-    string Apolice, int Competencia, decimal Valor, string? Etiqueta, DateOnly LiberadoEm);
+    string Apolice, int Competencia, decimal Valor, string? Etiqueta, DateOnly LiberadoEm, string NomeCliente, string? Referencia);
 public sealed record RelatorioIndicadores(DateOnly? Inicio, DateOnly Corte, decimal MetaPercentual,
     TotaisIndicadores Totais, ContatosIndicadores Contatos, int EstipulantesAtendidos, int Cobradores,
     OpcoesIndicadores Opcoes, IReadOnlyList<GrupoIndicadores> Grupos, IReadOnlyList<DiaIndicadores> Dias, TotaisDiariosIndicadores TotaisDiarios,
     IReadOnlyList<ProdutividadeIndicadores> Produtividade, IReadOnlyList<NegocioIndicadores> Negocios,
-    int Pagina, int TotalPaginas);
+    int Pagina, int TotalPaginas, string MesCobranca);
 
 internal sealed class NegocioIndicadorLinha
 {
     public long Id { get; init; }
     public Guid PublicId { get; init; }
+    public string? NomeCliente { get; init; }
+    public string? Referencia { get; init; }
     public decimal Valor { get; init; }
     public string? Origem { get; init; }
     public long? OperadorId { get; init; }

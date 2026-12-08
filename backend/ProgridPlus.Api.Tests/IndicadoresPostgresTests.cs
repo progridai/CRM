@@ -100,6 +100,8 @@ public sealed class IndicadoresPostgresTests
             var etiquetas = await Consultar(admin, relatorio + "etiquetas");
             var marcado = Assert.Single(etiquetas.Negocios, n => n.Etiqueta == "Boleto enviado");
             Assert.Equal("Quitado", marcado.Etapa);
+            Assert.Equal("Cliente Fictício", marcado.NomeCliente);
+            Assert.Equal("REF-EXEMPLO", marcado.Referencia);
             Assert.Equal("11.222.333", marcado.Apolice);
             Assert.Equal(new DateOnly(2025, 9, 24), marcado.LiberadoEm);
             var semEtiqueta = await Consultar(admin, relatorio + "etiquetas?etiqueta=sem-etiqueta");
@@ -113,6 +115,14 @@ public sealed class IndicadoresPostgresTests
             Assert.Null(semDatas.Inicio);
             Assert.Equal(IndicadoresCalculo.Dia(DateTime.UtcNow), semDatas.Corte);
             Assert.Equal(950, semDatas.Totais.Carteira);
+            Assert.Equal(semDatas.Totais.Carteira, etiquetas.Totais.Carteira);
+            Assert.Equal(semDatas.Totais.Negocios, etiquetas.Totais.Negocios);
+            var recente = await Consultar(admin, relatorio + "visao-geral?mesCobranca=recente");
+            Assert.Equal("2025-10", recente.MesCobranca);
+            Assert.Equal(600, recente.Totais.Carteira);
+            var soHoje = "?mesCobranca=Todos&inicio=2025-10-06&fim=2025-10-06";
+            Assert.Equal(0, (await Consultar(admin, relatorio + "visao-geral" + soHoje)).Totais.Carteira);
+            Assert.Empty((await Consultar(admin, relatorio + "etiquetas" + soHoje)).Negocios);
             Assert.Equal(4, semDatas.Totais.Negocios);
             Assert.Equal(new[] { "2025-10", "2025-09" }, semDatas.Opcoes.MesesCobranca);
             const string outubro = "?mesCobranca=2025-10";
@@ -160,7 +170,11 @@ public sealed class IndicadoresPostgresTests
             excelMes.EnsureSuccessStatusCode();
             using var zipMes = new System.IO.Compression.ZipArchive(await excelMes.Content.ReadAsStreamAsync());
             using var xmlMes = new StreamReader(zipMes.GetEntry("xl/worksheets/sheet1.xml")!.Open());
-            Assert.Contains("10/2025", await xmlMes.ReadToEndAsync());
+            var excelEtiquetas = await xmlMes.ReadToEndAsync();
+            Assert.Contains("10/2025", excelEtiquetas);
+            Assert.Contains("Cliente Fictício", excelEtiquetas);
+            Assert.Contains("REF-EXEMPLO", excelEtiquetas);
+            Assert.DoesNotContain(marcado.PublicId.ToString(), excelEtiquetas);
             Assert.Equal(HttpStatusCode.BadRequest,
                 (await admin.GetAsync(relatorio + "diario?mesCobranca=2025-13")).StatusCode);
 
@@ -220,7 +234,7 @@ public sealed class IndicadoresPostgresTests
         }
         finally
         {
-            await db.ExecuteAsync("DROP SCHEMA crm, seguranca CASCADE;");
+            await db.ExecuteAsync("DROP SCHEMA crm, seguranca, cadastro, core CASCADE;");
         }
     }
 
@@ -278,6 +292,12 @@ public sealed class IndicadoresPostgresTests
     private const string BaseDeTeste = """
         CREATE SCHEMA crm;
         CREATE SCHEMA seguranca;
+        CREATE SCHEMA cadastro;
+        CREATE SCHEMA core;
+        CREATE TABLE core.pessoa (id bigint PRIMARY KEY, nome text);
+        CREATE TABLE cadastro.cliente (id bigint PRIMARY KEY, pessoa_id bigint);
+        INSERT INTO core.pessoa VALUES (1, 'Cliente Fictício');
+        INSERT INTO cadastro.cliente VALUES (1, 1);
         CREATE TABLE seguranca.usuario (id bigint PRIMARY KEY, nome text);
         INSERT INTO seguranca.usuario VALUES (1, 'Cobrador Teste A'), (2, 'Cobrador Teste B');
         CREATE TABLE crm.negocio_etapa (id bigint PRIMARY KEY, codigo text, nome text, classificacao text);
@@ -293,6 +313,7 @@ public sealed class IndicadoresPostgresTests
         CREATE TABLE crm.negocio (
             id bigint PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(), valor numeric, origem text,
             operador_id bigint, competencia_int int DEFAULT 202510, etapa_id bigint, data_fim_cobranca date,
+            cliente_id bigint DEFAULT 1, referencia text DEFAULT 'REF-EXEMPLO',
             etiqueta_id bigint, ativo bool DEFAULT true, deleted_at timestamptz, created_at timestamptz, updated_at timestamptz
         );
         INSERT INTO crm.negocio (id, valor, origem, operador_id, etapa_id, etiqueta_id, created_at, updated_at) VALUES
