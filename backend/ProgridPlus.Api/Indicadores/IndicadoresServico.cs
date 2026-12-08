@@ -8,7 +8,14 @@ namespace ProgridPlus.Api.Indicadores;
 
 public sealed class IndicadoresServico(IConfiguration configuration)
 {
-    private const string NegociosSql = $"""
+    private static string NegociosSql(bool incluirCliente)
+    {
+        const string colunasCliente = ", p.nome AS NomeCliente, n.referencia AS Referencia";
+        const string vinculoCliente = """
+            LEFT JOIN cadastro.cliente cl ON cl.id = n.cliente_id
+            LEFT JOIN core.pessoa p ON p.id = cl.pessoa_id
+            """;
+        return $"""
         SELECT n.id, n.public_id AS PublicId, n.valor, n.origem, n.operador_id AS OperadorId,
                op.nome AS Operador, n.competencia_int AS Competencia, atual.nome AS Etapa,
                etapa_corte.codigo AS CodigoNoCorte,
@@ -19,8 +26,9 @@ public sealed class IndicadoresServico(IConfiguration configuration)
                {NegociosConsulta.MesesCobrancaSql} AS MesesCobranca,
                n.data_fim_cobranca::timestamp AS Prazo,
                etiqueta.public_id AS EtiquetaId, etiqueta.nome AS Etiqueta,
-               COALESCE(etiqueta.nome_normalizado = 'boleto enviado', false) AS Boleto
+               COALESCE(etiqueta.nome_normalizado = 'boleto enviado', false) AS Boleto{(incluirCliente ? colunasCliente : "")}
         FROM crm.negocio n
+        {(incluirCliente ? vinculoCliente : "")}
         JOIN crm.negocio_etapa atual ON atual.id = n.etapa_id
         LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
         LEFT JOIN crm.etiqueta_negocio etiqueta ON etiqueta.id = n.etiqueta_id
@@ -58,6 +66,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         WHERE n.ativo AND n.deleted_at IS NULL
           AND (@Escopo IS NULL OR n.operador_id = @Escopo)
         """;
+    }
 
     private const string ContatosSql = """
         WITH eventos AS (
@@ -96,6 +105,9 @@ public sealed class IndicadoresServico(IConfiguration configuration)
     public async Task<RelatorioIndicadores> ConsultarAsync(string aba, IndicadoresFiltro filtro,
         UsuarioAcesso acesso, bool exportar, CancellationToken ct)
     {
+        var selecionarRecente = filtro.MesCobranca == "recente";
+        if (selecionarRecente)
+            filtro = filtro with { MesCobranca = null };
         var periodo = IndicadoresCalculo.Validar(aba, filtro);
         long? escopo = acesso.AcessoTotal ? null : acesso.UsuarioId;
         var parametros = new
@@ -111,7 +123,9 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         var meta = await db.ExecuteScalarAsync<decimal?>(new CommandDefinition(
             "SELECT meta_percentual FROM crm.configuracao_indicador WHERE id = 1;", transaction: tx, cancellationToken: ct));
         var negocios = await db.QueryAsync<NegocioIndicadorLinha>(
-            new CommandDefinition(NegociosSql, parametros, tx, cancellationToken: ct));
+            new CommandDefinition(NegociosSql(incluirCliente: aba == "etiquetas"), parametros, tx, cancellationToken: ct));
+        if (selecionarRecente)
+            filtro = filtro with { MesCobranca = IndicadoresCalculo.ListarMesesCobranca(negocios).FirstOrDefault() ?? "Todos" };
         IEnumerable<ContatoIndicadorLinha> contatos = aba == "etiquetas"
             ? []
             : await db.QueryAsync<ContatoIndicadorLinha>(new CommandDefinition(ContatosSql, parametros, tx, cancellationToken: ct));

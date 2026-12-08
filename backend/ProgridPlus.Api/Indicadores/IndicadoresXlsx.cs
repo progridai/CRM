@@ -25,7 +25,7 @@ internal static class IndicadoresXlsx
     private static IEnumerable<object?[]> Linhas(string aba, string nome, RelatorioIndicadores r, IndicadoresFiltro filtro)
     {
         yield return [nome];
-        yield return ["Mês de Cobrança", filtro.MesCobranca is { Length: 7 } mes ? $"{mes[5..]}/{mes[..4]}" : "Todos"];
+        yield return ["Mês de Cobrança", r.MesCobranca is { Length: 7 } mes ? $"{mes[5..]}/{mes[..4]}" : "Todos"];
         yield return ["Data inicial", r.Inicio, "Data de corte", r.Corte, "Meta global (%)", r.MetaPercentual];
         if (filtro.Estipulante is { Length: > 0 })
             yield return ["Estipulante", NomeFiltro(r.Opcoes.Estipulantes, filtro.Estipulante)];
@@ -78,12 +78,12 @@ internal static class IndicadoresXlsx
         }
         if (aba == "etiquetas")
         {
-            yield return ["ID público", "Etapa atual", "Responsável", "Estipulante", "Apólice/grupo",
+            yield return ["Cliente", "Referência", "Etapa atual", "Responsável", "Estipulante", "Apólice/grupo",
                 "Competência", "Valor", "Etiqueta atual", "Entrada no CRM"];
             foreach (var n in r.Negocios)
-                yield return [n.PublicId.ToString(), n.Etapa, n.Cobrador, n.Estipulante, n.Apolice,
+                yield return [n.NomeCliente, n.Referencia, n.Etapa, n.Cobrador, n.Estipulante, n.Apolice,
                     Competencia(n.Competencia), n.Valor, n.Etiqueta ?? "Sem etiqueta", n.LiberadoEm];
-            yield return ["Total", r.Totais.Negocios, null, null, null, null, r.Totais.Carteira];
+            yield return ["Total", r.Totais.Negocios, null, null, null, null, null, r.Totais.Carteira];
         }
     }
 

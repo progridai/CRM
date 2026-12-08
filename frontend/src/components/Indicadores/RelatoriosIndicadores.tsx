@@ -379,7 +379,7 @@ export function TabelaProdutividade({ relatorio: r }: { relatorio: RelatorioIndi
 }
 
 export function TabelaEtiquetas({ relatorio: r }: { relatorio: RelatorioIndicadores }) {
-  const colunas = ['ID público', 'Etapa atual', 'Responsável', 'Estipulante', 'Apólice / grupo', 'Competência',
+  const colunas = ['Cliente', 'Etapa atual', 'Responsável', 'Estipulante', 'Apólice / grupo', 'Competência',
     'Valor', 'Etiqueta atual', 'Entrada no CRM'];
   return (
     <Tabela colunas={colunas} titulo="Negócios por etiqueta" rodape={
@@ -390,7 +390,10 @@ export function TabelaEtiquetas({ relatorio: r }: { relatorio: RelatorioIndicado
       {r.negocios.length === 0 && <Vazio colunas={colunas.length} />}
       {r.negocios.map(n => (
         <tr key={n.publicId} className={linha}>
-          <th scope="row" className={`${celula} font-mono text-xs font-normal`}>{n.publicId}</th>
+          <th scope="row" className="min-w-32 px-3 py-3 align-middle font-semibold">
+            {n.nomeCliente}
+            {n.referencia && <span className="mt-0.5 block text-xs font-normal text-slate-500 dark:text-slate-400">{n.referencia}</span>}
+          </th>
           <Celulas valores={[n.etapa, n.cobrador, n.estipulante, n.apolice, competenciaBr(n.competencia),
             moeda(n.valor), n.etiqueta ?? 'Sem etiqueta', dataBr(n.liberadoEm)]} />
         </tr>
