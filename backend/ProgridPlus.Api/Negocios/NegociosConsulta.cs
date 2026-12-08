@@ -31,20 +31,30 @@ public sealed class NegociosConsulta
         INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
         """;
 
-    private const string ImportacaoAbertaSql = """
-        o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
-            AND i.encerrado_por_operacao_id IS NULL
-        """;
-
+    private const string ImportacaoMensalSql = "o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL";
+    private const string VinculoAbertoSql = "i.encerrado_por_operacao_id IS NULL";
+    private const string ImportacaoAbertaSql = ImportacaoMensalSql + " AND " + VinculoAbertoSql;
     private const string PeriodoMesCobrancaSql = "o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')";
 
-    internal const string MesesCobrancaSql = $"""
-        ARRAY(
-            SELECT DISTINCT {PeriodoMesCobrancaSql}
-            {OrigemMesesCobrancaSql}
-            WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id
-            ORDER BY 1
-        )
+    internal const string ResumoVinculosMensaisSql = $"""
+        SELECT i.negocio_id,
+               ARRAY_AGG(DISTINCT {PeriodoMesCobrancaSql} ORDER BY {PeriodoMesCobrancaSql})
+                   FILTER (WHERE {VinculoAbertoSql}) AS meses
+        {OrigemMesesCobrancaSql}
+        WHERE {ImportacaoMensalSql}
+        GROUP BY i.negocio_id
+        """;
+
+    // Uma linha no resumo prova que houve uma carga mensal bem-sucedida.
+    internal const string OcultoNoResumoSql = "(mc.negocio_id IS NOT NULL AND mc.meses IS NULL)";
+
+    // Para buscar poucos negócios por ID, usa o índice dos vínculos por negócio.
+    internal const string NegocioOcultoSql = $"""
+        (EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
+                 WHERE {ImportacaoMensalSql} AND i.negocio_id = n.id
+                   AND i.encerrado_por_operacao_id IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
+                        WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id))
         """;
 
     private const string QueryMesesCobranca = $"""
@@ -77,11 +87,7 @@ public sealed class NegociosConsulta
             GROUP BY h.negocio_id
         ),
         meses_cobranca AS (
-            SELECT i.negocio_id,
-                   ARRAY_AGG(DISTINCT {PeriodoMesCobrancaSql} ORDER BY {PeriodoMesCobrancaSql}) AS meses
-            {OrigemMesesCobrancaSql}
-            WHERE {ImportacaoAbertaSql}
-            GROUP BY i.negocio_id
+            {ResumoVinculosMensaisSql}
         ),
         atividades AS (
             SELECT a.negocio_id, COUNT(*) AS total
@@ -114,6 +120,7 @@ public sealed class NegociosConsulta
             n.competencia_mes AS CompetenciaMes,
             n.competencia_ano AS CompetenciaAno,
             COALESCE(mc.meses, ARRAY[]::text[]) AS MesesCobranca,
+            {OcultoNoResumoSql} AS Oculto,
             n.origem          AS Origem,
             n.notas           AS Notas,
             n.data_vencimento::timestamp AS DataVencimento,
@@ -156,6 +163,7 @@ public sealed class NegociosConsulta
     private const string OrdemNegociosSql = "ORDER BY n.created_at DESC;";
     private const string QueryNegociosPorMes = QueryNegocios + "\n" + FiltroMesCobrancaSql + "\n" + OrdemNegociosSql;
     private const string QueryTodosNegocios = QueryNegocios + "\n" + OrdemNegociosSql;
+    private const string QueryNegociosVisiveis = QueryNegocios + "\nAND NOT " + OcultoNoResumoSql + "\n" + OrdemNegociosSql;
 
     public async Task<IReadOnlyList<EtapaDto>> ListarEtapasAsync(CancellationToken ct = default)
     {
@@ -174,14 +182,14 @@ public sealed class NegociosConsulta
     }
 
     public async Task<IReadOnlyList<NegocioListaDto>> ListarNegociosAsync(
-        DateOnly? mesCobranca = null, CancellationToken ct = default)
+        DateOnly? mesCobranca = null, CancellationToken ct = default, bool incluirOcultos = false)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
         var consulta = mesCobranca is { } periodo
             ? new CommandDefinition(QueryNegociosPorMes,
                 new { AnoCobranca = (short)periodo.Year, MesCobranca = (short)periodo.Month },
                 cancellationToken: ct)
-            : new CommandDefinition(QueryTodosNegocios, cancellationToken: ct);
+            : new CommandDefinition(incluirOcultos ? QueryTodosNegocios : QueryNegociosVisiveis, cancellationToken: ct);
 
         var rows = await conn.QueryAsync<NegocioListaDto, EtiquetaNegocioDto, NegocioListaDto>(
             consulta,
@@ -305,6 +313,7 @@ public sealed class NegocioListaDto
     public int CompetenciaMes { get; set; }
     public int CompetenciaAno { get; set; }
     public string[] MesesCobranca { get; set; } = [];
+    public bool Oculto { get; set; }
     public string? Origem { get; set; }
     public string? Notas { get; set; }
     public DateTime? DataVencimento { get; set; }

@@ -35,10 +35,11 @@ public class NegociosController : ControllerBase
     }
 
     /// <summary>
-    /// Lista os negócios ativos, com filtro opcional por mês de cobrança (AAAA-MM).
+    /// Lista os negócios ativos da carteira, com filtro opcional por mês (AAAA-MM).
+    /// A inclusão de ocultos é explícita e mantém o filtro de mês quando informado.
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> ListarNegocios([FromQuery] string? mesCobranca, CancellationToken ct)
+    public async Task<IActionResult> ListarNegocios([FromQuery] string? mesCobranca, [FromQuery] bool incluirOcultos, CancellationToken ct)
     {
         DateOnly? periodo = null;
         if (mesCobranca is not null)
@@ -50,7 +51,7 @@ public class NegociosController : ControllerBase
             periodo = data;
         }
 
-        var negocios = await _consulta.ListarNegociosAsync(periodo, ct);
+        var negocios = await _consulta.ListarNegociosAsync(periodo, ct, incluirOcultos);
         return Ok(negocios);
     }
 

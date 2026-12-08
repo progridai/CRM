@@ -66,7 +66,15 @@ public sealed class IndicadoresPostgresTests
             Assert.Equal(HttpStatusCode.Forbidden, (await cobrador.PutAsJsonAsync(relatorio + "meta", new MetaIndicadores(50))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync(relatorio + "meta", new MetaIndicadores(101))).StatusCode);
 
+            await db.ExecuteAsync("""
+                INSERT INTO crm.negocio (id, valor, origem, operador_id, etapa_id, referencia, created_at, updated_at)
+                VALUES (9, 999, 'Empresa Oculta', 1, 1, 'REF-OCULTA', '2025-10-02 15:00Z', '2025-10-03 15:00Z');
+                INSERT INTO crm.importacao_negocio VALUES (9,2,4);
+                INSERT INTO crm.atividade (negocio_id, usuario_id, tipo, titulo, descricao, ocorrido_em)
+                VALUES (9,1,'ligacao','Atividade oculta',NULL,'2025-10-03 15:00Z');
+                """);
             var global = await Consultar(admin, relatorio + "visao-geral" + periodo);
+            Assert.DoesNotContain(global.Opcoes.Estipulantes, opcao => opcao.Nome.Contains("Oculta"));
             Assert.Equal(750, global.Totais.Carteira);
             Assert.Equal(400, global.Totais.Recuperado);
             Assert.Equal(100, global.Totais.Pendente);
@@ -110,6 +118,9 @@ public sealed class IndicadoresPostgresTests
             using var excel = await admin.GetAsync(relatorio + "etiquetas/excel");
             Assert.Equal(HttpStatusCode.OK, excel.StatusCode);
             Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", excel.Content.Headers.ContentType?.MediaType);
+            using var zipTodos = new System.IO.Compression.ZipArchive(await excel.Content.ReadAsStreamAsync());
+            using var xmlTodos = new StreamReader(zipTodos.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            Assert.DoesNotContain("REF-OCULTA", await xmlTodos.ReadToEndAsync());
 
             var semDatas = await Consultar(admin, relatorio + "visao-geral?mesCobranca=Todos");
             Assert.Null(semDatas.Inicio);
