@@ -34,6 +34,16 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-08',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Mais espaço para acompanhar os Indicadores',
+        texto: 'Os Indicadores abrem no Mês de Cobrança mais recente. Use Mais filtros para refinar a consulta e o botão de ajuda para entender os números. A lista por etiqueta e o Excel mostram o nome do cliente e a referência, quando disponível.',
+      },
+    ],
+  },
+  {
     data: '2026-12-07',
     itens: [
       {
