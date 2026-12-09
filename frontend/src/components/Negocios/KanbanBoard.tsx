@@ -665,24 +665,25 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                   )
                                 ) : panelMode === 'menu' ? (
                                   <div className="flex flex-col gap-1.5">
-                                    {!primeiro.oculto && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenGroup(null);
-                                          onOpenWhatsApp(primeiro);
-                                        }}
-                                        className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/70 dark:hover:border-emerald-900 dark:hover:bg-emerald-950/30"
-                                      >
-                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                          <MessageCircle className="h-4 w-4" />
-                                        </span>
-                                        <span className="min-w-0 flex-1">
-                                          <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Enviar mensagem inicial</span>
-                                          <span className="mt-0.5 block text-[10px] text-slate-400">Dispare o template oficial pelo WhatsApp.</span>
-                                        </span>
-                                      </button>
-                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        keepPanelPosition();
+                                        setActivityError(null);
+                                        setSelectedNegocioIds(new Set(ids));
+                                        setDestinoListaAberta(false);
+                                        setPanelMode('quick');
+                                      }}
+                                      className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
+                                    >
+                                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
+                                        <MessageSquare className="h-4 w-4" />
+                                      </span>
+                                      <span className="min-w-0 flex-1">
+                                        <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Registrar atividade rápida</span>
+                                        <span className="mt-0.5 block text-[10px] text-slate-400">Use um atalho e registre com um clique.</span>
+                                      </span>
+                                    </button>
 
                                     <button
                                       type="button"
@@ -707,25 +708,24 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                       </span>
                                     </button>
 
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        keepPanelPosition();
-                                        setActivityError(null);
-                                        setSelectedNegocioIds(new Set(ids));
-                                        setDestinoListaAberta(false);
-                                        setPanelMode('quick');
-                                      }}
-                                      className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
-                                    >
-                                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
-                                        <MessageSquare className="h-4 w-4" />
-                                      </span>
-                                      <span className="min-w-0 flex-1">
-                                        <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Registrar atividade rápida</span>
-                                        <span className="mt-0.5 block text-[10px] text-slate-400">Use um atalho e registre com um clique.</span>
-                                      </span>
-                                    </button>
+                                    {!primeiro.oculto && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenGroup(null);
+                                          onOpenWhatsApp(primeiro);
+                                        }}
+                                        className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/70 dark:hover:border-emerald-900 dark:hover:bg-emerald-950/30"
+                                      >
+                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                          <MessageCircle className="h-4 w-4" />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                          <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Enviar WhatsApp</span>
+                                          <span className="mt-0.5 block text-[10px] text-slate-400">Dispare o template oficial pelo WhatsApp.</span>
+                                        </span>
+                                      </button>
+                                    )}
                                   </div>
                                 ) : panelMode === 'quick' ? (
                                   <div className="flex flex-col gap-3">
