@@ -41,6 +41,11 @@ export const historicoVersoes: Versao[] = [
         titulo: 'Contagem no histórico de atividades',
         texto: 'O total no topo do histórico agora conta todas as atividades do cartão. Cada linha agrupada mostra ao lado quantos lançamentos reúne.',
       },
+      {
+        categoria: 'melhoria',
+        titulo: 'Menu do botão + reorganizado',
+        texto: 'No cartão de Negócios, o menu do botão + agora começa por Registrar atividade rápida, depois Cadastrar atividade e por último Enviar WhatsApp.',
+      },
     ],
   },
   {
