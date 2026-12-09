@@ -31,10 +31,23 @@ test('separa diferenças de texto, usuário, canal, título ou minuto', () => {
   }
 });
 
-test('a lista agrupada preserva lançamentos do mesmo negócio e conta as linhas exibidas', () => {
+test('repetições no mesmo negócio permanecem em linhas distintas sem perder registros', () => {
   const atividades = [atividade('a', '1'), atividade('b', '1'), atividade('c', '2'), atividade('d', '2', { titulo: 'Outra ação' })];
   const linhas = agruparAtividades(atividades);
   assert.deepEqual(linhas.map(linha => linha.negocios), [['1', '2'], ['1'], ['2']]);
-  assert.equal(linhas.length, 3);
+  assert.equal(linhas.reduce((total, linha) => total + linha.negocios.length, 0), atividades.length);
   assert.equal(agruparAtividades(atividades.filter(item => item.negocioPublicId === '1')).length, 2);
+});
+
+test('as multiplicidades das linhas somam o total bruto do histórico', () => {
+  const whatsapp = { tipo: 'whatsapp', titulo: 'Enviado WhatsApp' };
+  const atividades = [
+    atividade('a', '1'), atividade('b', '2'), atividade('c', '3'),
+    atividade('d', '1', whatsapp), atividade('e', '2', whatsapp),
+    atividade('f', '1', { tipo: 'ligacao', titulo: 'Ligação', descricao: 'Sem resposta' }),
+    atividade('g', '2', { tipo: 'ligacao', titulo: 'Ligação', descricao: 'Retornou depois' }),
+  ];
+  const multiplicidades = agruparAtividades(atividades).map(linha => linha.negocios.length);
+  assert.deepEqual(multiplicidades, [3, 2, 1, 1]);
+  assert.equal(multiplicidades.reduce((total, registros) => total + registros, 0), atividades.length);
 });

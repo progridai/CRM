@@ -34,6 +34,16 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-09',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Contagem no histórico de atividades',
+        texto: 'O total no topo do histórico agora conta todas as atividades do cartão. Cada linha agrupada mostra ao lado quantos lançamentos reúne.',
+      },
+    ],
+  },
+  {
     data: '2026-12-08',
     itens: [
       {
