@@ -577,8 +577,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                           ? 'Registrar atividade rápida'
                                           : 'Cadastrar atividade'}
                                     </span>
-                                    {panelMode === 'history' && atividadesAgrupadas && (
-                                      <span className="bg-indigo-50 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded-full text-[10px] font-bold border border-indigo-100 dark:border-indigo-800/60">{atividadesAgrupadas.length}</span>
+                                    {panelMode === 'history' && (
+                                      <span className="bg-indigo-50 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded-full text-[10px] font-bold border border-indigo-100 dark:border-indigo-800/60">{totalAtividades}</span>
                                     )}
                                   </div>
                                   <div className="flex items-center">
@@ -628,7 +628,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
 
                                           <div className="min-w-0 flex-1">
                                             <div className="flex items-start justify-between gap-2">
-                                              <h4 className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{ativ.titulo}</h4>
+                                              <div className="flex min-w-0 items-center gap-1.5">
+                                                <h4 className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{ativ.titulo}</h4>
+                                                {destinos.length > 1 && (
+                                                  <span className="shrink-0 rounded bg-indigo-50 px-1 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                                                    ×{destinos.length}
+                                                  </span>
+                                                )}
+                                              </div>
                                               <time className="shrink-0 text-[9px] font-medium text-slate-400">
                                                 {new Date(ativ.ocorridoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
                                               </time>
