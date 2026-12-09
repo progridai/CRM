@@ -4,7 +4,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { useQuickActivityTemplates } from '../hooks/useQuickActivityTemplates';
 import { GerenciarEtiquetaModal } from '../components/Negocios/GerenciarEtiquetaModal';
 import { useSearchParams } from 'react-router-dom';
-import { listarEtapas, listarNegocios, moverEtapa, type EtapaDto, type NegocioDto } from '../services/negociosService';
+import { listarCarteiraCliente, listarEtapas, listarMesesCobrancaNegocios, listarNegocios, moverEtapa, type EtapaDto, type NegocioDto } from '../services/negociosService';
 import { NegociosHeader } from '../components/Negocios/NegociosHeader';
 import { KanbanBoard } from '../components/Negocios/KanbanBoard';
 import { NegociosListView } from '../components/Negocios/NegociosListView';
@@ -14,11 +14,14 @@ import { QuickActivitiesDrawer } from '../components/Negocios/QuickActivitiesDra
 import { WhatsAppEnvioRapidoModal } from '../components/WhatsApp/WhatsAppEnvioRapidoModal';
 import {
   filterNegocios,
-  listarMesesCobranca,
+  DEFAULT_NEGOCIOS_FILTERS,
+  parametrosCarteira,
   resolverFiltrosNegocios,
   type NegociosFilters,
 } from '../components/Negocios/negociosIndicators';
 import type { NegociosSort, ViewMode } from '../types';
+
+const SEM_NEGOCIOS: NegocioDto[] = [];
 
 export const NegociosPage: React.FC = () => {
   const { user } = useAuth();
@@ -31,124 +34,179 @@ export const NegociosPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<ViewMode>('kanban');
   const [sortMode, setSortMode] = useState<NegociosSort>('name-asc');
   const [etapas, setEtapas]     = useState<EtapaDto[]>([]);
-  const [negocios, setNegocios] = useState<NegocioDto[]>([]);
-  const [loading, setLoading]   = useState(true);
+  const [catalogoMeses, setCatalogoMeses] = useState<string[] | null>(null);
+  const [erroMeses, setErroMeses] = useState(false);
+  const [revisaoCatalogo, setRevisaoCatalogo] = useState(0);
+  const [carteira, setCarteira] = useState<{ mes: string; itens: NegocioDto[] }>();
+  const atualizarCarteira = useRef<(() => Promise<void>) | null>(null);
+  const atualizarFicha = useRef<(() => Promise<void>) | null>(null);
   const [carregandoEtapas, setCarregandoEtapas] = useState(true);
-  const consultaAtual = useRef<AbortController | null>(null);
-  const [erro, setErro]         = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [erroCarteira, setErroCarteira] = useState<{ mes: string; mensagem: string }>();
+  const [erroFicha, setErroFicha] = useState<{ id: string; mensagem: string }>();
   const [modalAberto, setModalAberto] = useState(false);
-  const [negocioAberto, setSelectedNegocio] = useState<NegocioDto | null>(null);
+  const [negocioAbertoId, setNegocioAbertoId] = useState<string | null>(null);
+  const [carteiraCliente, setCarteiraCliente] = useState<{ alvoId: string; itens: NegocioDto[] }>();
   const [quickActivitiesOpen, setQuickActivitiesOpen] = useState(false);
   const [negocioWhatsApp, setNegocioWhatsApp] = useState<NegocioDto | null>(null);
-  const [filtrosEscolhidos, setFiltrosEscolhidos] = useState<Partial<NegociosFilters>>(
-    () => operadorFiltroInicial ? { owner: operadorFiltroInicial } : {},
-  );
-  const mesesCobranca = useMemo(() => listarMesesCobranca(negocios), [negocios]);
-  const filters = useMemo(
-    () => resolverFiltrosNegocios(mesesCobranca, filtrosEscolhidos),
-    [mesesCobranca, filtrosEscolhidos],
-  );
-
+  const [filtrosEscolhidos, setFiltrosEscolhidos] = useState<Partial<NegociosFilters>>({});
+  const filters = resolverFiltrosNegocios(catalogoMeses ?? [], filtrosEscolhidos);
+  const mesEscolhido = catalogoMeses ? filters.mesCobranca : null;
+  const mesCobranca = filters.mesCobranca;
   const escolhasAplicadas = useDeferredValue(filtrosEscolhidos);
   const filtrosAplicados = useMemo(
-    () => resolverFiltrosNegocios(mesesCobranca, escolhasAplicadas),
-    [mesesCobranca, escolhasAplicadas],
+    () => ({ ...DEFAULT_NEGOCIOS_FILTERS, ...escolhasAplicadas, mesCobranca }),
+    [escolhasAplicadas, mesCobranca],
   );
+  const negocios = carteira?.mes === mesEscolhido ? carteira.itens : SEM_NEGOCIOS;
+  const falhaCarteira = erroCarteira?.mes === mesEscolhido ? erroCarteira.mensagem : null;
+  const loading = !erroMeses && carteira?.mes !== mesEscolhido && !falhaCarteira;
   const negociosFiltrados = useMemo(() => filterNegocios(negocios, filtrosAplicados), [negocios, filtrosAplicados]);
-  const selectedNegocio = negocioAberto
-    ? negocios.find(negocio => negocio.publicId === negocioAberto.publicId) ?? negocioAberto
-    : null;
-  const negocioEtiqueta = negocios.find(negocio => negocio.publicId === negocioEtiquetaId);
-  const clienteSelecionadoId = selectedNegocio?.clientePublicId;
-  const negocioSelecionadoOculto = Boolean(selectedNegocio?.oculto);
-  const negociosCliente = useMemo(() => clienteSelecionadoId
-    ? negocios.filter(negocio => negocio.clientePublicId === clienteSelecionadoId && Boolean(negocio.oculto) === negocioSelecionadoOculto)
-    : [], [clienteSelecionadoId, negocioSelecionadoOculto, negocios]);
+  const itensCliente = carteiraCliente?.alvoId === negocioAbertoId ? carteiraCliente.itens : SEM_NEGOCIOS;
+  const selectedNegocio = itensCliente.find(negocio => negocio.publicId === negocioAbertoId);
+  const negocioEtiqueta = negocios.find(negocio => negocio.publicId === negocioEtiquetaId)
+    ?? itensCliente.find(negocio => negocio.publicId === negocioEtiquetaId);
+  const negociosCliente = selectedNegocio
+    ? itensCliente.filter(negocio => Boolean(negocio.oculto) === Boolean(selectedNegocio.oculto))
+    : SEM_NEGOCIOS;
   const ordenacaoDoKanban = sortMode === 'parcelas-desc' || sortMode === 'competencias-antigas-desc';
   const ordenacaoDaVista = viewMode === 'list' && ordenacaoDoKanban ? 'name-asc' : sortMode;
   const chaveVisualizacao = JSON.stringify([filtrosAplicados, ordenacaoDaVista]);
 
-  // ── Carregamento das etapas e negócios ─────────────────────────────────────
-  const carregarDados = useCallback(async () => {
-    consultaAtual.current?.abort();
+  useEffect(() => {
     const consulta = new AbortController();
-    consultaAtual.current = consulta;
-    try {
-      setErro(null);
-      const dataNegocios = await listarNegocios(consulta.signal, undefined, { incluirOcultos: true });
-      if (consulta.signal.aborted) return;
-      setNegocios(dataNegocios);
-      setSelectedNegocio(atual => atual ? dataNegocios.find(item => item.publicId === atual.publicId) ?? atual : null);
-    } catch (err) {
-      if (!consulta.signal.aborted) setErro(err instanceof Error ? err.message : 'Erro ao carregar os negócios.');
-    } finally {
-      if (!consulta.signal.aborted) setLoading(false);
-    }
+    listarEtapas(consulta.signal)
+      .then(dados => { if (!consulta.signal.aborted) setEtapas(dados); })
+      .catch(() => { if (!consulta.signal.aborted) setErro('Erro ao carregar as etapas do Kanban.'); })
+      .finally(() => { if (!consulta.signal.aborted) setCarregandoEtapas(false); });
+    return () => consulta.abort();
   }, []);
 
   useEffect(() => {
-    const consultaEtapas = new AbortController();
-    listarEtapas(consultaEtapas.signal)
-      .then(dados => { if (!consultaEtapas.signal.aborted) setEtapas(dados); })
-      .catch(() => { if (!consultaEtapas.signal.aborted) setErro('Erro ao carregar as etapas do Kanban.'); })
-      .finally(() => { if (!consultaEtapas.signal.aborted) setCarregandoEtapas(false); });
-    void carregarDados();
-    return () => {
-      consultaEtapas.abort();
-      consultaAtual.current?.abort();
-    };
-  }, [carregarDados]);
+    const consulta = new AbortController();
+    listarMesesCobrancaNegocios(consulta.signal)
+      .then(({ meses }) => { if (!consulta.signal.aborted) setCatalogoMeses(meses); })
+      .catch(() => { if (!consulta.signal.aborted) setErroMeses(true); });
+    return () => consulta.abort();
+  }, [revisaoCatalogo]);
 
   useEffect(() => {
-    if (loading || !negocioSelecionadoId) return;
+    if (!mesEscolhido) return;
+    const mes = mesEscolhido;
+    let pendente: AbortController | undefined;
+    const consultar = async () => {
+      pendente?.abort();
+      const consulta = new AbortController();
+      pendente = consulta;
+      const { mesCobranca, ...opcoes } = parametrosCarteira(mes);
+      try {
+        const itens = await listarNegocios(consulta.signal, mesCobranca, opcoes);
+        if (consulta.signal.aborted) return;
+        setCarteira({ mes, itens });
+        setErroCarteira(undefined);
+      } catch {
+        if (!consulta.signal.aborted) setErroCarteira({ mes, mensagem: 'Erro ao carregar os negócios.' });
+      }
+    };
+    atualizarCarteira.current = consultar;
+    void consultar();
+    return () => {
+      pendente?.abort();
+      atualizarCarteira.current = null;
+    };
+  }, [mesEscolhido]);
 
-    const negocioSelecionado = negocios.find(
-      (negocio) => negocio.publicId === negocioSelecionadoId,
-    );
-    if (negocioSelecionado) setSelectedNegocio(negocioSelecionado);
+  useEffect(() => {
+    if (operadorFiltroInicial) {
+      setFiltrosEscolhidos(atuais => ({ ...atuais, owner: operadorFiltroInicial }));
+    }
+  }, [operadorFiltroInicial]);
+
+  useEffect(() => {
+    if (!negocioSelecionadoId && !abrirNovoNegocio) return;
+    if (negocioSelecionadoId) setNegocioAbertoId(negocioSelecionadoId);
+    if (abrirNovoNegocio) setModalAberto(true);
 
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('negocio');
-    setSearchParams(nextParams, { replace: true });
-  }, [loading, negocioSelecionadoId, negocios, searchParams, setSearchParams]);
-
-  useEffect(() => {
-    if (!abrirNovoNegocio) return;
-
-    setModalAberto(true);
-    const nextParams = new URLSearchParams(searchParams);
     nextParams.delete('novo');
     setSearchParams(nextParams, { replace: true });
-  }, [abrirNovoNegocio, searchParams, setSearchParams]);
+  }, [negocioSelecionadoId, abrirNovoNegocio, searchParams, setSearchParams]);
 
-  // ── Callback chamado após criação bem-sucedida do negócio ─────────────────
-  const handleNegocioCriado = useCallback(() => {
-    // Apenas recarregamos os dados. Se for necessário, podemos otimizar 
-    // recarregando apenas a lista de negócios.
-    carregarDados();
-  }, [carregarDados]);
+  useEffect(() => {
+    if (!negocioAbertoId) return;
+    const id = negocioAbertoId;
+    let pendente: AbortController | undefined;
+    const consultar = async () => {
+      pendente?.abort();
+      const consulta = new AbortController();
+      pendente = consulta;
+      try {
+        const itens = await listarCarteiraCliente(id, consulta.signal);
+        if (consulta.signal.aborted) return;
+        setCarteiraCliente({ alvoId: id, itens });
+        setErroFicha(undefined);
+      } catch {
+        if (!consulta.signal.aborted) {
+          setErroFicha({ id, mensagem: 'Não foi possível carregar a ficha do negócio.' });
+        }
+      }
+    };
+    atualizarFicha.current = consultar;
+    void consultar();
+    return () => {
+      pendente?.abort();
+      atualizarFicha.current = null;
+    };
+  }, [negocioAbertoId]);
+
+  function abrirFicha(negocio: NegocioDto) {
+    if (negocio.publicId === negocioAbertoId && erroFicha?.id === negocioAbertoId) {
+      setErroFicha(undefined);
+      void atualizarFicha.current?.();
+    }
+    setNegocioAbertoId(negocio.publicId);
+  }
+
+  const carregarDados = useCallback(async () => {
+    await Promise.all([atualizarCarteira.current?.(), atualizarFicha.current?.()]);
+  }, []);
 
   const handleDropCards = useCallback(async (negocioPublicIds: string[], novaEtapaCodigo: string) => {
     const novaEtapa = etapas.find(e => e.codigo === novaEtapaCodigo);
     if (!novaEtapa) return false;
 
     const ids = new Set(negocioPublicIds);
-    const movimentos = negocios.filter(n => ids.has(n.publicId) && n.etapaCodigo !== novaEtapaCodigo);
+    const porId = new Map([...negocios, ...itensCliente].map(negocio => [negocio.publicId, negocio]));
+    const movimentos = [...ids].flatMap(id => {
+      const negocio = porId.get(id);
+      return negocio && negocio.etapaCodigo !== novaEtapaCodigo ? [negocio] : [];
+    });
     if (!movimentos.length) return false;
 
     const etapasAnteriores = new Map(movimentos.map(n => [n.publicId, n.etapaCodigo]));
-    setNegocios(prev => prev.map(n => etapasAnteriores.has(n.publicId) ? { ...n, etapaCodigo: novaEtapaCodigo } : n));
+    const atualizarEtapas = (atualizar: (negocio: NegocioDto) => NegocioDto) => {
+      setCarteira(atual => atual && { ...atual, itens: atual.itens.map(atualizar) });
+      setCarteiraCliente(atual => atual && { ...atual, itens: atual.itens.map(atualizar) });
+    };
+    atualizarEtapas(n => etapasAnteriores.has(n.publicId) ? { ...n, etapaCodigo: novaEtapaCodigo } : n);
 
+    setErro(null);
     const resultados = await Promise.allSettled(movimentos.map(n => moverEtapa(n.publicId, novaEtapa.publicId)));
     const falharam = new Set(movimentos.filter((_, indice) => resultados[indice].status === 'rejected').map(n => n.publicId));
     if (falharam.size) {
-      setNegocios(prev => prev.map(n => falharam.has(n.publicId) && n.etapaCodigo === novaEtapaCodigo
-        ? { ...n, etapaCodigo: etapasAnteriores.get(n.publicId) ?? n.etapaCodigo } : n));
+      atualizarEtapas(n => falharam.has(n.publicId) && n.etapaCodigo === novaEtapaCodigo
+        ? { ...n, etapaCodigo: etapasAnteriores.get(n.publicId) ?? n.etapaCodigo } : n);
     }
     if (falharam.size < movimentos.length) await carregarDados();
     if (falharam.size) setErro(`Não foi possível mover ${falharam.size} negócio(s).`);
     return falharam.size === 0;
-  }, [negocios, etapas, carregarDados]);
+  }, [negocios, itensCliente, etapas, carregarDados]);
+
+  const mensagemErro = erro ?? falhaCarteira
+    ?? (erroMeses ? 'Não foi possível carregar os meses de cobrança.' : null)
+    ?? (erroFicha?.id === negocioAbertoId ? erroFicha.mensagem : null);
+  const carregandoFicha = negocioAbertoId && !selectedNegocio && erroFicha?.id !== negocioAbertoId;
 
   return (
     // O AppLayout reserva 5rem acima do conteúdo e 3rem abaixo.
@@ -158,9 +216,10 @@ export const NegociosPage: React.FC = () => {
         setViewMode={setViewMode}
         onNovoNegocio={() => setModalAberto(true)}
         negocios={negociosFiltrados}
-        todosNegocios={negocios}
+        negociosDoRecorte={negocios}
         filters={filters}
-        mesesCobranca={mesesCobranca}
+        mesesCobranca={catalogoMeses ?? []}
+        estadoMeses={catalogoMeses ? 'pronto' : erroMeses ? 'erro' : 'carregando'}
         onFiltersChange={alteracoes => setFiltrosEscolhidos(atuais => ({ ...atuais, ...alteracoes }))}
         onLimparFiltros={() => setFiltrosEscolhidos({})}
         sortMode={ordenacaoDaVista}
@@ -168,10 +227,18 @@ export const NegociosPage: React.FC = () => {
         carregando={loading}
       />
 
-      {erro && (
-        <div className="mb-4 p-4 rounded-xl bg-rose-50 border border-rose-200 dark:border-rose-800 text-rose-700 flex items-center gap-3">
+      {mensagemErro && (
+        <div role="alert" className="mb-4 p-4 rounded-xl bg-rose-50 border border-rose-200 dark:border-rose-800 text-rose-700 flex items-center gap-3">
           <AlertCircle className="w-5 h-5" />
-          <p className="text-sm">{erro}</p>
+          <p className="text-sm">{mensagemErro}</p>
+          {erroMeses && (
+            <button type="button" className="text-sm font-semibold underline" onClick={() => {
+              setErroMeses(false);
+              setRevisaoCatalogo(revisao => revisao + 1);
+            }}>
+              Tentar novamente
+            </button>
+          )}
         </div>
       )}
 
@@ -189,7 +256,7 @@ export const NegociosPage: React.FC = () => {
         <KanbanBoard 
           etapas={etapas} 
           negocios={negociosFiltrados}
-          onCardClick={setSelectedNegocio}
+          onCardClick={abrirFicha}
           onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
           onDropCard={handleDropCards}
           atalhos={atalhos}
@@ -203,7 +270,7 @@ export const NegociosPage: React.FC = () => {
           key={chaveVisualizacao}
           etapas={etapas}
           negocios={negociosFiltrados}
-          onSelectNegocio={setSelectedNegocio}
+          onSelectNegocio={abrirFicha}
           onUpdateEtapa={(id, etapa) => void handleDropCards([id], etapa)}
           sortMode={ordenacaoDaVista}
         />
@@ -214,8 +281,14 @@ export const NegociosPage: React.FC = () => {
         isOpen={modalAberto}
         etapas={etapas}
         onClose={() => setModalAberto(false)}
-        onNegocioCriado={handleNegocioCriado}
+        onNegocioCriado={carregarDados}
       />
+
+      {carregandoFicha && (
+        <p role="status" className="fixed right-6 bottom-6 z-50 rounded-lg bg-slate-900 px-3 py-2 text-sm text-white">
+          Carregando ficha…
+        </p>
+      )}
 
       {/* Drawer de Detalhes */}
       {selectedNegocio && (
@@ -226,7 +299,7 @@ export const NegociosPage: React.FC = () => {
           negociosCliente={negociosCliente}
           mesCobrancaDaTela={filtrosAplicados.mesCobranca}
           etapas={etapas}
-          onClose={() => setSelectedNegocio(null)}
+          onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); }}
           onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
           onUpdateEtapa={(id, etapa) => handleDropCards([id], etapa)}
           onAtividadeRegistrada={carregarDados}

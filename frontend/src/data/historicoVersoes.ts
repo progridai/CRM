@@ -41,6 +41,11 @@ export const historicoVersoes: Versao[] = [
         titulo: 'Contagem no histórico de atividades',
         texto: 'O total no topo do histórico agora conta todas as atividades do cartão. Cada linha agrupada mostra ao lado quantos lançamentos reúne.',
       },
+      {
+        categoria: 'melhoria',
+        titulo: 'Tela de Negócios abre mais rápido',
+        texto: 'A tela abre no mês de cobrança mais recente e carrega só os negócios desse mês. Você ainda pode escolher outro mês, Todos ou Ocultos.',
+      },
     ],
   },
   {

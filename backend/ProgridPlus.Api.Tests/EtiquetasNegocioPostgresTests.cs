@@ -188,6 +188,7 @@ public sealed class EtiquetasNegocioPostgresTests
                     (9, 'sem-periodo', 300), (10, 'retirado-no-limpar', 900), (11, 'limpar-com-outro-mes', 650);
                 UPDATE crm.negocio SET ativo = false WHERE id = 7;
                 UPDATE crm.negocio SET deleted_at = now() WHERE id = 8;
+                UPDATE crm.negocio SET created_at = '2026-10-01T00:00:00Z'::timestamptz + id * interval '1 minute';
                 UPDATE crm.negocio SET etapa_id = 2 WHERE id = 3;
                 INSERT INTO crm.negocio_historico (negocio_id, usuario_id, tipo_evento, descricao, ocorrido_em, etapa_nova_id)
                     VALUES (3, 1, 'mudanca_etapa', 'Contato fictício', now(), 2);
@@ -286,6 +287,24 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(2, oculto.AtividadesCount);
             Assert.DoesNotContain((await Buscar("?mesCobranca=2026-11"))!, n => n.PublicId == oculto.PublicId);
             Assert.DoesNotContain((await Buscar("?mesCobranca=2026-12"))!, n => n.PublicId == oculto.PublicId);
+
+            var todosComOcultos = (await Buscar("?incluirOcultos=true"))!;
+            static string Json(IEnumerable<NegocioListaDto> itens) =>
+                System.Text.Json.JsonSerializer.Serialize(itens.ToArray());
+
+            Assert.Equal(Json(todosComOcultos.Where(n => !n.Oculto)), Json(visiveis));
+            Assert.Equal(Json(todosComOcultos.Where(n => n.MesesCobranca.Contains("2026-12"))),
+                Json((await Buscar("?mesCobranca=2026-12&incluirOcultos=true"))!));
+            Assert.Equal(Json(todosComOcultos.Where(n => n.Oculto)),
+                Json((await Buscar("?recorte=ocultos&incluirOcultos=true"))!));
+            Assert.Equal(Json(visiveis.Where(n => n.MesesCobranca.Length == 0)),
+                Json((await Buscar("?recorte=sem-mes"))!));
+            var fichaCliente = await usuario.GetFromJsonAsync<NegocioListaDto[]>(rota + $"/{oculto.PublicId}/carteira-cliente");
+            Assert.Equal(Json(todosComOcultos.Where(n => n.ClientePublicId == oculto.ClientePublicId)), Json(fichaCliente!));
+            using var fichaInexistente = await usuario.GetAsync(rota + $"/{Guid.NewGuid()}/carteira-cliente");
+            Assert.Equal(HttpStatusCode.NotFound, fichaInexistente.StatusCode);
+            using var recorteInvalido = await usuario.GetAsync(rota + "?mesCobranca=2026-12&recorte=ocultos");
+            Assert.Equal(HttpStatusCode.BadRequest, recorteInvalido.StatusCode);
 
             var pedidoMassa = new CriarDisparoWhatsAppRequest("Campanha de teste", idsSms, "massa");
             var pedidoIndividual = pedidoMassa with { Tipo = "individual", NegocioIds = [oculto.PublicId] };

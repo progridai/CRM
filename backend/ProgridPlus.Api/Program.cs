@@ -33,7 +33,8 @@ builder.Services.AddCors(options =>
     {
         policy.WithOrigins(frontendOrigin)
               .AllowAnyHeader()
-              .AllowAnyMethod();
+              .AllowAnyMethod()
+              .SetPreflightMaxAge(TimeSpan.FromMinutes(10));
     });
 });
 

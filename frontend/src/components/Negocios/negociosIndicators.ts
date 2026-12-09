@@ -12,6 +12,7 @@ export interface NegociosFilters {
 }
 
 export const NEGOCIOS_OCULTOS = 'Ocultos';
+export const NEGOCIOS_SEM_MES = 'Sem mês';
 
 export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   search: '',
@@ -22,10 +23,6 @@ export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   owner: 'Todos',
   etiqueta: '',
 };
-
-export function listarMesesCobranca(negocios: NegocioDto[]): string[] {
-  return [...new Set(negocios.flatMap(negocio => negocio.mesesCobranca))].sort().reverse();
-}
 
 export function resolverFiltrosNegocios(
   meses: string[],
@@ -38,8 +35,21 @@ export function resolverFiltrosNegocios(
     ...escolhas,
     mesCobranca: mesEscolhido && (mesEscolhido === todos || mesEscolhido === NEGOCIOS_OCULTOS || meses.includes(mesEscolhido))
       ? mesEscolhido
-      : meses[0] ?? todos,
+      : meses[0] ?? NEGOCIOS_SEM_MES,
   };
+}
+
+export function parametrosCarteira(mes: string): {
+  mesCobranca?: string;
+  incluirOcultos?: boolean;
+  recorte?: 'ocultos' | 'sem-mes';
+} {
+  switch (mes) {
+    case 'Todos': return {};
+    case NEGOCIOS_OCULTOS: return { incluirOcultos: true, recorte: 'ocultos' };
+    case NEGOCIOS_SEM_MES: return { recorte: 'sem-mes' };
+    default: return { mesCobranca: mes };
+  }
 }
 
 const normalizeSearchValue = (value?: string | null) =>
@@ -78,7 +88,9 @@ export function filterNegocios(
     const matchesMesCobranca = filters.mesCobranca === NEGOCIOS_OCULTOS
       ? negocio.oculto === true
       : !negocio.oculto && (filters.mesCobranca === DEFAULT_NEGOCIOS_FILTERS.mesCobranca ||
-        negocio.mesesCobranca.includes(filters.mesCobranca));
+        (filters.mesCobranca === NEGOCIOS_SEM_MES
+          ? negocio.mesesCobranca.length === 0
+          : negocio.mesesCobranca.includes(filters.mesCobranca)));
 
     const matchesFimCobranca = filters.fimCobranca === 'Todas' ||
       (filters.fimCobranca === 'Sem data' && negocio.dataFimCobranca == null) ||

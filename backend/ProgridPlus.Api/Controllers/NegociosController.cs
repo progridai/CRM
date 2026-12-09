@@ -36,11 +36,16 @@ public class NegociosController : ControllerBase
 
     /// <summary>
     /// Lista os negócios ativos da carteira, com filtro opcional por mês (AAAA-MM).
-    /// A inclusão de ocultos é explícita e mantém o filtro de mês quando informado.
+    /// Sem mês, recorte=ocultos lista só os ocultos e recorte=sem-mes lista a carteira sem carga mensal.
+    /// A inclusão de ocultos por incluirOcultos preserva o comportamento da listagem completa.
     /// </summary>
     [HttpGet]
-    public async Task<IActionResult> ListarNegocios([FromQuery] string? mesCobranca, [FromQuery] bool incluirOcultos, CancellationToken ct)
+    public async Task<IActionResult> ListarNegocios([FromQuery] string? mesCobranca, [FromQuery] bool incluirOcultos,
+        [FromQuery] string? recorte, CancellationToken ct)
     {
+        if (recorte is not null && (mesCobranca is not null || recorte is not ("ocultos" or "sem-mes")))
+            return BadRequest(new { message = "Informe um mês ou um recorte válido (ocultos ou sem-mes)." });
+
         DateOnly? periodo = null;
         if (mesCobranca is not null)
         {
@@ -51,8 +56,15 @@ public class NegociosController : ControllerBase
             periodo = data;
         }
 
-        var negocios = await _consulta.ListarNegociosAsync(periodo, ct, incluirOcultos);
+        var negocios = await _consulta.ListarNegociosAsync(periodo, ct, incluirOcultos, recorte);
         return Ok(negocios);
+    }
+
+    [HttpGet("{publicId:guid}/carteira-cliente")]
+    public async Task<IActionResult> ListarCarteiraCliente(Guid publicId, CancellationToken ct)
+    {
+        var carteira = await _consulta.ListarCarteiraClienteAsync(publicId, ct);
+        return carteira.Any(negocio => negocio.PublicId == publicId) ? Ok(carteira) : NotFound();
     }
 
     [HttpGet("meses-cobranca")]
