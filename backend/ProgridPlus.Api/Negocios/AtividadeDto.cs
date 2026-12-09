@@ -8,5 +8,6 @@ public record AtividadeDto(
     DateTime OcorridoEm,
     string NomeUsuario,
     Guid NegocioPublicId,
-    string? UsuarioId = null
+    string? UsuarioId = null,
+    bool PodeExcluir = false
 );

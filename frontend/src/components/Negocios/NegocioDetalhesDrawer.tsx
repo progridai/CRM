@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Phone, FileText, MessageCircle, Plus, MessageSquare, Loader2, CreditCard, Trash2, ChevronRight, UserRound, ExternalLink } from 'lucide-react';
 import { getWebApoliceClienteUrl } from '../../config/webApolice';
-import { listarImportacoesNegocio, type NegocioDto, type EtapaDto, type NegocioImportacaoDto } from '../../services/negociosService';
+import { listarImportacoesNegocio, type NegocioDto, type EtapaDto, type NegocioImportacaoDto, type AtividadeDto } from '../../services/negociosService';
 import { TelefoneDoCliente } from '../Contatos/TelefoneDoCliente';
 import { EmailPrincipal } from '../Contatos/EmailPrincipal';
 import { DealHistoryTimeline } from './DealHistoryTimeline';
+import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
 import { NegociosDoCliente } from './NegociosDoCliente';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
 import { formatCurrency, formatarData } from '../../utils';
@@ -127,7 +128,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
     posicionarDiscador();
   }, [activeTab]);
 
-  const [atividades, setAtividades] = useState<any[]>([]);
+  const [atividades, setAtividades] = useState<AtividadeDto[]>([]);
+  const [atividadeParaExcluir, setAtividadeParaExcluir] = useState<AtividadeDto | null>(null);
   const [loadingAtividades, setLoadingAtividades] = useState(false);
   const [novaAtividadeTipo, setNovaAtividadeTipo] = useState('whatsapp');
   const [novaAtividadeTitulo, setNovaAtividadeTitulo] = useState('');
@@ -732,14 +734,17 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                             <time className="max-w-[82px] text-right text-[10px] font-medium leading-tight text-slate-400 dark:text-slate-500">
                               {occurredAt}
                             </time>
-                            <button
-                              type="button"
-                              aria-label={`Excluir atividade ${ativ.titulo}`}
-                              title="Excluir atividade"
-                              className="-mr-1 -mt-1 rounded-md p-1 text-slate-300 opacity-70 transition-all hover:bg-red-50 hover:text-red-500 group-hover:opacity-100 dark:text-slate-600 dark:hover:bg-red-500/10 dark:hover:text-red-400 cursor-pointer"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                            {ativ.podeExcluir && (
+                              <button
+                                type="button"
+                                onClick={() => setAtividadeParaExcluir(ativ)}
+                                aria-label={`Excluir atividade ${ativ.titulo}`}
+                                title="Excluir atividade"
+                                className="-mr-1 -mt-1 rounded-md p-1 text-slate-300 opacity-70 transition-all hover:bg-red-50 hover:text-red-500 group-hover:opacity-100 dark:text-slate-600 dark:hover:bg-red-500/10 dark:hover:text-red-400 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
 
@@ -807,6 +812,17 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
            </button>
         </div>
       </div>
+      {atividadeParaExcluir && (
+        <ExcluirAtividadeModal
+          atividade={atividadeParaExcluir}
+          onClose={() => setAtividadeParaExcluir(null)}
+          onExcluida={() => {
+            setAtividades(atuais => atuais.filter(item => item.publicId !== atividadeParaExcluir.publicId));
+            setAtividadeParaExcluir(null);
+            void recarregarNegocioEHistorico();
+          }}
+        />
+      )}
     </>
   );
 };

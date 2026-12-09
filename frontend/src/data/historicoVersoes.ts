@@ -48,6 +48,11 @@ export const historicoVersoes: Versao[] = [
       },
       {
         categoria: 'melhoria',
+        titulo: 'Exclua atividades lançadas por engano',
+        texto: 'Quem registrou a atividade ou um administrador pode excluí-la. Informe o motivo na confirmação. A exclusão fica registrada no histórico do negócio.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Menu do botão + reorganizado',
         texto: 'No cartão de Negócios, o menu do botão + agora começa por Registrar atividade rápida, depois Cadastrar atividade e por último Enviar WhatsApp.',
       },

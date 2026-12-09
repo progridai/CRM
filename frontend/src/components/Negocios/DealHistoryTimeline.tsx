@@ -10,6 +10,7 @@ import {
   CheckCheck,
   ArrowUpDown,
   Clock,
+  Trash2,
   Sparkles,
   Plus
 } from 'lucide-react';
@@ -39,6 +40,8 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
         return 'Etapa alterada';
       case 'atividade_registrada':
         return 'Atividade registrada';
+      case 'atividade_excluida':
+        return 'Atividade excluída';
       case 'operador_alterado':
         return 'Responsável alterado';
       case 'valor_alterado':
@@ -80,6 +83,12 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
           icon: <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />,
           dotBg: 'bg-emerald-50 border-emerald-200 text-emerald-700 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-300',
           badgeBg: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/60'
+        };
+      case 'atividade_excluida':
+        return {
+          icon: <Trash2 className="w-3 h-3 text-rose-600 dark:text-rose-400" />,
+          dotBg: 'bg-rose-50 border-rose-200 text-rose-700 dark:bg-rose-950/60 dark:border-rose-800 dark:text-rose-300',
+          badgeBg: 'bg-rose-50 text-rose-800 border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/60'
         };
       case 'operador_alterado':
         return {
@@ -199,7 +208,7 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
 
               {/* Event Description */}
               {event.descricao && (
-                <p className="text-slate-600 dark:text-slate-300 text-[11.5px] leading-relaxed">
+                <p className="text-slate-600 dark:text-slate-300 text-[11.5px] leading-relaxed whitespace-pre-wrap wrap-anywhere">
                   {event.descricao}
                 </p>
               )}
