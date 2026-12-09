@@ -1,7 +1,7 @@
+using System.Linq.Expressions;
 using System.Net.Http.Headers;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Linq.Expressions;
 using System.Text.Json.Serialization;
 
 namespace ProgridPlus.Api.Suporte;
@@ -26,10 +26,12 @@ internal sealed record SuporteWebhookUsuario(string Id, string Nome, string Emai
 internal sealed record SuporteWebhookAnexo(Guid Id, string Nome, string Tipo, long Tamanho, string Url, string UrlPublica);
 internal sealed record SuporteWebhookMensagem(
     Guid Id, string Autor, string Texto, DateTime CriadoEm, SuporteWebhookAnexo[] Anexos, bool TextoTruncado);
+internal sealed record SuporteWebhookMensagemNova(
+    Guid Id, string Autor, string Texto, DateTime CriadoEm, SuporteWebhookAnexo[] Anexos);
 internal sealed record SuporteWebhookPayload(
     Guid ConversaId, Guid MensagemId, string Modo, SuporteWebhookUsuario Usuario, string? Tela,
-    string? Versao, string CallbackUrl, SuporteWebhookMensagem[] Mensagens,
-    int TotalMensagens, int MensagensEnviadas, bool HistoricoParcial);
+    string? Versao, string CallbackUrl, int TotalMensagens, int MensagensEnviadas, bool HistoricoParcial,
+    SuporteWebhookMensagemNova MensagemNova, SuporteWebhookMensagem[] Mensagens);
 
 internal sealed record SuporteWebhookEnvio(SuporteWebhookPayload Payload, byte[] Json)
 {
@@ -41,14 +43,26 @@ internal sealed record SuporteWebhookEnvio(SuporteWebhookPayload Payload, byte[]
             ContentLength = Json.Length
         }
     };
-}
 
-internal sealed class SuportePayloadExcedeLimiteException() : InvalidOperationException(
-    "Os dados obrigatórios do webhook não cabem no limite configurado.");
+    public int MedirBytesEssenciais()
+    {
+        var leitor = new Utf8JsonReader(Json);
+        while (leitor.Read())
+        {
+            if (leitor.TokenType != JsonTokenType.PropertyName || leitor.CurrentDepth != 1 ||
+                !leitor.ValueTextEquals("mensagemNova"u8)) continue;
+            leitor.Read();
+            leitor.Skip();
+            return (int)leitor.BytesConsumed;
+        }
+        throw new InvalidOperationException("A mensagem nova não foi serializada.");
+    }
+}
 
 internal static class SuportePayloadBuilder
 {
     private const string SufixoTruncado = "… [truncado]";
+    private const string PonteiroMensagemNova = "[texto completo em mensagemNova]";
     private static readonly JsonSerializerOptions JsonWebhook = new(JsonSerializerDefaults.Web)
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
@@ -57,9 +71,6 @@ internal static class SuportePayloadBuilder
     public static SuporteWebhookEnvio Criar(SuporteConversa conversa, SuporteMensagem mensagem,
         SuporteContextoEnvio contexto, IEnumerable<SuporteMensagemDto> historico, int totalMensagens, SuporteOpcoes opcoes)
     {
-        if (opcoes.PayloadMaxBytes <= 0)
-            throw new SuportePayloadExcedeLimiteException();
-
         var ordenadas = historico.DistinctBy(m => m.Id).OrderBy(m => m.CriadoEm).ThenBy(m => m.Id).ToArray();
         var indiceNova = Array.FindIndex(ordenadas, m => m.Id == mensagem.Id);
         if (indiceNova < 0)
@@ -68,73 +79,94 @@ internal static class SuportePayloadBuilder
         var ultimaResposta = ordenadas.LastOrDefault(m => m.Autor == "assistente")?.Id;
         var pendentes = ordenadas.Take(indiceNova).Reverse().TakeWhile(m => m.Autor == "usuario")
             .Select(m => m.Id).ToHashSet();
-        bool Obrigatoria(Guid id) => id == mensagem.Id || id == ultimaResposta;
+        var baseUrl = contexto.BaseUrl.TrimEnd('/');
+        var nova = Projetar(ordenadas[indiceNova], baseUrl, opcoes.TextoNovaMaxChars);
+        var mensagemNova = new SuporteWebhookMensagemNova(nova.Id, nova.Autor, nova.Texto, nova.CriadoEm, nova.Anexos);
 
-        var escolhidas = ordenadas.Where(m => Obrigatoria(m.Id) || pendentes.Contains(m.Id)).Select(m => m.Id).ToHashSet();
+        SuporteWebhookEnvio Serializar(List<SuporteWebhookMensagem> mensagens)
+        {
+            // A contagem mantém a semântica anterior: número de entradas no array "mensagens".
+            var payload = new SuporteWebhookPayload(
+                conversa.Id, mensagem.Id, conversa.Modo,
+                new SuporteWebhookUsuario(conversa.UsuarioId, conversa.UsuarioNome, conversa.UsuarioEmail, contexto.Perfil),
+                mensagem.Tela, contexto.Versao, $"{baseUrl}/api/suporte/respostas", totalMensagens, mensagens.Count,
+                mensagens.Count < totalMensagens || nova.TextoTruncado || mensagens.Any(m => m.TextoTruncado),
+                mensagemNova, mensagens.ToArray());
+            return new SuporteWebhookEnvio(payload, JsonSerializer.SerializeToUtf8Bytes(payload, JsonWebhook));
+        }
+
+        var essencial = Serializar([]);
+        if (essencial.Json.Length > opcoes.PayloadMaxBytes)
+            return essencial;
+
+        bool Prioritaria(Guid id) => id == mensagem.Id || id == ultimaResposta || pendentes.Contains(id);
+
+        var escolhidas = ordenadas.Where(m => Prioritaria(m.Id)).Select(m => m.Id).ToHashSet();
         foreach (var anterior in ordenadas.Reverse())
         {
             if (escolhidas.Count >= opcoes.HistoricoMaxMensagens) break;
             escolhidas.Add(anterior.Id);
         }
 
-        var baseUrl = contexto.BaseUrl.TrimEnd('/');
-        var mensagens = ordenadas.Where(m => escolhidas.Contains(m.Id)).Select(m =>
-        {
-            var item = new SuporteWebhookMensagem(m.Id, m.Autor, m.Texto, m.CriadoEm,
-                m.Anexos.Select(a => new SuporteWebhookAnexo(a.Id, a.Nome, a.Tipo, a.Tamanho,
-                    $"{baseUrl}/api/suporte/anexos/{a.Id}/assistente",
-                    $"{baseUrl}/api/suporte/anexos/publico/{a.TokenPublico}")).ToArray(), false);
-            var limite = Math.Max(SufixoTruncado.Length,
-                m.Id == mensagem.Id ? opcoes.TextoNovaMaxChars : opcoes.TextoHistoricoMaxChars);
-            return item.Texto.Length > limite ? ComPrefixo(item, item.Texto, limite - SufixoTruncado.Length) : item;
-        }).ToList();
+        var historicoEnviado = ordenadas.Where(m => m.Id != nova.Id && escolhidas.Contains(m.Id))
+            .Select(m => Projetar(m, baseUrl, opcoes.TextoHistoricoMaxChars)).ToList();
+        historicoEnviado.Add(nova);
 
-        SuporteWebhookEnvio Serializar()
-        {
-            var payload = new SuporteWebhookPayload(
-                conversa.Id, mensagem.Id, conversa.Modo,
-                new SuporteWebhookUsuario(conversa.UsuarioId, conversa.UsuarioNome, conversa.UsuarioEmail, contexto.Perfil),
-                mensagem.Tela, contexto.Versao, $"{baseUrl}/api/suporte/respostas", mensagens.ToArray(),
-                totalMensagens, mensagens.Count, mensagens.Count < totalMensagens || mensagens.Any(m => m.TextoTruncado));
-            return new SuporteWebhookEnvio(payload, JsonSerializer.SerializeToUtf8Bytes(payload, JsonWebhook));
-        }
+        var envio = Serializar(historicoEnviado);
+        if (envio.Json.Length <= opcoes.PayloadMaxBytes) return envio;
 
-        var envio = Serializar();
+        historicoEnviado[^1] = nova with { Texto = PonteiroMensagemNova, TextoTruncado = true };
+        envio = Serializar(historicoEnviado);
+        if (envio.Json.Length <= opcoes.PayloadMaxBytes) return envio;
+
+        // Ajusta o texto antes de retirar contexto. Dentro de cada grupo, começa pelo mais antigo.
+        var ordemDeReducao = historicoEnviado.Take(historicoEnviado.Count - 1)
+            .Select((item, indice) => (item.Id, Indice: indice))
+            .OrderBy(item => item.Id == ultimaResposta ? 2 : pendentes.Contains(item.Id) ? 1 : 0)
+            .ToArray();
         var excesso = envio.Json.Length - opcoes.PayloadMaxBytes;
-        if (excesso <= 0) return envio;
-
-        // Reduz primeiro os textos antigos, do mais antigo ao mais recente. Mantém os metadados e URLs.
-        for (var i = 0; i < mensagens.Count && excesso > 0; i++)
+        foreach (var (id, indice) in ordemDeReducao)
         {
-            var item = mensagens[i];
-            if (item.Id == mensagem.Id) continue;
+            if (excesso <= 0) break;
+            if (id == ultimaResposta) continue;
+            var item = historicoEnviado[indice];
             var tamanho = Tamanho(item);
             var reduzida = Encurtar(item, tamanho - excesso);
-            mensagens[i] = reduzida;
+            historicoEnviado[indice] = reduzida;
             excesso -= tamanho - Tamanho(reduzida);
         }
 
-        envio = Serializar();
-        excesso = envio.Json.Length - opcoes.PayloadMaxBytes;
-        // Retira primeiro o contexto complementar. Se necessário, retira as pendências mais antigas.
-        foreach (var item in mensagens.Where(m => !Obrigatoria(m.Id)).OrderBy(m => pendentes.Contains(m.Id)).ToArray())
+        envio = Serializar(historicoEnviado);
+        if (envio.Json.Length <= opcoes.PayloadMaxBytes) return envio;
+
+        foreach (var (id, _) in ordemDeReducao)
         {
-            if (excesso <= 0) break;
-            mensagens.Remove(item);
-            excesso -= Tamanho(item) + 1; // Objeto removido e a vírgula que o separava.
+            // Preserva a última resposta com seu texto até que seja o único contexto restante.
+            if (id == ultimaResposta)
+            {
+                var resposta = historicoEnviado[0];
+                historicoEnviado[0] = Encurtar(resposta, Tamanho(resposta) - (envio.Json.Length - opcoes.PayloadMaxBytes));
+                envio = Serializar(historicoEnviado);
+                if (envio.Json.Length <= opcoes.PayloadMaxBytes) return envio;
+            }
+            historicoEnviado.RemoveAll(m => m.Id == id);
+            // Verifica o JSON inteiro, inclusive a contagem e o indicador de histórico parcial.
+            envio = Serializar(historicoEnviado);
+            if (envio.Json.Length <= opcoes.PayloadMaxBytes) return envio;
         }
 
-        envio = Serializar();
-        if (envio.Json.Length > opcoes.PayloadMaxBytes)
-        {
-            var i = mensagens.FindIndex(m => m.Id == mensagem.Id);
-            var nova = mensagens[i];
-            var economiaDoIndicador = envio.Payload.HistoricoParcial ? 0 : 1; // true ocupa um byte a menos.
-            mensagens[i] = Encurtar(nova, Tamanho(nova) - (envio.Json.Length - opcoes.PayloadMaxBytes) + economiaDoIndicador);
-            envio = Serializar();
-        }
+        // Sem espaço para a cópia legada com seus metadados e anexos, envia apenas a mensagem principal.
+        return essencial;
+    }
 
-        return envio.Json.Length <= opcoes.PayloadMaxBytes ? envio : throw new SuportePayloadExcedeLimiteException();
+    private static SuporteWebhookMensagem Projetar(SuporteMensagemDto mensagem, string baseUrl, int limiteChars)
+    {
+        var item = new SuporteWebhookMensagem(mensagem.Id, mensagem.Autor, mensagem.Texto, mensagem.CriadoEm,
+            mensagem.Anexos.Select(a => new SuporteWebhookAnexo(a.Id, a.Nome, a.Tipo, a.Tamanho,
+                $"{baseUrl}/api/suporte/anexos/{a.Id}/assistente",
+                $"{baseUrl}/api/suporte/anexos/publico/{a.TokenPublico}")).ToArray(), false);
+        var limite = Math.Max(SufixoTruncado.Length, limiteChars);
+        return item.Texto.Length > limite ? ComPrefixo(item, item.Texto, limite - SufixoTruncado.Length) : item;
     }
 
     private static int Tamanho(SuporteWebhookMensagem mensagem) =>

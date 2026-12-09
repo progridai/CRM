@@ -15,9 +15,9 @@ public sealed class SuporteOpcoes
     public string? CallbackKey { get; init; }
     public string? PublicBaseUrl { get; init; }
     public int HistoricoMaxMensagens { get; init; } = 10;
-    public int TextoHistoricoMaxChars { get; init; } = 800;
+    public int TextoHistoricoMaxChars { get; init; } = 400;
     public int TextoNovaMaxChars { get; init; } = 16_000;
-    public int PayloadMaxBytes { get; init; } = 24_000;
+    public int PayloadMaxBytes { get; init; } = 6_000;
 
     public bool Disponivel =>
         !string.IsNullOrWhiteSpace(WebhookUrl) &&

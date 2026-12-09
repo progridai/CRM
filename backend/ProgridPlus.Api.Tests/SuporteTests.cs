@@ -29,7 +29,7 @@ public sealed class SuporteTests
         Assert.Equal(esperado, SuporteBearer.Validar(authorization, chave));
 
     [Fact]
-    public async Task CriaPayloadComUrlsAbsolutasEHistoricoOrdenado()
+    public async Task CriaPayloadComUrlsAbsolutasECopiaLegadaDaNovaNoFim()
     {
         var conversa = new SuporteConversa
         {
@@ -63,8 +63,12 @@ public sealed class SuporteTests
         Assert.Equal("sub-teste", payload.Usuario.Id);
         Assert.Equal(["admin"], payload.Usuario.Perfil);
         Assert.Equal("https://crm.example.test/api/suporte/respostas", payload.CallbackUrl);
-        Assert.Equal([mensagem.Id, resposta.Id], payload.Mensagens.Select(m => m.Id));
-        var anexo = Assert.Single(payload.Mensagens[0].Anexos);
+        Assert.Equal([resposta.Id, mensagem.Id], payload.Mensagens.Select(m => m.Id));
+        Assert.Equal(mensagem.Id, payload.MensagemNova.Id);
+        Assert.Equal(mensagem.Texto, payload.MensagemNova.Texto);
+        Assert.Equal(mensagem.Texto, payload.Mensagens[^1].Texto);
+        Assert.False(payload.Mensagens[^1].TextoTruncado);
+        var anexo = Assert.Single(payload.MensagemNova.Anexos);
         Assert.Equal($"https://crm.example.test/api/suporte/anexos/{anexo.Id}/assistente", anexo.Url);
         Assert.True(Uri.IsWellFormedUriString(anexo.Url, UriKind.Absolute));
         Assert.Equal($"https://crm.example.test/api/suporte/anexos/publico/{token}", anexo.UrlPublica);
@@ -80,8 +84,8 @@ public sealed class SuporteTests
         Assert.Equal(2, json.GetProperty("mensagensEnviadas").GetInt32());
         Assert.False(json.GetProperty("historicoParcial").GetBoolean());
         Assert.Equal(payload.CallbackUrl, json.GetProperty("callbackUrl").GetString());
-        Assert.Equal(inicio, json.GetProperty("mensagens")[0].GetProperty("criadoEm").GetDateTime());
-        Assert.Equal(anexo.UrlPublica, json.GetProperty("mensagens")[0].GetProperty("anexos")[0].GetProperty("urlPublica").GetString());
+        Assert.Equal(inicio, json.GetProperty("mensagens")[1].GetProperty("criadoEm").GetDateTime());
+        Assert.Equal(anexo.UrlPublica, json.GetProperty("mensagens")[1].GetProperty("anexos")[0].GetProperty("urlPublica").GetString());
 
         var mensagemHttp = JsonSerializer.SerializeToElement(SuporteMensagemDto.DeEntidade(mensagem), JsonSerializerOptions.Web);
         Assert.False(mensagemHttp.GetProperty("anexos")[0].TryGetProperty("tokenPublico", out _));

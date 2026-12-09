@@ -37,6 +37,11 @@ export const historicoVersoes: Versao[] = [
     data: '2026-12-09',
     itens: [
       {
+        categoria: 'correcao',
+        titulo: 'Envio de mensagens no chat de suporte',
+        texto: 'A mensagem nova do chat de suporte é enviada inteira antes do histórico, mesmo em conversas longas.',
+      },
+      {
         categoria: 'melhoria',
         titulo: 'Contagem no histórico de atividades',
         texto: 'O total no topo do histórico agora conta todas as atividades do cartão. Cada linha agrupada mostra ao lado quantos lançamentos reúne.',

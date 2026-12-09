@@ -22,13 +22,13 @@ public sealed class SuportePayloadLimitesTests
             .ToList();
         var resposta = CriarMensagem(195, "assistente", new string('â', 4_000));
         var pendentes = Enumerable.Range(196, 3).Select(i => CriarMensagem(i, "usuario", $"Questão {i}")).ToArray();
-        var nova = CriarMensagem(199, "usuario", new string('á', 16_000));
+        var nova = CriarMensagem(199, "usuario", "Não consigo concluir a operação, segue o relatório.");
         nova.Anexos.Add(new SuporteAnexo
         {
             MensagemId = nova.Id, Nome = "relatório.pdf", Tipo = "application/pdf", Tamanho = 6,
             Conteudo = [1, 2, 3, 4, 5, 6], TokenPublico = "token-de-teste"
         });
-        var opcoes = new SuporteOpcoes { PayloadMaxBytes = 48_000 };
+        var opcoes = new SuporteOpcoes();
         var envio = Criar(nova, [nova, .. pendentes.Reverse(), resposta, .. antigas.AsEnumerable().Reverse()], 200, opcoes);
 
         Assert.Equal(200, envio.Payload.TotalMensagens);
@@ -43,16 +43,55 @@ public sealed class SuportePayloadLimitesTests
         Assert.EndsWith("… [truncado]", respostaEnviada.Texto);
         Assert.Equal(opcoes.TextoHistoricoMaxChars, respostaEnviada.Texto.Length);
 
+        Assert.Equal(6_000, opcoes.PayloadMaxBytes);
+        Assert.Equal(400, opcoes.TextoHistoricoMaxChars);
         Assert.InRange(envio.Json.Length, 1, opcoes.PayloadMaxBytes);
-        var textoJson = Encoding.UTF8.GetString(envio.Json);
+
+        // Simula o receptor que só lê os primeiros 8 KiB.
+        var prefixo = envio.Json.AsMemory(0, Math.Min(8_192, envio.Json.Length));
+        var textoJson = Encoding.UTF8.GetString(prefixo.Span);
         Assert.Contains("João", textoJson);
-        Assert.Contains("ááá", textoJson);
-        Assert.DoesNotContain("\\u00E1", textoJson);
+        Assert.Contains(nova.Texto, textoJson);
+        Assert.DoesNotContain("\\u00", textoJson);
         Assert.DoesNotContain("AQIDBAUG", textoJson);
-        using var doc = JsonDocument.Parse(envio.Json);
-        var anexo = Assert.Single(doc.RootElement.GetProperty("mensagens")[9].GetProperty("anexos").EnumerateArray());
+        using var doc = JsonDocument.Parse(prefixo);
+        var objeto = doc.RootElement;
+        Assert.Equal(new[] { "conversaId", "mensagemId", "modo", "usuario", "tela", "versao", "callbackUrl",
+                "totalMensagens", "mensagensEnviadas", "historicoParcial", "mensagemNova", "mensagens" },
+            objeto.EnumerateObject().Select(p => p.Name));
+        Assert.True(prefixo.Span.IndexOf("\"mensagemNova\":"u8) < prefixo.Span.IndexOf("\"mensagens\":"u8));
+        Assert.InRange(envio.MedirBytesEssenciais(), 1, 8_192);
+        var novaJson = objeto.GetProperty("mensagemNova");
+        Assert.Equal(new[] { "id", "autor", "texto", "criadoEm", "anexos" },
+            novaJson.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(nova.Texto, novaJson.GetProperty("texto").GetString());
+        Assert.Equal(200, objeto.GetProperty("totalMensagens").GetInt32());
+        Assert.Equal(10, objeto.GetProperty("mensagensEnviadas").GetInt32());
+        Assert.True(objeto.GetProperty("historicoParcial").GetBoolean());
+        var anexo = Assert.Single(novaJson.GetProperty("anexos").EnumerateArray());
         Assert.Equal(new[] { "id", "nome", "tipo", "tamanho", "url", "urlPublica" },
             anexo.EnumerateObject().Select(p => p.Name));
+    }
+
+    [Fact]
+    public void ReceptorQueSoLeOitoKiBRecebeJsonInteiroComHistoricoGrande()
+    {
+        var antigas = Enumerable.Range(0, 199)
+            .Select(i => CriarMensagem(i, i % 2 == 0 ? "usuario" : "assistente", new string('ç', 1_500))).ToArray();
+        var nova = CriarMensagem(199, "usuario", "Ainda não consegui finalizar a operação. Podem verificar?");
+        var opcoes = new SuporteOpcoes();
+        var envio = Criar(nova, [.. antigas, nova], 200, opcoes);
+        var recebido = envio.Json.AsMemory(0, Math.Min(envio.Json.Length, 8_192));
+
+        Assert.InRange(envio.Json.Length, 1, 6_000);
+        using var documento = JsonDocument.Parse(recebido);
+        var payload = documento.RootElement;
+        Assert.Equal(nova.Texto, payload.GetProperty("mensagemNova").GetProperty("texto").GetString());
+        Assert.Equal(200, payload.GetProperty("totalMensagens").GetInt32());
+        Assert.Equal(envio.Payload.Mensagens.Length, payload.GetProperty("mensagensEnviadas").GetInt32());
+        Assert.True(payload.GetProperty("historicoParcial").GetBoolean());
+        Assert.Contains(envio.Payload.Mensagens, m => m.Id == antigas[^2].Id);
+        Assert.Equal(nova.Id, envio.Payload.Mensagens[^1].Id);
     }
 
     [Fact]
@@ -66,48 +105,89 @@ public sealed class SuportePayloadLimitesTests
         Assert.False(envio.Payload.HistoricoParcial);
     }
 
-    [Fact]
-    public void ReduzContextoPorBytesAntesDeTruncarNova()
+    [Theory]
+    [InlineData(1_720, false)]
+    [InlineData(1_900, true)]
+    public void EncolheCopiaLegadaEContextoPreservandoNovaEResposta(int limite, bool cabePendencia)
     {
-        var antigas = Enumerable.Range(0, 8).Select(i => CriarMensagem(i, "usuario", new string('ç', 1_500))).ToArray();
-        var resposta = CriarMensagem(8, "assistente", new string('à', 1_500));
-        var nova = CriarMensagem(9, "usuario", new string('é', 430));
-        var opcoes = new SuporteOpcoes { PayloadMaxBytes = 1_550 };
-        var envio = Criar(nova, [.. antigas, resposta, nova], 10, opcoes);
+        var antigas = Enumerable.Range(0, 6)
+            .Select(i => CriarMensagem(i, "usuario", new string('ç', 1_500))).ToArray();
+        var resposta = CriarMensagem(6, "assistente", "Orientação enviada.");
+        var pendente = CriarMensagem(7, "usuario", "Informação pendente.");
+        var nova = CriarMensagem(8, "usuario", new string('é', 430));
+        var opcoes = new SuporteOpcoes { PayloadMaxBytes = limite };
+        var envio = Criar(nova, [.. antigas, resposta, pendente, nova], 9, opcoes);
 
         using var doc = JsonDocument.Parse(envio.Json);
         Assert.InRange(envio.Json.Length, 1, opcoes.PayloadMaxBytes);
         Assert.True(envio.Payload.HistoricoParcial);
-        Assert.True(envio.Payload.MensagensEnviadas < 10);
-        Assert.Contains(envio.Payload.Mensagens, m => m.Id == resposta.Id);
-        Assert.Equal(nova.Texto, envio.Payload.Mensagens[^1].Texto);
-        Assert.False(envio.Payload.Mensagens[^1].TextoTruncado);
+        Assert.Equal(9, envio.Payload.TotalMensagens);
+        Assert.Equal(envio.Payload.Mensagens.Length, envio.Payload.MensagensEnviadas);
+        Assert.True(envio.Payload.MensagensEnviadas < 9);
+        Assert.Contains(envio.Payload.Mensagens, m => m.Id == resposta.Id && m.Texto == resposta.Texto);
+        Assert.Equal(cabePendencia, envio.Payload.Mensagens.Any(m => m.Id == pendente.Id));
+        Assert.Equal(nova.Texto, envio.Payload.MensagemNova.Texto);
+        Assert.Equal(nova.Id, envio.Payload.Mensagens[^1].Id);
+        Assert.Equal("[texto completo em mensagemNova]", envio.Payload.Mensagens[^1].Texto);
+        Assert.True(envio.Payload.Mensagens[^1].TextoTruncado);
     }
 
-    [Fact]
-    public void TruncaNovaSomenteAteCaberMesmoComCaracteresMultibyte()
+    [Theory]
+    [InlineData(16_000, false)]
+    [InlineData(16_001, true)]
+    public void EnviaNovidadeAcentuadaAcimaDoOrcamentoSemHistorico(int caracteres, bool truncada)
     {
         var resposta = CriarMensagem(1, "assistente", "OK");
-        var nova = CriarMensagem(2, "usuario", string.Concat(Enumerable.Repeat("á😀", 1_000)));
-        var opcoes = new SuporteOpcoes { PayloadMaxBytes = 1_400 };
+        var nova = CriarMensagem(2, "usuario", new string('á', caracteres));
+        var opcoes = new SuporteOpcoes();
         var envio = Criar(nova, [resposta, nova], 2, opcoes);
 
         using var doc = JsonDocument.Parse(envio.Json);
-        Assert.InRange(envio.Json.Length, 1_388, opcoes.PayloadMaxBytes);
+        var json = doc.RootElement;
+        Assert.True(envio.Json.Length > opcoes.PayloadMaxBytes);
+        Assert.Equal(2, json.GetProperty("totalMensagens").GetInt32());
+        Assert.Equal(0, json.GetProperty("mensagensEnviadas").GetInt32());
+        Assert.True(json.GetProperty("historicoParcial").GetBoolean());
+        Assert.Empty(json.GetProperty("mensagens").EnumerateArray());
+        var texto = json.GetProperty("mensagemNova").GetProperty("texto").GetString();
+        Assert.NotNull(texto);
+        if (truncada)
+        {
+            Assert.EndsWith("… [truncado]", texto);
+            Assert.Equal(opcoes.TextoNovaMaxChars, texto.Length);
+        }
+        else
+        {
+            Assert.Equal(nova.Texto, texto);
+        }
+
+        var posicaoHistorico = envio.Json.AsSpan().IndexOf(",\"mensagens\":"u8);
+        Assert.Equal(posicaoHistorico, envio.MedirBytesEssenciais());
+    }
+
+    [Theory]
+    [InlineData(80)]
+    [InlineData(0)]
+    public void AindaEnviaQuandoMetadadosExcedemLimiteConfigurado(int limite)
+    {
+        var nova = CriarMensagem(0, "usuario", "Olá");
+        var envio = Criar(nova, [nova], 1, new SuporteOpcoes { PayloadMaxBytes = limite });
+        Assert.Equal("Olá", envio.Payload.MensagemNova.Texto);
+        Assert.Empty(envio.Payload.Mensagens);
         Assert.True(envio.Payload.HistoricoParcial);
-        Assert.Equal(2, envio.Payload.MensagensEnviadas);
-        var textoNova = envio.Payload.Mensagens[^1];
-        Assert.True(textoNova.TextoTruncado);
-        Assert.EndsWith("… [truncado]", textoNova.Texto);
-        Assert.DoesNotContain('�', textoNova.Texto);
+        Assert.True(envio.Json.Length > limite);
     }
 
     [Fact]
-    public void SinalizaQuandoNemDadosObrigatoriosCabem()
+    public void MantemTetoQuandoSoAMensagemPrincipalCabe()
     {
-        var nova = CriarMensagem(0, "usuario", "Olá");
-        Assert.Throws<SuportePayloadExcedeLimiteException>(() =>
-            Criar(nova, [nova], 1, new SuporteOpcoes { PayloadMaxBytes = 80 }));
+        var nova = CriarMensagem(0, "usuario", new string('a', 400));
+        var limite = Criar(nova, [nova], 1, new SuporteOpcoes { PayloadMaxBytes = 0 }).Json.Length;
+        var envio = Criar(nova, [nova], 1, new SuporteOpcoes { PayloadMaxBytes = limite });
+
+        Assert.Equal(nova.Texto, envio.Payload.MensagemNova.Texto);
+        Assert.Empty(envio.Payload.Mensagens);
+        Assert.Equal(limite, envio.Json.Length);
     }
 
     [Fact]
