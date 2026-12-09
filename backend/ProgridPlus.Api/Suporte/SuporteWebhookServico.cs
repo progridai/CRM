@@ -91,6 +91,10 @@ internal sealed class SuporteWebhookServico(
                     conversa.Id, mensagem.Id, total, envio.Payload.MensagensEnviadas,
                     envio.Payload.Mensagens.Count(m => m.TextoTruncado), envio.Json.Length);
 
+            if (envio.Payload.Mensagens.Length == 0)
+                logger.LogWarning("Webhook de suporte sem histórico. ConversaId={ConversaId}, MensagemId={MensagemId}, BytesEssenciais={BytesEssenciais}, Bytes={Bytes}, LimiteBytes={LimiteBytes}.",
+                    conversa.Id, mensagem.Id, envio.MedirBytesEssenciais(), envio.Json.Length, opcoes.Value.PayloadMaxBytes);
+
             using var client = clients.CreateClient(NomeHttpClient);
             using var request = new HttpRequestMessage(HttpMethod.Post, opcoes.Value.WebhookUrl);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opcoes.Value.WebhookSecret);
@@ -99,10 +103,6 @@ internal sealed class SuporteWebhookServico(
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             statusHttp = (int)response.StatusCode;
             return response.IsSuccessStatusCode ? null : $"Webhook HTTP {statusHttp}.";
-        }
-        catch (SuportePayloadExcedeLimiteException)
-        {
-            return "Os dados obrigatórios do webhook não cabem no limite configurado.";
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
