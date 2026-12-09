@@ -603,7 +603,7 @@ public sealed class NegocioComando
 
         var atividades = rows.Select(row => new AtividadeDto(
             row.PublicId, row.Tipo, row.Titulo, row.Descricao, row.OcorridoEm,
-            usuarioNome, publicIds[row.NegocioId])).ToArray();
+            usuarioNome, publicIds[row.NegocioId], usuarioLogadoId.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToArray();
 
         await tx.CommitAsync(ct);
         return atividades;

@@ -221,12 +221,13 @@ public sealed class NegociosConsulta
             a.descricao AS Descricao,
             a.ocorrido_em AS OcorridoEm,
             u.nome AS NomeUsuario,
-            n.public_id AS NegocioPublicId
+            n.public_id AS NegocioPublicId,
+            a.usuario_id::text AS UsuarioId
         FROM crm.atividade a
         INNER JOIN seguranca.usuario u ON u.id = a.usuario_id
         INNER JOIN crm.negocio n ON n.id = a.negocio_id
         WHERE n.public_id = ANY(@NegocioIds)
-        ORDER BY a.ocorrido_em DESC;
+        ORDER BY a.ocorrido_em DESC, a.id DESC;
         """;
 
     public async Task<IReadOnlyList<AtividadeDto>> ListarAtividadesAsync(Guid[] negocioIds, CancellationToken ct = default)

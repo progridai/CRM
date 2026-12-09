@@ -8,6 +8,7 @@ import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
 import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
+import { agruparAtividades } from './agrupamentoAtividades';
 
 interface KanbanBoardProps {
   etapas: EtapaDto[];
@@ -104,8 +105,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
   const { getWhatsAppLink } = useWhatsAppLink();
   const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
-  const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[]>([]);
+  const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[] | null>(null);
   const [loadingAtividades, setLoadingAtividades] = useState(false);
+  const consultaAtividades = useRef<AbortController | null>(null);
   const [panelMode, setPanelMode] = useState<'history' | 'menu' | 'create' | 'quick'>('history');
   const [selectedNegocioIds, setSelectedNegocioIds] = useState<Set<string>>(() => new Set());
   const [destinoListaAberta, setDestinoListaAberta] = useState(false);
@@ -164,6 +166,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
       return [codigo, { grupos, totalValor: coluna.totalValor, quantidade: coluna.quantidade }] as const;
     }));
   }, [negocios, etapas, sortMode, primeiroMesRecente]);
+
+  const atividadesAgrupadas = useMemo(() => groupAtividades ? agruparAtividades(groupAtividades) : null, [groupAtividades]);
+  useEffect(() => () => consultaAtividades.current?.abort(), []);
 
   const [panelAnchor, setPanelAnchor] = useState({ x: 0, y: 0 });
 
@@ -234,6 +239,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
   ) => {
     e.stopPropagation();
     if (enviandoAtividade.current) return;
+    consultaAtividades.current?.abort();
     if (openGroup === chave && panelMode === mode) {
       setOpenGroup(null);
       return;
@@ -255,15 +261,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
       return;
     }
 
-    setGroupAtividades([]);
+    const consulta = new AbortController();
+    consultaAtividades.current = consulta;
+    setGroupAtividades(null);
     setLoadingAtividades(true);
     try {
-      const data = await listarAtividades(ids);
-      setGroupAtividades(data);
+      const data = await listarAtividades(ids, consulta.signal);
+      if (!consulta.signal.aborted) setGroupAtividades(data);
     } catch (err) {
-      console.error(err);
+      if (!consulta.signal.aborted) console.error(err);
     } finally {
-      setLoadingAtividades(false);
+      if (!consulta.signal.aborted) setLoadingAtividades(false);
     }
   };
 
@@ -569,8 +577,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                           ? 'Registrar atividade rápida'
                                           : 'Cadastrar atividade'}
                                     </span>
-                                    {panelMode === 'history' && (
-                                      <span className="bg-indigo-50 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded-full text-[10px] font-bold border border-indigo-100 dark:border-indigo-800/60">{totalAtividades}</span>
+                                    {panelMode === 'history' && atividadesAgrupadas && (
+                                      <span className="bg-indigo-50 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded-full text-[10px] font-bold border border-indigo-100 dark:border-indigo-800/60">{atividadesAgrupadas.length}</span>
                                     )}
                                   </div>
                                   <div className="flex items-center">
@@ -598,13 +606,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                     <div className="flex items-center justify-center py-4">
                                       <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
                                     </div>
-                                  ) : groupAtividades.length === 0 ? (
+                                  ) : !atividadesAgrupadas?.length ? (
                                     <div className="text-center py-4">
                                       <span className="text-xs text-slate-500">Nenhuma atividade registrada</span>
                                     </div>
                                   ) : (
                                     <div className="shrink-0 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-                                      {groupAtividades.map(ativ => (
+                                      {atividadesAgrupadas.map(({ atividade: ativ, negocios: destinos }) => (
                                         <div key={ativ.publicId} className="relative flex items-start gap-2.5 px-3 py-2.5">
                                           <div className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
                                             ativ.tipo === 'whatsapp' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400' :
@@ -629,6 +637,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                             <p className="mt-1 truncate text-[9px] text-slate-400">
                                               {ativ.tipo.charAt(0).toUpperCase() + ativ.tipo.slice(1)} · {ativ.nomeUsuario}
                                             </p>
+                                            {destinos.length > 1 && (
+                                              <span
+                                                className="relative z-10 mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                                                title={grupo.filter(item => destinos.includes(item.publicId)).map(item => {
+                                                  const competencia = `${String(item.competenciaMes).padStart(2, '0')}/${item.competenciaAno}`;
+                                                  return item.referencia ? `${competencia} · ${item.referencia}` : competencia;
+                                                }).join(', ')}
+                                              >
+                                                Lançada em {destinos.length} negócios
+                                              </span>
+                                            )}
                                           </div>
                                         </div>
                                       ))}
