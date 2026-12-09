@@ -8,6 +8,7 @@ import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
 import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
+import { agruparAtividades } from './agrupamentoAtividades';
 
 interface KanbanBoardProps {
   etapas: EtapaDto[];
@@ -45,6 +46,24 @@ function resumirCompetenciasAntigas(grupo: NegocioDto[], primeiroMesRecente: num
     maisAntiga = Math.min(maisAntiga, periodo);
   }
   return { quantidade: competencias.size, maisAntiga };
+}
+
+function SeloAtividadeAgrupada({ grupo, destinos }: { grupo: NegocioDto[]; destinos: string[] }) {
+  const referencias = grupo.filter(item => destinos.includes(item.publicId)).map(item => {
+    const competencia = `${String(item.competenciaMes).padStart(2, '0')}/${item.competenciaAno}`;
+    return item.referencia ? `${competencia} · ${item.referencia}` : competencia;
+  }).join(', ');
+
+  return (
+    <span
+      role="img"
+      aria-label={`Lançada em ${destinos.length} negócios: ${referencias}`}
+      title={referencias}
+      className="relative z-10 shrink-0 rounded bg-indigo-50 px-1 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+    >
+      ×{destinos.length}
+    </span>
+  );
 }
 
 function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: string }) {
@@ -104,8 +123,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
   const { getWhatsAppLink } = useWhatsAppLink();
   const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
-  const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[]>([]);
+  const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[] | null>(null);
   const [loadingAtividades, setLoadingAtividades] = useState(false);
+  const consultaAtividades = useRef<AbortController | null>(null);
   const [panelMode, setPanelMode] = useState<'history' | 'menu' | 'create' | 'quick'>('history');
   const [selectedNegocioIds, setSelectedNegocioIds] = useState<Set<string>>(() => new Set());
   const [destinoListaAberta, setDestinoListaAberta] = useState(false);
@@ -164,6 +184,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
       return [codigo, { grupos, totalValor: coluna.totalValor, quantidade: coluna.quantidade }] as const;
     }));
   }, [negocios, etapas, sortMode, primeiroMesRecente]);
+
+  const atividadesAgrupadas = useMemo(() => groupAtividades ? agruparAtividades(groupAtividades) : null, [groupAtividades]);
+  useEffect(() => () => consultaAtividades.current?.abort(), []);
 
   const [panelAnchor, setPanelAnchor] = useState({ x: 0, y: 0 });
 
@@ -234,6 +257,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
   ) => {
     e.stopPropagation();
     if (enviandoAtividade.current) return;
+    consultaAtividades.current?.abort();
     if (openGroup === chave && panelMode === mode) {
       setOpenGroup(null);
       return;
@@ -255,15 +279,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
       return;
     }
 
-    setGroupAtividades([]);
+    const consulta = new AbortController();
+    consultaAtividades.current = consulta;
+    setGroupAtividades(null);
     setLoadingAtividades(true);
     try {
-      const data = await listarAtividades(ids);
-      setGroupAtividades(data);
+      const data = await listarAtividades(ids, consulta.signal);
+      if (!consulta.signal.aborted) setGroupAtividades(data);
     } catch (err) {
-      console.error(err);
+      if (!consulta.signal.aborted) console.error(err);
     } finally {
-      setLoadingAtividades(false);
+      if (!consulta.signal.aborted) setLoadingAtividades(false);
     }
   };
 
@@ -598,13 +624,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                     <div className="flex items-center justify-center py-4">
                                       <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
                                     </div>
-                                  ) : groupAtividades.length === 0 ? (
+                                  ) : !atividadesAgrupadas?.length ? (
                                     <div className="text-center py-4">
                                       <span className="text-xs text-slate-500">Nenhuma atividade registrada</span>
                                     </div>
                                   ) : (
                                     <div className="shrink-0 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-                                      {groupAtividades.map(ativ => (
+                                      {atividadesAgrupadas.map(({ atividade: ativ, negocios: destinos }) => (
                                         <div key={ativ.publicId} className="relative flex items-start gap-2.5 px-3 py-2.5">
                                           <div className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
                                             ativ.tipo === 'whatsapp' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400' :
@@ -620,7 +646,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
 
                                           <div className="min-w-0 flex-1">
                                             <div className="flex items-start justify-between gap-2">
-                                              <h4 className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{ativ.titulo}</h4>
+                                              <div className="flex min-w-0 items-center gap-1.5">
+                                                <h4 className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{ativ.titulo}</h4>
+                                                {destinos.length > 1 && <SeloAtividadeAgrupada grupo={grupo} destinos={destinos} />}
+                                              </div>
                                               <time className="shrink-0 text-[9px] font-medium text-slate-400">
                                                 {new Date(ativ.ocorridoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
                                               </time>
@@ -636,24 +665,25 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                   )
                                 ) : panelMode === 'menu' ? (
                                   <div className="flex flex-col gap-1.5">
-                                    {!primeiro.oculto && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setOpenGroup(null);
-                                          onOpenWhatsApp(primeiro);
-                                        }}
-                                        className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/70 dark:hover:border-emerald-900 dark:hover:bg-emerald-950/30"
-                                      >
-                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
-                                          <MessageCircle className="h-4 w-4" />
-                                        </span>
-                                        <span className="min-w-0 flex-1">
-                                          <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Enviar mensagem inicial</span>
-                                          <span className="mt-0.5 block text-[10px] text-slate-400">Dispare o template oficial pelo WhatsApp.</span>
-                                        </span>
-                                      </button>
-                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        keepPanelPosition();
+                                        setActivityError(null);
+                                        setSelectedNegocioIds(new Set(ids));
+                                        setDestinoListaAberta(false);
+                                        setPanelMode('quick');
+                                      }}
+                                      className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
+                                    >
+                                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
+                                        <MessageSquare className="h-4 w-4" />
+                                      </span>
+                                      <span className="min-w-0 flex-1">
+                                        <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Registrar atividade rápida</span>
+                                        <span className="mt-0.5 block text-[10px] text-slate-400">Use um atalho e registre com um clique.</span>
+                                      </span>
+                                    </button>
 
                                     <button
                                       type="button"
@@ -678,25 +708,24 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                       </span>
                                     </button>
 
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        keepPanelPosition();
-                                        setActivityError(null);
-                                        setSelectedNegocioIds(new Set(ids));
-                                        setDestinoListaAberta(false);
-                                        setPanelMode('quick');
-                                      }}
-                                      className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-slate-200 hover:bg-slate-50 dark:hover:border-slate-700 dark:hover:bg-slate-800/60"
-                                    >
-                                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400">
-                                        <MessageSquare className="h-4 w-4" />
-                                      </span>
-                                      <span className="min-w-0 flex-1">
-                                        <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Registrar atividade rápida</span>
-                                        <span className="mt-0.5 block text-[10px] text-slate-400">Use um atalho e registre com um clique.</span>
-                                      </span>
-                                    </button>
+                                    {!primeiro.oculto && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setOpenGroup(null);
+                                          onOpenWhatsApp(primeiro);
+                                        }}
+                                        className="flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-2.5 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/70 dark:hover:border-emerald-900 dark:hover:bg-emerald-950/30"
+                                      >
+                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                          <MessageCircle className="h-4 w-4" />
+                                        </span>
+                                        <span className="min-w-0 flex-1">
+                                          <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">Enviar WhatsApp</span>
+                                          <span className="mt-0.5 block text-[10px] text-slate-400">Dispare o template oficial pelo WhatsApp.</span>
+                                        </span>
+                                      </button>
+                                    )}
                                   </div>
                                 ) : panelMode === 'quick' ? (
                                   <div className="flex flex-col gap-3">

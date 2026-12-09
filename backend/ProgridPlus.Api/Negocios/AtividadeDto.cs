@@ -7,5 +7,6 @@ public record AtividadeDto(
     string? Descricao,
     DateTime OcorridoEm,
     string NomeUsuario,
-    Guid NegocioPublicId
+    Guid NegocioPublicId,
+    string? UsuarioId = null
 );

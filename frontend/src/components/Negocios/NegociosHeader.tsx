@@ -9,6 +9,7 @@ import {
   computeIndicators,
   DEFAULT_NEGOCIOS_FILTERS,
   NEGOCIOS_OCULTOS,
+  NEGOCIOS_SEM_MES,
   formatarPeriodo,
   getCompetenceValue,
   type NegociosFilters,
@@ -19,9 +20,10 @@ interface NegociosHeaderProps {
   setViewMode: (mode: ViewMode) => void;
   onNovoNegocio: () => void;
   negocios: NegocioDto[];
-  todosNegocios: NegocioDto[];
+  negociosDoRecorte: NegocioDto[];
   filters: NegociosFilters;
   mesesCobranca: string[];
+  estadoMeses: 'carregando' | 'erro' | 'pronto';
   onFiltersChange: (filters: Partial<NegociosFilters>) => void;
   onLimparFiltros: () => void;
   sortMode: NegociosSort;
@@ -34,9 +36,10 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
   setViewMode,
   onNovoNegocio,
   negocios,
-  todosNegocios,
+  negociosDoRecorte,
   filters,
   mesesCobranca,
+  estadoMeses,
   onFiltersChange,
   onLimparFiltros,
   sortMode,
@@ -47,28 +50,28 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
   const painelId = useId();
   const botaoMaisFiltros = useRef<HTMLButtonElement>(null);
   const ind = useMemo(() => computeIndicators(negocios), [negocios]);
-  const etiquetas = useMemo(() => listarEtiquetasDosNegocios(todosNegocios), [todosNegocios]);
+  const etiquetas = useMemo(() => listarEtiquetasDosNegocios(negociosDoRecorte), [negociosDoRecorte]);
 
   const competenceOptions = useMemo(
-    () => [...new Set(todosNegocios.map(getCompetenceValue))].sort().reverse(),
-    [todosNegocios],
+    () => [...new Set(negociosDoRecorte.map(getCompetenceValue))].sort().reverse(),
+    [negociosDoRecorte],
   );
 
   const datasFimCobranca = useMemo(
-    () => [...new Set(todosNegocios.map(negocio => negocio.dataFimCobranca).filter(data => data != null))].sort().reverse(),
-    [todosNegocios],
+    () => [...new Set(negociosDoRecorte.map(negocio => negocio.dataFimCobranca).filter(data => data != null))].sort().reverse(),
+    [negociosDoRecorte],
   );
 
   const originOptions = useMemo(
-    () => [...new Set(todosNegocios.map((negocio) => negocio.origem).filter(Boolean) as string[])]
+    () => [...new Set(negociosDoRecorte.map((negocio) => negocio.origem).filter(Boolean) as string[])]
       .sort((a, b) => a.localeCompare(b, 'pt-BR')),
-    [todosNegocios],
+    [negociosDoRecorte],
   );
 
   const ownerOptions = useMemo(
-    () => [...new Set(todosNegocios.map((negocio) => negocio.nomeOperador).filter(Boolean) as string[])]
+    () => [...new Set(negociosDoRecorte.map((negocio) => negocio.nomeOperador).filter(Boolean) as string[])]
       .sort((a, b) => a.localeCompare(b, 'pt-BR')),
-    [todosNegocios],
+    [negociosDoRecorte],
   );
 
   const filtrosOcultosAtivos: { nome: string; valor: string; limpar: Partial<NegociosFilters> }[] = [];
@@ -96,7 +99,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
     filtrosOcultosAtivos.push({ nome: 'Etiqueta', valor: nome, limpar: { etiqueta: padrao.etiqueta } });
   }
   const podeLimpar = filtrosOcultosAtivos.length > 0 || Boolean(filters.search)
-    || filters.mesCobranca !== (mesesCobranca[0] ?? padrao.mesCobranca);
+    || filters.mesCobranca !== (mesesCobranca[0] ?? NEGOCIOS_SEM_MES);
 
   return (
     <div className="flex flex-col gap-5 w-full mb-6">
@@ -119,10 +122,17 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
             <span className="whitespace-nowrap text-xs text-slate-500 dark:text-slate-400">Mês de Cobrança</span>
             <select
               aria-label="Filtrar por mês de cobrança"
-              value={filters.mesCobranca}
+              value={estadoMeses === 'pronto' ? filters.mesCobranca : ''}
+              disabled={estadoMeses !== 'pronto'}
               onChange={(event) => onFiltersChange({ mesCobranca: event.target.value })}
               className="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus-visible:outline-indigo-500 dark:[color-scheme:dark] cursor-pointer"
             >
+              {estadoMeses !== 'pronto' && (
+                <option value="">{estadoMeses === 'carregando' ? 'Carregando meses…' : 'Meses indisponíveis'}</option>
+              )}
+              {estadoMeses === 'pronto' && mesesCobranca.length === 0 && (
+                <option value={NEGOCIOS_SEM_MES}>Sem mês de cobrança</option>
+              )}
               <option value="Todos">Todos</option>
               {mesesCobranca.map((periodo) => (
                 <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>
@@ -226,6 +236,9 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
                 className="text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus-visible:outline-indigo-500 dark:[color-scheme:dark] cursor-pointer"
               >
                 <option value="Todas">Todas</option>
+                {filters.competence !== padrao.competence && !competenceOptions.includes(filters.competence) && (
+                  <option value={filters.competence}>{formatarPeriodo(filters.competence)}</option>
+                )}
                 {competenceOptions.map((periodo) => (
                   <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>
                 ))}
@@ -242,6 +255,10 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
               >
                 <option value="Todas">Todas</option>
                 <option value="Sem data">Sem data</option>
+                {filters.fimCobranca !== padrao.fimCobranca && filters.fimCobranca !== 'Sem data'
+                  && !datasFimCobranca.includes(filters.fimCobranca) && (
+                  <option value={filters.fimCobranca}>{formatarData(filters.fimCobranca)}</option>
+                )}
                 {datasFimCobranca.map(data => <option key={data} value={data}>{formatarData(data)}</option>)}
               </select>
             </label>
@@ -261,6 +278,9 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
                 className="max-w-36 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-transparent focus-visible:outline-indigo-500 dark:[color-scheme:dark] cursor-pointer"
               >
                 <option value="Todos">Todos</option>
+                {filters.owner !== padrao.owner && !ownerOptions.includes(filters.owner) && (
+                  <option value={filters.owner}>{filters.owner}</option>
+                )}
                 {ownerOptions.map((owner) => (
                   <option key={owner} value={owner}>{owner}</option>
                 ))}

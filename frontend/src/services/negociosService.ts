@@ -96,12 +96,21 @@ export async function listarMesesCobrancaNegocios(signal?: AbortSignal): Promise
 }
 
 export async function listarNegocios(
-  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean },
+  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean; recorte?: 'ocultos' | 'sem-mes' },
 ): Promise<NegocioDto[]> {
   const { data } = await api.get<NegocioDto[]>('/api/negocios', {
     signal,
-    params: { mesCobranca: mesCobranca || undefined, incluirOcultos: opcoes?.incluirOcultos || undefined },
+    params: {
+      mesCobranca: mesCobranca || undefined,
+      incluirOcultos: opcoes?.incluirOcultos || undefined,
+      recorte: opcoes?.recorte,
+    },
   });
+  return data;
+}
+
+export async function listarCarteiraCliente(publicId: string, signal?: AbortSignal): Promise<NegocioDto[]> {
+  const { data } = await api.get<NegocioDto[]>(`/api/negocios/${encodeURIComponent(publicId)}/carteira-cliente`, { signal });
   return data;
 }
 
@@ -136,6 +145,7 @@ export interface AtividadeDto {
   ocorridoEm: string;
   nomeUsuario: string;
   negocioPublicId: string;
+  usuarioId?: string;
 }
 
 export interface RegistrarAtividadePayload {
@@ -144,9 +154,10 @@ export interface RegistrarAtividadePayload {
   descricao?: string;
 }
 
-export async function listarAtividades(negocioIds: string[]): Promise<AtividadeDto[]> {
+export async function listarAtividades(negocioIds: string[], signal?: AbortSignal): Promise<AtividadeDto[]> {
   const { data } = await api.get<AtividadeDto[]>('/api/negocios/atividades', {
-    params: { negocioIds: negocioIds.join(',') }
+    params: { negocioIds: negocioIds.join(',') },
+    signal,
   });
   return data;
 }

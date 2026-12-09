@@ -34,8 +34,33 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-09',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Contagem no histórico de atividades',
+        texto: 'O total no topo do histórico agora conta todas as atividades do cartão. Cada linha agrupada mostra ao lado quantos lançamentos reúne.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Menu do botão + reorganizado',
+        texto: 'No cartão de Negócios, o menu do botão + agora começa por Registrar atividade rápida, depois Cadastrar atividade e por último Enviar WhatsApp.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Tela de Negócios abre mais rápido',
+        texto: 'A tela abre no mês de cobrança mais recente e carrega só os negócios desse mês. Você ainda pode escolher outro mês, Todos ou Ocultos.',
+      },
+    ],
+  },
+  {
     data: '2026-12-08',
     itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Histórico de atividades sem repetições',
+        texto: 'Quando a mesma atividade é lançada para vários negócios do cliente, ela aparece uma vez no histórico do cartão, com a indicação de quantos negócios receberam o lançamento.',
+      },
       {
         categoria: 'correcao',
         titulo: 'Aviso de modelo no envio em massa do WhatsApp',
