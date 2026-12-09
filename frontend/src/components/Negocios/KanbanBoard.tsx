@@ -48,6 +48,24 @@ function resumirCompetenciasAntigas(grupo: NegocioDto[], primeiroMesRecente: num
   return { quantidade: competencias.size, maisAntiga };
 }
 
+function SeloAtividadeAgrupada({ grupo, destinos }: { grupo: NegocioDto[]; destinos: string[] }) {
+  const referencias = grupo.filter(item => destinos.includes(item.publicId)).map(item => {
+    const competencia = `${String(item.competenciaMes).padStart(2, '0')}/${item.competenciaAno}`;
+    return item.referencia ? `${competencia} · ${item.referencia}` : competencia;
+  }).join(', ');
+
+  return (
+    <span
+      role="img"
+      aria-label={`Lançada em ${destinos.length} negócios: ${referencias}`}
+      title={referencias}
+      className="relative z-10 shrink-0 rounded bg-indigo-50 px-1 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300"
+    >
+      ×{destinos.length}
+    </span>
+  );
+}
+
 function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: string }) {
   const texto = useRef<HTMLParagraphElement>(null);
   const descricaoId = useId();
@@ -630,11 +648,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                             <div className="flex items-start justify-between gap-2">
                                               <div className="flex min-w-0 items-center gap-1.5">
                                                 <h4 className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{ativ.titulo}</h4>
-                                                {destinos.length > 1 && (
-                                                  <span className="shrink-0 rounded bg-indigo-50 px-1 py-0.5 text-[10px] font-semibold leading-none tabular-nums text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                                                    ×{destinos.length}
-                                                  </span>
-                                                )}
+                                                {destinos.length > 1 && <SeloAtividadeAgrupada grupo={grupo} destinos={destinos} />}
                                               </div>
                                               <time className="shrink-0 text-[9px] font-medium text-slate-400">
                                                 {new Date(ativ.ocorridoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
@@ -644,17 +658,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                             <p className="mt-1 truncate text-[9px] text-slate-400">
                                               {ativ.tipo.charAt(0).toUpperCase() + ativ.tipo.slice(1)} · {ativ.nomeUsuario}
                                             </p>
-                                            {destinos.length > 1 && (
-                                              <span
-                                                className="relative z-10 mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300"
-                                                title={grupo.filter(item => destinos.includes(item.publicId)).map(item => {
-                                                  const competencia = `${String(item.competenciaMes).padStart(2, '0')}/${item.competenciaAno}`;
-                                                  return item.referencia ? `${competencia} · ${item.referencia}` : competencia;
-                                                }).join(', ')}
-                                              >
-                                                Lançada em {destinos.length} negócios
-                                              </span>
-                                            )}
                                           </div>
                                         </div>
                                       ))}
