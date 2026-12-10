@@ -16,6 +16,7 @@ import { AssertivaFicha } from '../Assertiva/AssertivaFicha';
 import { DiscadorVoipChamada } from './DiscadorVoipChamada';
 import { ResponsavelAtualNegocio } from './ResponsavelAtualNegocio';
 import { ValorDoNegocio } from './ValorDoNegocio';
+import { OrigemDoNegocio } from './OrigemDoNegocio';
 import { ObservacoesDoNegocio } from './ObservacoesDoNegocio';
 import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 
@@ -506,13 +507,12 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   onAtualizado={recarregarNegocioEHistorico}
                 />
 
-                {/* Origem */}
-                <div className="col-span-2 flex min-w-0 flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Origem</span>
-                  <span className="mt-0.5 whitespace-normal break-words text-xs font-medium leading-5 text-slate-800 dark:text-slate-200">
-                    {negocio.origem || '—'}
-                  </span>
-                </div>
+                <OrigemDoNegocio
+                  key={`origem-${negocio.publicId}`}
+                  negocio={negocio}
+                  podeAlterar={user?.isAdmin === true}
+                  onAtualizado={recarregarNegocioEHistorico}
+                />
 
                 {/* Mudar Etapa do Pipeline */}
                 <label className="flex flex-col col-span-2 mt-2">

@@ -15,6 +15,7 @@ import { WhatsAppEnvioRapidoModal } from '../components/WhatsApp/WhatsAppEnvioRa
 import {
   filterNegocios,
   DEFAULT_NEGOCIOS_FILTERS,
+  manterOrigensDoRecorte,
   parametrosCarteira,
   resolverFiltrosNegocios,
   type NegociosFilters,
@@ -102,6 +103,11 @@ export const NegociosPage: React.FC = () => {
       try {
         const itens = await listarNegocios(consulta.signal, mesCobranca, opcoes);
         if (consulta.signal.aborted) return;
+        setFiltrosEscolhidos(atuais => {
+          if (!atuais.origins?.length) return atuais;
+          const origins = manterOrigensDoRecorte(atuais.origins, itens);
+          return origins === atuais.origins ? atuais : { ...atuais, origins };
+        });
         setCarteira({ mes, itens });
         setErroCarteira(undefined);
       } catch {

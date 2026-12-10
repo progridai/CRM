@@ -68,6 +68,11 @@ public class NegociosController : ControllerBase
         return carteira.Any(negocio => negocio.PublicId == publicId) ? Ok(carteira) : NotFound();
     }
 
+    [HttpGet("origens")]
+    [Authorize(Policy = "Administrador")]
+    public async Task<IActionResult> ListarOrigens(CancellationToken ct) =>
+        Ok(await _consulta.ListarOrigensAsync(ct));
+
     [HttpGet("meses-cobranca")]
     public async Task<IActionResult> ListarMesesCobranca(CancellationToken ct)
     {
@@ -187,6 +192,27 @@ public class NegociosController : ControllerBase
         catch (ArgumentException ex)
         {
             return UnprocessableEntity(new { message = ex.Message });
+        }
+    }
+
+    [HttpPatch("{publicId:guid}/origem")]
+    [Authorize(Policy = "Administrador")]
+    public async Task<IActionResult> AlterarOrigem(
+        [FromRoute] Guid publicId,
+        [FromBody] AlterarOrigemCommand cmd,
+        CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioLogadoId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        try
+        {
+            var encontrado = await _comando.AlterarOrigemAsync(publicId, cmd.Origem, usuarioLogadoId, ct);
+            return encontrado ? NoContent() : NotFound(new { message = "Negócio não encontrado." });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
         }
     }
 

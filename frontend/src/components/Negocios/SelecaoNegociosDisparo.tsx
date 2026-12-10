@@ -19,7 +19,7 @@ function FiltroEstipulante({ opcoes, valor, onChange }: {
   const campoBusca = useRef<HTMLInputElement>(null);
   const painelId = useId();
   const resumoId = useId();
-  const resumo = valor || todosEstipulantes;
+  const resumo = valor ? (opcoes.includes(valor) ? valor : 'Estipulante indisponível') : todosEstipulantes;
   const termo = busca.trim().toLocaleLowerCase('pt-BR');
   const resultados = opcoes.filter((opcao) => opcao.toLocaleLowerCase('pt-BR').includes(termo));
 

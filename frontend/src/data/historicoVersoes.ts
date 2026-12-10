@@ -34,6 +34,16 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-10',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolha os telefones no envio rápido de WhatsApp',
+        texto: 'Ao enviar uma mensagem pelo cartão do negócio, o telefone principal já vem marcado. Você pode escolher outros números do cliente, ver as observações de cada um e conferir o resultado por telefone.',
+      },
+    ],
+  },
+  {
     data: '2026-12-09',
     itens: [
       {
@@ -50,6 +60,11 @@ export const historicoVersoes: Versao[] = [
         categoria: 'melhoria',
         titulo: 'Exclua atividades lançadas por engano',
         texto: 'Quem registrou a atividade ou um administrador pode excluí-la. Informe o motivo na confirmação. A exclusão fica registrada no histórico do negócio.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Corrija o estipulante pela ficha do negócio',
+        texto: 'Administradores podem editar o campo Origem na ficha, escolhendo um estipulante da lista ou digitando um novo. A alteração aparece no histórico.',
       },
       {
         categoria: 'melhoria',

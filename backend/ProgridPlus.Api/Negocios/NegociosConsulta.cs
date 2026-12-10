@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
 
@@ -249,6 +251,24 @@ public sealed class NegociosConsulta
         var rows = await conn.QueryAsync<string>(
             new CommandDefinition(QueryMesesCobranca, cancellationToken: ct));
         return rows.AsList();
+    }
+
+    public async Task<IReadOnlyList<string>> ListarOrigensAsync(CancellationToken ct)
+    {
+        await using var conn = new NpgsqlConnection(_connectionString);
+        var origens = await conn.QueryAsync<string>(new CommandDefinition(
+            """
+            SELECT DISTINCT origem FROM crm.negocio
+            WHERE ativo AND deleted_at IS NULL AND origem IS NOT NULL;
+            """, cancellationToken: ct));
+
+        var comparador = StringComparer.Create(CultureInfo.GetCultureInfo("pt-BR"), ignoreCase: true);
+        return origens.Select(origem => Regex.Replace(origem.Trim(), @"\s+", " "))
+            .Where(origem => origem.Length > 0)
+            .Order(StringComparer.Ordinal)
+            .Distinct(comparador)
+            .Order(comparador)
+            .ToArray();
     }
 
     public Task<IReadOnlyList<NegocioListaDto>> ListarNegociosAsync(

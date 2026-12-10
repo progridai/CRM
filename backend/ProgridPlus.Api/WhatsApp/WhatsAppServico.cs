@@ -211,6 +211,7 @@ public sealed partial class WhatsAppServico
         CancellationToken ct = default)
     {
         var ids = ValidarNegocios(request.NegocioIds);
+        ValidarSelecaoTelefones(request, ids, paraEnvio: false);
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(ct);
         await ValidarNegociosVisiveisAsync(connection, ids, request, ct);
@@ -232,6 +233,7 @@ public sealed partial class WhatsAppServico
         if (titulo.Length > 200)
             throw new ArgumentException("O título da campanha deve ter no máximo 200 caracteres.");
         var idsSolicitados = ValidarNegocios(request.NegocioIds);
+        ValidarSelecaoTelefones(request, idsSolicitados, paraEnvio: true);
         await using var connection = new NpgsqlConnection(_connectionString);
         await connection.OpenAsync(ct);
         await ValidarNegociosVisiveisAsync(connection, idsSolicitados, request, ct);
@@ -248,102 +250,130 @@ public sealed partial class WhatsAppServico
             ? "individual"
             : "massa";
 
-        long disparoId;
-        Guid disparoPublicId;
+        // O fornecedor só informa o resultado da campanha. Registre uma campanha por telefone
+        // escolhido no envio individual para preservar os resultados de forma independente.
+        var individualComTelefones = request.Telefones is not null;
+        var campanhas = SepararCampanhas(preparacao, individualComTelefones);
+        var disparos = new List<DisparoCriadoRow>(campanhas.Count);
         await using (var transaction = await connection.BeginTransactionAsync(ct))
         {
-            try
-            {
-                const string inserirDisparo = """
-                    INSERT INTO crm.whatsapp_disparo (
-                        integracao_id, tipo, titulo, template, template_language, status,
-                        usuario_id, usuario_nome, total_selecionados, total_destinatarios, total_excluidos,
-                        endpoint_fornecedor)
-                    VALUES (
-                        @IntegracaoId, @Tipo, @Titulo, @Template, @TemplateLanguage, 'pendente',
-                        @UsuarioId, @UsuarioNome, @TotalSelecionados, @TotalDestinatarios, @TotalExcluidos,
-                        @EndpointFornecedor)
-                    RETURNING id AS Id, public_id AS PublicId;
-                    """;
-                var disparo = await connection.QuerySingleAsync<DisparoCriadoRow>(new CommandDefinition(
-                    inserirDisparo,
-                    new
-                    {
-                        configuracao.IntegracaoId,
-                        Tipo = tipo,
-                        Titulo = titulo,
-                        Template = template.Nome,
-                        TemplateLanguage = template.Idioma,
-                        UsuarioId = usuarioId,
-                        UsuarioNome = usuarioNome,
-                        TotalSelecionados = idsSolicitados.Length,
-                        TotalDestinatarios = preparacao.Destinatarios.Count,
-                        TotalExcluidos = preparacao.Excluidos.Count,
-                        EndpointFornecedor = new Uri(
-                            new Uri(configuracao.BaseUrl.TrimEnd('/') + "/"),
-                            configuracao.EndpointDisparo.TrimStart('/')).ToString(),
-                    },
-                    transaction,
-                    cancellationToken: ct));
-
-                disparoId = disparo.Id;
-                disparoPublicId = disparo.PublicId;
-
-                const string inserirDestinatario = """
-                    INSERT INTO crm.whatsapp_disparo_destinatario (
-                        disparo_id, negocio_id, nome, numero, mensagem, variaveis, status, erro)
-                    VALUES (
-                        @DisparoId, @NegocioId, @Nome, @Numero, @Mensagem,
-                        CAST(@Variaveis AS jsonb), @Status, @Erro);
-                    """;
-
-                foreach (var destinatario in preparacao.Destinatarios)
-                {
-                    await connection.ExecuteAsync(new CommandDefinition(
-                        inserirDestinatario,
-                        new
-                        {
-                            DisparoId = disparoId,
-                            destinatario.NegocioId,
-                            destinatario.Nome,
-                            destinatario.Numero,
-                            destinatario.Mensagem,
-                            Variaveis = JsonSerializer.Serialize(destinatario.Variaveis),
-                            Status = "pendente",
-                            Erro = (string?)null,
-                        },
-                        transaction,
-                        cancellationToken: ct));
-                }
-
-                foreach (var excluido in preparacao.Excluidos)
-                {
-                    await connection.ExecuteAsync(new CommandDefinition(
-                        inserirDestinatario,
-                        new
-                        {
-                            DisparoId = disparoId,
-                            excluido.NegocioId,
-                            excluido.Nome,
-                            Numero = excluido.Numero,
-                            Mensagem = (string?)null,
-                            Variaveis = "{}",
-                            Status = "ignorado",
-                            Erro = excluido.Motivo,
-                        },
-                        transaction,
-                        cancellationToken: ct));
-                }
-
-                await transaction.CommitAsync(ct);
-            }
-            catch
-            {
-                await transaction.RollbackAsync(CancellationToken.None);
-                throw;
-            }
+            foreach (var campanha in campanhas)
+                disparos.Add(await RegistrarDisparoAsync(
+                    connection, transaction, configuracao, template, campanha, tipo, titulo, usuarioId, usuarioNome, ct));
+            await transaction.CommitAsync(ct);
         }
 
+        var respostas = await Task.WhenAll(disparos.Select((disparo, indice) =>
+            SolicitarEnvioAsync(configuracao, template, titulo, campanhas[indice].Destinatarios, disparo.PublicId, ct)));
+
+        for (var i = 0; i < disparos.Count; i++)
+        {
+            var resposta = respostas[i];
+            var destinatarios = campanhas[i].Destinatarios;
+            await AtualizarResultadoAsync(connection, disparos[i].Id, StatusEnvio(resposta), resposta, destinatarios,
+                usuarioId, CancellationToken.None, individualComTelefones ? destinatarios[0].Numero : null);
+        }
+
+        var resumo = await ObterResumoAsync(connection, disparos[0].PublicId, CancellationToken.None);
+        if (!individualComTelefones)
+            return resumo with { Diagnostico = respostas[0].Diagnostico };
+
+        var resultados = respostas.Select((resposta, indice) => new WhatsAppResultadoNumeroDto(
+            campanhas[indice].Destinatarios[0].Numero, disparos[indice].PublicId, StatusEnvio(resposta),
+            resposta.Sucesso ? null : resposta.Mensagem)).ToArray();
+        return ResumirNumeros(resumo, resultados);
+    }
+
+    private static async Task<DisparoCriadoRow> RegistrarDisparoAsync(
+        NpgsqlConnection connection, NpgsqlTransaction transaction, WhatsAppConfiguracaoInterna configuracao,
+        WhatsAppTemplateDto template, PreparacaoDestinatarios preparacao, string tipo, string titulo,
+        long usuarioId, string usuarioNome, CancellationToken ct)
+    {
+        const string inserirDisparo = """
+            INSERT INTO crm.whatsapp_disparo (
+                integracao_id, tipo, titulo, template, template_language, status,
+                usuario_id, usuario_nome, total_selecionados, total_destinatarios, total_excluidos,
+                endpoint_fornecedor)
+            VALUES (
+                @IntegracaoId, @Tipo, @Titulo, @Template, @TemplateLanguage, 'pendente',
+                @UsuarioId, @UsuarioNome, @TotalSelecionados, @TotalDestinatarios, @TotalExcluidos,
+                @EndpointFornecedor)
+            RETURNING id AS Id, public_id AS PublicId;
+            """;
+        var disparo = await connection.QuerySingleAsync<DisparoCriadoRow>(new CommandDefinition(
+            inserirDisparo,
+            new
+            {
+                configuracao.IntegracaoId,
+                Tipo = tipo,
+                Titulo = titulo,
+                Template = template.Nome,
+                TemplateLanguage = template.Idioma,
+                UsuarioId = usuarioId,
+                UsuarioNome = usuarioNome,
+                preparacao.TotalSelecionados,
+                TotalDestinatarios = preparacao.Destinatarios.Count,
+                TotalExcluidos = preparacao.Excluidos.Count,
+                EndpointFornecedor = new Uri(
+                    new Uri(configuracao.BaseUrl.TrimEnd('/') + "/"),
+                    configuracao.EndpointDisparo.TrimStart('/')).ToString(),
+            },
+            transaction,
+            cancellationToken: ct));
+
+        const string inserirDestinatario = """
+            INSERT INTO crm.whatsapp_disparo_destinatario (
+                disparo_id, negocio_id, nome, numero, mensagem, variaveis, status, erro)
+            VALUES (
+                @DisparoId, @NegocioId, @Nome, @Numero, @Mensagem,
+                CAST(@Variaveis AS jsonb), @Status, @Erro);
+            """;
+
+        foreach (var destinatario in preparacao.Destinatarios)
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                inserirDestinatario,
+                new
+                {
+                    DisparoId = disparo.Id,
+                    destinatario.NegocioId,
+                    destinatario.Nome,
+                    destinatario.Numero,
+                    destinatario.Mensagem,
+                    Variaveis = JsonSerializer.Serialize(destinatario.Variaveis),
+                    Status = "pendente",
+                    Erro = (string?)null,
+                },
+                transaction,
+                cancellationToken: ct));
+        }
+
+        foreach (var excluido in preparacao.Excluidos)
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                inserirDestinatario,
+                new
+                {
+                    DisparoId = disparo.Id,
+                    excluido.NegocioId,
+                    excluido.Nome,
+                    Numero = excluido.Numero,
+                    Mensagem = (string?)null,
+                    Variaveis = "{}",
+                    Status = "ignorado",
+                    Erro = excluido.Motivo,
+                },
+                transaction,
+                cancellationToken: ct));
+        }
+
+        return disparo;
+    }
+
+    private async Task<SisnetsulDisparoResultado> SolicitarEnvioAsync(
+        WhatsAppConfiguracaoInterna configuracao, WhatsAppTemplateDto template, string titulo,
+        IReadOnlyList<WhatsAppDestinatarioPreparado> destinatarios, Guid disparoPublicId, CancellationToken ct)
+    {
         SisnetsulDisparoResultado resultado;
         try
         {
@@ -351,7 +381,7 @@ public sealed partial class WhatsAppServico
                 configuracao,
                 template,
                 titulo,
-                preparacao.Destinatarios,
+                destinatarios,
                 ct);
         }
         catch (InvalidOperationException ex)
@@ -370,22 +400,11 @@ public sealed partial class WhatsAppServico
                 null);
         }
 
-        var status = resultado.Sucesso
-            ? "aceito_fornecedor"
-            : resultado.ResultadoIncerto ? "resultado_incerto" : "rejeitado";
-
-        await AtualizarResultadoAsync(
-            connection,
-            disparoId,
-            status,
-            resultado,
-            preparacao.Destinatarios,
-            usuarioId,
-            CancellationToken.None);
-
-        var resumo = await ObterResumoAsync(connection, disparoPublicId, CancellationToken.None);
-        return resumo with { Diagnostico = resultado.Diagnostico };
+        return resultado;
     }
+
+    private static string StatusEnvio(SisnetsulDisparoResultado resultado) =>
+        resultado.Sucesso ? "aceito_fornecedor" : resultado.ResultadoIncerto ? "resultado_incerto" : "rejeitado";
 
     public async Task<IReadOnlyList<WhatsAppDisparoResumoDto>> ListarDisparosAsync(
         int limite = 100,
@@ -439,7 +458,8 @@ public sealed partial class WhatsAppServico
         SisnetsulDisparoResultado resultado,
         IReadOnlyList<WhatsAppDestinatarioPreparado> destinatarios,
         long usuarioId,
-        CancellationToken ct)
+        CancellationToken ct,
+        string? numeroIndividual)
     {
         await using var transaction = await connection.BeginTransactionAsync(ct);
         try
@@ -475,7 +495,7 @@ public sealed partial class WhatsAppServico
                 transaction,
                 cancellationToken: ct));
 
-            if (resultado.Sucesso)
+            if (resultado.Sucesso || numeroIndividual is not null)
             {
                 var negocioIds = destinatarios
                     .SelectMany(destinatario => destinatario.NegocioIdsRelacionados)
@@ -487,7 +507,7 @@ public sealed partial class WhatsAppServico
                         negocio_id,
                         @UsuarioId,
                         'whatsapp',
-                        'Mensagem inicial enviada',
+                        @Titulo,
                         @Descricao
                     FROM unnest(@NegocioIds::bigint[]) AS negocio_id;
                     """;
@@ -497,24 +517,32 @@ public sealed partial class WhatsAppServico
                     {
                         UsuarioId = usuarioId,
                         NegocioIds = negocioIds,
-                        Descricao = resultado.CampanhaId is null
-                            ? "Mensagem inicial aceita pela Sisnetsul."
-                            : $"Mensagem inicial aceita pela Sisnetsul. Campanha {resultado.CampanhaId}.",
+                        Titulo = resultado.Sucesso ? "Mensagem inicial enviada"
+                            : resultado.ResultadoIncerto ? "Envio inicial de WhatsApp sem confirmação"
+                            : "Envio inicial de WhatsApp rejeitado",
+                        Descricao = numeroIndividual is not null
+                            ? $"WhatsApp +{numeroIndividual}. {resultado.Mensagem}"
+                            : resultado.CampanhaId is null
+                                ? "Mensagem inicial aceita pela Sisnetsul."
+                                : $"Mensagem inicial aceita pela Sisnetsul. Campanha {resultado.CampanhaId}.",
                     },
                     transaction,
                     cancellationToken: ct));
 
-                var negociosMovidos = await MoverParaContatoEmAndamentoAsync(
-                    connection,
-                    transaction,
-                    negocioIds,
-                    usuarioId,
-                    ct);
+                if (resultado.Sucesso)
+                {
+                    var negociosMovidos = await MoverParaContatoEmAndamentoAsync(
+                        connection,
+                        transaction,
+                        negocioIds,
+                        usuarioId,
+                        ct);
 
-                _logger.LogInformation(
-                    "{Total} negócio(s) movido(s) automaticamente para Contato em Andamento após o disparo WhatsApp {DisparoId}.",
-                    negociosMovidos,
-                    disparoId);
+                    _logger.LogInformation(
+                        "{Total} negócio(s) movido(s) automaticamente para Contato em Andamento após o disparo WhatsApp {DisparoId}.",
+                        negociosMovidos,
+                        disparoId);
+                }
             }
 
             await transaction.CommitAsync(ct);
@@ -699,9 +727,17 @@ public sealed partial class WhatsAppServico
                 cancellationToken: ct))).AsList();
         }
 
+        IReadOnlyList<WhatsAppTelefoneDto>? telefones = null;
+        IReadOnlyList<string>? numeros = null;
+        if (request.Telefones is { } selecao)
+        {
+            telefones = rows.Count == 1 ? await ListarTelefonesAsync(connection, rows[0].ClienteId, ct) : [];
+            numeros = ResolverTelefonesSelecionados(telefones, selecao);
+        }
+
         var preparacao = PrepararDestinatarios(
-            ids, rows, template, request, usuarioNome, configuracao.SeguroPadrao, paraEnvio, outrosNegocios);
-        return (template, preparacao);
+            ids, rows, template, request, usuarioNome, configuracao.SeguroPadrao, paraEnvio, outrosNegocios, numeros);
+        return (template, preparacao with { Telefones = telefones });
     }
 
     internal static PreparacaoDestinatarios PrepararDestinatarios(
@@ -712,7 +748,8 @@ public sealed partial class WhatsAppServico
         string usuarioNome,
         string seguroPadrao,
         bool paraEnvio,
-        IReadOnlyList<NegocioWhatsAppRow>? outrosNegocios = null)
+        IReadOnlyList<NegocioWhatsAppRow>? outrosNegocios = null,
+        IReadOnlyList<string>? numerosSelecionados = null)
     {
         var encontrados = rows.Select(row => row.NegocioPublicId).ToHashSet();
         var excluidos = ids
@@ -723,6 +760,13 @@ public sealed partial class WhatsAppServico
         var porNumero = new Dictionary<string, List<NegocioWhatsAppRow>>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
+            if (numerosSelecionados is not null)
+            {
+                foreach (var selecionado in numerosSelecionados)
+                    porNumero.Add(selecionado, [row]);
+                continue;
+            }
+
             var numero = TelefoneBrasileiro.Normalizar(row.Telefone);
             if (numero is null)
             {
@@ -743,7 +787,7 @@ public sealed partial class WhatsAppServico
             negociosDoNumero.Add(row);
         }
 
-        if (porNumero.Count > 1)
+        if (numerosSelecionados is null && porNumero.Count > 1)
         {
             if (request.Variaveis is { Count: > 0 } || request.Parcela is not null || request.Seguro is not null)
                 throw new ArgumentException("Em envios para mais de um destinatário, os campos da mensagem são preenchidos automaticamente e não podem ser alterados.");
@@ -753,7 +797,8 @@ public sealed partial class WhatsAppServico
                 throw new ArgumentException("Este modelo tem variável sem preenchimento automático. Use-o apenas no envio individual.");
         }
 
-        if (paraEnvio && (porNumero.Count > 1 || string.Equals(request.Tipo, "massa", StringComparison.OrdinalIgnoreCase)) &&
+        if (paraEnvio && numerosSelecionados is null
+            && (porNumero.Count > 1 || string.Equals(request.Tipo, "massa", StringComparison.OrdinalIgnoreCase)) &&
             template.BloqueioMassa is { } bloqueioMassa)
             throw new ArgumentException(bloqueioMassa);
 
@@ -806,7 +851,7 @@ public sealed partial class WhatsAppServico
             }
         }
 
-        return new PreparacaoDestinatarios(ids.Length, destinatarios, excluidos, variaveisPendentes.Order().ToArray());
+        return new PreparacaoDestinatarios(numerosSelecionados?.Count ?? ids.Length, destinatarios, excluidos, variaveisPendentes.Order().ToArray());
     }
 
     private static bool EhIndividual(CriarDisparoWhatsAppRequest request) =>
@@ -846,7 +891,8 @@ public sealed partial class WhatsAppServico
                 item.Motivo)).ToList(),
             template.Cabecalho is null ? template.Corpo : $"{template.Cabecalho}\n\n{template.Corpo}",
             template,
-            preparacao.VariaveisPendentes);
+            preparacao.VariaveisPendentes,
+            preparacao.Telefones);
     }
 
     private async Task<WhatsAppConfiguracaoInterna> CarregarConfiguracaoAsync(
@@ -1048,5 +1094,6 @@ public sealed partial class WhatsAppServico
         int TotalSelecionados,
         IReadOnlyList<WhatsAppDestinatarioPreparado> Destinatarios,
         IReadOnlyList<DestinatarioExcluido> Excluidos,
-        IReadOnlyList<string> VariaveisPendentes);
+        IReadOnlyList<string> VariaveisPendentes,
+        IReadOnlyList<WhatsAppTelefoneDto>? Telefones = null);
 }

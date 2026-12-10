@@ -29,8 +29,8 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
     return sortOrder === 'asc' ? timeA - timeB : timeB - timeA;
   });
 
-  const getEventTitle = (tipo: string) => {
-    switch (tipo) {
+  const getEventTitle = ({ tipoEvento, descricao }: HistoricoDto) => {
+    switch (tipoEvento) {
       case 'criado':
         return 'Negócio criado';
       case 'importado':
@@ -39,7 +39,7 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
       case 'etapa_alterada':
         return 'Etapa alterada';
       case 'atividade_registrada':
-        return 'Atividade registrada';
+        return descricao?.startsWith('Estipulante alterado') ? 'Estipulante alterado' : 'Atividade registrada';
       case 'atividade_excluida':
         return 'Atividade excluída';
       case 'operador_alterado':
@@ -170,7 +170,7 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
       {/* Clean vertical timeline */}
       <div className="relative pl-6 before:content-[''] before:absolute before:left-2.5 before:top-2.5 before:bottom-2.5 before:w-0.5 before:bg-slate-200 dark:before:bg-slate-800 flex flex-col gap-4">
         {sortedEvents.map((event) => {
-          const title = getEventTitle(event.tipoEvento);
+          const title = getEventTitle(event);
           const style = getEventIconAndStyle(event.tipoEvento);
           const formattedDate = new Date(event.ocorridoEm).toLocaleString('pt-BR', {
             timeZone: 'America/Sao_Paulo',

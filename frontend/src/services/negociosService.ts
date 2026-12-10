@@ -129,6 +129,15 @@ export async function alterarOperador(negocioPublicId: string, operadorId: numbe
   await api.patch(`/api/negocios/${negocioPublicId}/operador`, { operadorId });
 }
 
+export async function listarOrigens(signal?: AbortSignal): Promise<string[]> {
+  const { data } = await api.get<string[]>('/api/negocios/origens', { signal });
+  return data;
+}
+
+export async function alterarOrigem(negocioPublicId: string, origem: string): Promise<void> {
+  await api.patch(`/api/negocios/${negocioPublicId}/origem`, { origem });
+}
+
 export async function alterarValor(negocioPublicId: string, valor: number): Promise<void> {
   await api.patch(`/api/negocios/${negocioPublicId}/valor`, { valor });
 }
