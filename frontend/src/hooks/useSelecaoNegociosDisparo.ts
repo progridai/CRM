@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { agruparNegociosDisparo, negociosDisponiveisParaDisparo } from '../components/Negocios/gruposDisparo';
-import type { EtapaDto, NegocioDto } from '../services/negociosService';
+import { listarNegocios, type EtapaDto, type NegocioDto } from '../services/negociosService';
 
 interface FiltroMesServidor {
   mesCobranca: string;
@@ -13,7 +13,27 @@ export function useSelecaoNegociosDisparo(dados: NegocioDto[], etapas: EtapaDto[
   const [search, setSearch] = useState('');
   const [operator, setOperator] = useState('todos');
   const [stage, setStage] = useState('todas');
-  const [estipulante, setEstipulante] = useState('');
+  const [estipulantesSelecionados, setEstipulantesSelecionados] = useState<string[]>([]);
+  const [recorte, setRecorte] = useState<{
+    base: NegocioDto[]; mes: string; selecao: string[]; negocios?: NegocioDto[];
+  }>();
+  const { mesCobranca } = filtroMesServidor;
+
+  useEffect(() => {
+    if (!estipulantesSelecionados.length || !dados.length) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const pedido = { base: dados, mes: mesCobranca, selecao: estipulantesSelecionados };
+    listarNegocios(signal, mesCobranca, { estipulantes: estipulantesSelecionados }).then(
+      (lista) => {
+        if (!signal.aborted) setRecorte({ ...pedido, negocios: negociosDisponiveisParaDisparo(lista) });
+      },
+      () => {
+        if (!signal.aborted) setRecorte(pedido);
+      },
+    );
+    return () => controller.abort();
+  }, [dados, mesCobranca, estipulantesSelecionados]);
 
   const negocios = useMemo(() => negociosDisponiveisParaDisparo(dados), [dados]);
 
@@ -24,13 +44,19 @@ export function useSelecaoNegociosDisparo(dados: NegocioDto[], etapas: EtapaDto[
     ].filter((name): name is string => Boolean(name)),
   )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios, operator]);
 
-  const estipulantes = useMemo(() => Array.from(new Set(
-    negocios.map((item) => item.origem?.trim() ?? '').filter(Boolean),
-  )).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios]);
+  const estipulantes = useMemo(() => Array.from(new Set([
+    ...negocios.map((item) => item.origem?.trim() ?? '').filter(Boolean),
+    ...estipulantesSelecionados,
+  ])).sort((a, b) => a.localeCompare(b, 'pt-BR')), [negocios, estipulantesSelecionados]);
 
-  const negociosNoRecorte = useMemo(() => negocios.filter((item) =>
-    !estipulante || item.origem?.trim() === estipulante,
-  ), [negocios, estipulante]);
+  const comRecorte = estipulantesSelecionados.length > 0 && dados.length > 0;
+  const recorteAtual = recorte?.selecao === estipulantesSelecionados && recorte.mes === mesCobranca
+    && recorte.base === dados ? recorte : undefined;
+  const carregandoRecorte = comRecorte && !recorteAtual;
+  const erroRecorte = comRecorte && !!recorteAtual && !recorteAtual.negocios;
+  const negociosNoRecorte = useMemo(() => estipulantesSelecionados.length
+    ? recorteAtual?.negocios ?? []
+    : negocios, [estipulantesSelecionados, recorteAtual, negocios]);
 
   const gruposNoRecorte = useMemo(() => agruparNegociosDisparo(negociosNoRecorte), [negociosNoRecorte]);
   const stageCounts = useMemo(() => gruposNoRecorte.reduce<Record<string, number>>((counts, grupo) => {
@@ -77,9 +103,8 @@ export function useSelecaoNegociosDisparo(dados: NegocioDto[], etapas: EtapaDto[
     limparSelecao();
   };
 
-  const changeEstipulante = (value: string) => {
-    if (value === estipulante) return;
-    setEstipulante(value);
+  const changeEstipulantes = (values: string[]) => {
+    setEstipulantesSelecionados(values);
     limparSelecao();
   };
 
@@ -100,7 +125,8 @@ export function useSelecaoNegociosDisparo(dados: NegocioDto[], etapas: EtapaDto[
     etapas, chavesSelecionadas, limparSelecao, gruposSelecionados, selectedIdsParaDisparo,
     mesCobranca: filtroMesServidor.mesCobranca, mesesCobranca: filtroMesServidor.mesesCobranca, changeMesCobranca,
     search, setSearch, stage, changeStage, operator, operators, changeOperator,
-    stageCounts, totalNoRecorte: gruposNoRecorte.length, estipulante, estipulantes, changeEstipulante,
+    stageCounts, totalNoRecorte: gruposNoRecorte.length, estipulantesSelecionados, estipulantes, changeEstipulantes,
+    carregandoRecorte, erroRecorte,
     filtered, allVisibleSelected, toggleVisible, marcarGrupos,
   };
 }

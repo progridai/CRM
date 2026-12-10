@@ -14,6 +14,7 @@ import { CamposVariaveisWhatsApp, PreviaTextoWhatsApp, ResultadoDisparoWhatsApp,
 interface WhatsAppDisparoModalProps {
   isOpen: boolean;
   negocioIds: string[];
+  estipulantes?: string[];
   gruposSelecionados: GrupoDisparo[];
   tipo?: 'individual' | 'massa';
   tituloInicial?: string;
@@ -26,6 +27,7 @@ export const WhatsAppDisparoModal: React.FC<WhatsAppDisparoModalProps> = ({ isOp
 
 const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
   negocioIds,
+  estipulantes,
   gruposSelecionados,
   tipo,
   tituloInicial = 'Aviso de parcela em aberto',
@@ -44,7 +46,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
     templates, template, selecionarTemplate, preview, erroModelos, erroPreparacao, erroEnvio, carregandoPreview,
     aptos, emMassa, editavel, motivoBloqueio, destinatario, variaveis, pendentes, edicoes, setEdicoes, valoresPadrao,
     valoresDaPrevia, nomeLegado, mensagem, indicePreview, setIndicePreview, sending, resultado, enviar, fechar,
-  } = useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, onClose, onCompleted });
+  } = useWhatsAppDisparo({ negocioIds, estipulantes, tipo, titulo, tituloInicial, onClose, onCompleted });
   const resultadosBusca = filtrarTemplates(templates ?? [], busca);
   const opcoes = template && !resultadosBusca.includes(template) ? [template, ...resultadosBusca] : resultadosBusca;
 

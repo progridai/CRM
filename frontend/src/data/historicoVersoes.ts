@@ -34,6 +34,14 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-10',
+    itens: [{
+      categoria: 'melhoria',
+      titulo: 'Vários estipulantes no mesmo disparo',
+      texto: 'No envio em massa de WhatsApp e SMS, você pode buscar e marcar mais de um estipulante antes de escolher os clientes. Se não marcar nenhum, aparecem todos.',
+    }],
+  },
+  {
     data: '2026-12-09',
     itens: [
       {
