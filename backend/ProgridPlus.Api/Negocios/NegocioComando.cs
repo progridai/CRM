@@ -600,6 +600,67 @@ public sealed class NegocioComando
 
     private sealed record NegocioNotasRow(long Id, string? Notas);
 
+    internal async Task<ResultadoExcluirAtividade> ExcluirAtividadeAsync(
+        Guid negocioPublicId, Guid atividadePublicId, string? motivo,
+        long usuarioId, bool administrador, CancellationToken ct)
+    {
+        motivo = motivo?.Trim();
+        if (string.IsNullOrEmpty(motivo))
+            throw new ArgumentException("Informe o motivo da exclusão.");
+        if (motivo.Contains('\0') || motivo.EnumerateRunes().Count() > 500)
+            throw new ArgumentException("Informe um motivo válido com até 500 caracteres.");
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        var atividade = await conn.QuerySingleOrDefaultAsync<AtividadeParaExcluir>(new CommandDefinition(
+            """
+            SELECT a.id AS Id, a.usuario_id AS AutorId, a.titulo AS Titulo, a.descricao AS Descricao,
+                   (a.deleted_at IS NOT NULL) AS Excluida
+            FROM crm.atividade a
+            JOIN crm.negocio n ON n.id = a.negocio_id
+            WHERE n.public_id = @negocioPublicId AND a.public_id = @atividadePublicId
+              AND n.ativo AND n.deleted_at IS NULL
+            FOR UPDATE OF a;
+            """,
+            new { negocioPublicId, atividadePublicId }, transaction: tx, cancellationToken: ct));
+
+        if (atividade is null)
+            return ResultadoExcluirAtividade.NaoEncontrada;
+        if (!administrador && atividade.AutorId != usuarioId)
+            return ResultadoExcluirAtividade.Proibida;
+        if (atividade.Excluida)
+            return ResultadoExcluirAtividade.Excluida;
+
+        var descricaoOriginal = atividade.Descricao?.Trim();
+        if (descricaoOriginal?.Length > 500)
+        {
+            var limite = char.IsHighSurrogate(descricaoOriginal[499]) ? 499 : 500;
+            descricaoOriginal = descricaoOriginal[..limite] + "…";
+        }
+        var descricao = $"Atividade: {atividade.Titulo}";
+        if (!string.IsNullOrEmpty(descricaoOriginal))
+            descricao += $"\nDescrição original: {descricaoOriginal}";
+        descricao += $"\nMotivo da exclusão: {motivo}";
+
+        await conn.ExecuteAsync(new CommandDefinition(
+            """
+            WITH excluida AS (
+                UPDATE crm.atividade
+                SET deleted_at = clock_timestamp(), excluida_por = @usuarioId, motivo_exclusao = @motivo
+                WHERE id = @id
+                RETURNING negocio_id, deleted_at
+            )
+            INSERT INTO crm.negocio_historico (negocio_id, usuario_id, tipo_evento, descricao, ocorrido_em)
+            SELECT negocio_id, @usuarioId, 'atividade_excluida', @descricao, deleted_at FROM excluida;
+            """,
+            new { id = atividade.Id, usuarioId, motivo, descricao }, transaction: tx, cancellationToken: ct));
+        await tx.CommitAsync(ct);
+        return ResultadoExcluirAtividade.Excluida;
+    }
+
+    private sealed record AtividadeParaExcluir(long Id, long AutorId, string Titulo, string? Descricao, bool Excluida);
+
     private const string QueryInserirAtividade = """
         INSERT INTO crm.atividade (negocio_id, usuario_id, tipo, titulo, descricao)
         SELECT destino.id, @usuarioId, @tipo, @titulo, @descricao
@@ -661,7 +722,7 @@ public sealed class NegocioComando
 
         var atividades = rows.Select(row => new AtividadeDto(
             row.PublicId, row.Tipo, row.Titulo, row.Descricao, row.OcorridoEm,
-            usuarioNome, publicIds[row.NegocioId], usuarioLogadoId.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToArray();
+            usuarioNome, publicIds[row.NegocioId], usuarioLogadoId.ToString(System.Globalization.CultureInfo.InvariantCulture), PodeExcluir: true)).ToArray();
 
         await tx.CommitAsync(ct);
         return atividades;

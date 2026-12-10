@@ -74,7 +74,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         WITH eventos AS (
             SELECT a.negocio_id, a.usuario_id, a.ocorrido_em, a.tipo AS canal, false AS integracao
             FROM crm.atividade a
-            WHERE a.tipo IN ('ligacao', 'whatsapp')
+            WHERE a.deleted_at IS NULL AND a.tipo IN ('ligacao', 'whatsapp')
               AND (a.tipo <> 'whatsapp' OR a.titulo <> 'Mensagem inicial enviada'
                 OR COALESCE(a.descricao, '') NOT LIKE 'Mensagem inicial aceita pela Sisnetsul%')
               AND a.ocorrido_em >= COALESCE(@Desde, '-infinity'::timestamptz) AND a.ocorrido_em < @Ate

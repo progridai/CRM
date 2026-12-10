@@ -17,7 +17,7 @@ public sealed partial class ImportacaoNegociosServico
                     JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
                     WHERE i.negocio_id = n.id AND i.encerrado_por_operacao_id IS NULL AND o.resultado = 'SUCESSO'
                       AND o.ano_cobranca IS NOT NULL AND (o.ano_cobranca <> @Ano OR o.mes_cobranca <> @Mes)) AS VinculoOutroMes,
-                EXISTS (SELECT 1 FROM crm.atividade a WHERE a.negocio_id = n.id) AS TemAtividade,
+                EXISTS (SELECT 1 FROM crm.atividade a WHERE a.negocio_id = n.id AND a.deleted_at IS NULL) AS TemAtividade,
                 EXISTS (SELECT 1 FROM crm.negocio_historico h
                     WHERE h.negocio_id = n.id AND h.tipo_evento <> 'importado') AS TemHistoricoExtra
             FROM crm.negocio n WHERE n.id = ANY(@Ids);
@@ -40,7 +40,7 @@ public sealed partial class ImportacaoNegociosServico
                 SELECT n.cliente_id AS ClienteId,
                     bool_or(a.ocorrido_em >= now() - interval '30 days') AS Recente,
                     bool_or(a.titulo ILIKE '%promessa%') AS Promessa
-                FROM crm.negocio n JOIN crm.atividade a ON a.negocio_id = n.id
+                FROM crm.negocio n JOIN crm.atividade a ON a.negocio_id = n.id AND a.deleted_at IS NULL
                 WHERE n.cliente_id = ANY(@Clientes) AND n.ativo AND n.deleted_at IS NULL
                 GROUP BY n.cliente_id;
                 """, new { Clientes = moveis.ToArray() }, tx, cancellationToken: ct))).ToDictionary(a => a.ClienteId);

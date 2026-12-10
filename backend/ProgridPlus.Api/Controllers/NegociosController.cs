@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Negocios;
+using ProgridPlus.Api.Seguranca;
 
 namespace ProgridPlus.Api.Controllers;
 
@@ -253,8 +254,36 @@ public class NegociosController : ControllerBase
         if (idsArray.Length == 0)
             return BadRequest(new { message = "IDs de negócios inválidos." });
 
-        var atividades = await _consulta.ListarAtividadesAsync(idsArray, ct);
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        var atividades = await _consulta.ListarAtividadesAsync(idsArray, usuarioId, Administrador, ct);
         return Ok(atividades);
+    }
+
+    private bool Administrador => HttpContext.Items["UsuarioAcesso"] is UsuarioAcesso { AcessoTotal: true };
+
+    [HttpDelete("{publicId:guid}/atividades/{atividadePublicId:guid}")]
+    public async Task<IActionResult> ExcluirAtividade(
+        Guid publicId, Guid atividadePublicId, [FromBody] ExcluirAtividadeCommand cmd, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        try
+        {
+            var resultado = await _comando.ExcluirAtividadeAsync(publicId, atividadePublicId, cmd.Motivo, usuarioId, Administrador, ct);
+            return resultado switch
+            {
+                ResultadoExcluirAtividade.Proibida => Forbid(),
+                ResultadoExcluirAtividade.NaoEncontrada => NotFound(new { message = "Atividade não encontrada neste negócio." }),
+                _ => NoContent()
+            };
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     /// <summary>

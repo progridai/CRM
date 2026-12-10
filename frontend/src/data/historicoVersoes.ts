@@ -58,6 +58,11 @@ export const historicoVersoes: Versao[] = [
       },
       {
         categoria: 'melhoria',
+        titulo: 'Exclua atividades lançadas por engano',
+        texto: 'Quem registrou a atividade ou um administrador pode excluí-la. Informe o motivo na confirmação. A exclusão fica registrada no histórico do negócio.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Corrija o estipulante pela ficha do negócio',
         texto: 'Administradores podem editar o campo Origem na ficha, escolhendo um estipulante da lista ou digitando um novo. A alteração aparece no histórico.',
       },
