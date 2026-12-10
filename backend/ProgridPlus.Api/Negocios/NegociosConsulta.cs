@@ -229,13 +229,13 @@ public sealed class NegociosConsulta
         ORDER BY n.created_at DESC;
         """;
 
-    private static readonly string QueryNegociosPorMes = QueryNegocios(CtesDoRecorte(FiltroMesCobrancaSql));
-    private static readonly string QueryNegociosOcultos = QueryNegocios(CtesDoRecorte($"AND {NegocioOcultoSql}"));
-    private static readonly string QueryNegociosSemMes = QueryNegocios(CtesDoRecorte(FiltroSemMesSql));
+    private static readonly string QueryNegociosPorMes = QueryNegocios(CtesDoRecorte($"{FiltroMesCobrancaSql} {FiltroEstipulantes.Sql}"));
+    private static readonly string QueryNegociosOcultos = QueryNegocios(CtesDoRecorte($"AND {NegocioOcultoSql} {FiltroEstipulantes.Sql}"));
+    private static readonly string QueryNegociosSemMes = QueryNegocios(CtesDoRecorte($"{FiltroSemMesSql} {FiltroEstipulantes.Sql}"));
     private static readonly string QueryCarteiraCliente = QueryNegocios(CtesDoRecorte(FiltroClienteDoNegocioSql));
     // Pedidos amplos usam uma agregação por tabela, sem materializar a carteira repetidamente.
-    private static readonly string QueryTodosNegocios = QueryNegocios();
-    private static readonly string QueryNegociosVisiveis = QueryNegocios(filtroFinal: $"AND NOT {OcultoNoResumoSql}");
+    private static readonly string QueryTodosNegocios = QueryNegocios(filtroFinal: FiltroEstipulantes.Sql);
+    private static readonly string QueryNegociosVisiveis = QueryNegocios(filtroFinal: $"AND NOT {OcultoNoResumoSql} {FiltroEstipulantes.Sql}");
 
     public async Task<IReadOnlyList<EtapaDto>> ListarEtapasAsync(CancellationToken ct = default)
     {
@@ -272,11 +272,13 @@ public sealed class NegociosConsulta
     }
 
     public Task<IReadOnlyList<NegocioListaDto>> ListarNegociosAsync(
-        DateOnly? mesCobranca = null, CancellationToken ct = default, bool incluirOcultos = false, string? recorte = null)
+        DateOnly? mesCobranca = null, CancellationToken ct = default, bool incluirOcultos = false, string? recorte = null,
+        string[]? estipulantes = null)
     {
+        var filtro = estipulantes ?? [];
         if (mesCobranca is { } periodo)
             return ConsultarNegociosAsync(QueryNegociosPorMes,
-                new { AnoCobranca = (short)periodo.Year, MesCobranca = (short)periodo.Month }, ct);
+                new { AnoCobranca = (short)periodo.Year, MesCobranca = (short)periodo.Month, Estipulantes = filtro }, ct);
 
         var sql = recorte switch
         {
@@ -284,7 +286,7 @@ public sealed class NegociosConsulta
             "sem-mes" => QueryNegociosSemMes,
             _ => incluirOcultos ? QueryTodosNegocios : QueryNegociosVisiveis
         };
-        return ConsultarNegociosAsync(sql, null, ct);
+        return ConsultarNegociosAsync(sql, new { Estipulantes = filtro }, ct);
     }
 
     public Task<IReadOnlyList<NegocioListaDto>> ListarCarteiraClienteAsync(Guid negocioPublicId, CancellationToken ct) =>

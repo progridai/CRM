@@ -96,7 +96,7 @@ export async function listarMesesCobrancaNegocios(signal?: AbortSignal): Promise
 }
 
 export async function listarNegocios(
-  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean; recorte?: 'ocultos' | 'sem-mes' },
+  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean; recorte?: 'ocultos' | 'sem-mes'; estipulantes?: string[] },
 ): Promise<NegocioDto[]> {
   const { data } = await api.get<NegocioDto[]>('/api/negocios', {
     signal,
@@ -104,7 +104,9 @@ export async function listarNegocios(
       mesCobranca: mesCobranca || undefined,
       incluirOcultos: opcoes?.incluirOcultos || undefined,
       recorte: opcoes?.recorte,
+      estipulantes: opcoes?.estipulantes,
     },
+    paramsSerializer: { indexes: null },
   });
   return data;
 }

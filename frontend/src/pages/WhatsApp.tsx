@@ -238,7 +238,7 @@ export const WhatsAppPage: React.FC = () => {
         </section>
       )}
 
-      <WhatsAppDisparoModal isOpen={modalOpen} negocioIds={selecao.selectedIdsParaDisparo} gruposSelecionados={selecao.gruposSelecionados} tipo="massa" onClose={() => setModalOpen(false)} onCompleted={() => { selecao.limparSelecao(); void carregar(mesEscolhido); }} />
+      <WhatsAppDisparoModal isOpen={modalOpen} negocioIds={selecao.selectedIdsParaDisparo} estipulantes={selecao.estipulantesSelecionados} gruposSelecionados={selecao.gruposSelecionados} tipo="massa" onClose={() => setModalOpen(false)} onCompleted={() => { selecao.limparSelecao(); void carregar(mesEscolhido); }} />
 
       {(detail || loadingDetail) && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" onMouseDown={() => setDetail(null)}>

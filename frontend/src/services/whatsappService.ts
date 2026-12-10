@@ -105,6 +105,7 @@ export interface CriarDisparoWhatsAppPayload {
   seguro?: string;
   templateId?: string;
   variaveis?: Record<string, string>;
+  estipulantes?: string[];
   telefones?: WhatsAppTelefoneSelecionado[];
 }
 

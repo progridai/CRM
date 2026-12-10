@@ -8,6 +8,7 @@ import { camposEsvaziados, motivoBloqueioTemplate, obterSobrescritas, renderizar
 
 interface OpcoesDisparo {
   negocioIds: string[];
+  estipulantes?: string[];
   tipo?: 'individual' | 'massa';
   titulo: string;
   tituloInicial: string;
@@ -16,13 +17,14 @@ interface OpcoesDisparo {
   onCompleted?: (resultado: WhatsAppDisparoResumoDto) => void;
 }
 
-export function useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, selecionarTelefones = false, onClose, onCompleted }: OpcoesDisparo) {
+export function useWhatsAppDisparo({ negocioIds, estipulantes, tipo, titulo, tituloInicial, selecionarTelefones = false, onClose, onCompleted }: OpcoesDisparo) {
   const [templates, setTemplates] = useState<WhatsAppTemplateDto[] | null>(null);
   const [template, setTemplate] = useState<WhatsAppTemplateDto | null>(null);
   const [indicePreview, setIndicePreview] = useState(0);
   const [edicoes, setEdicoes] = useState<Record<string, string>>({});
   const [consulta, setConsulta] = useState<{
     negocioIds: string[];
+    estipulantes?: string[];
     template: WhatsAppTemplateDto;
     preview?: WhatsAppPreviewDto;
     erro?: ErroWhatsApp;
@@ -54,25 +56,25 @@ export function useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, se
     if (!template || !negocioIds.length) return;
     const controller = new AbortController();
     prepararDisparoWhatsApp({
-      titulo: tituloInicial, negocioIds, tipo, templateId: template.publicId ?? undefined,
+      titulo: tituloInicial, negocioIds, estipulantes, tipo, templateId: template.publicId ?? undefined,
       telefones: selecionarTelefones ? [] : undefined,
     }, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
         setIndicePreview(0);
         setEdicoes({});
-        setConsulta({ negocioIds, template, preview: data });
+        setConsulta({ negocioIds, estipulantes, template, preview: data });
       })
       .catch((requestError) => {
         if (!controller.signal.aborted && !isCancel(requestError)) {
-          setConsulta({ negocioIds, template, erro: detalharErroWhatsApp(requestError,
+          setConsulta({ negocioIds, estipulantes, template, erro: detalharErroWhatsApp(requestError,
             'preparar a prévia do disparo', '/api/whatsapp/disparos/preview', 'POST') });
         }
       });
     return () => controller.abort();
-  }, [template, negocioIds, tipo, tituloInicial, selecionarTelefones]);
+  }, [template, negocioIds, estipulantes, tipo, tituloInicial, selecionarTelefones]);
 
-  const consultaAtual = consulta?.negocioIds === negocioIds && consulta.template === template ? consulta : null;
+  const consultaAtual = consulta?.negocioIds === negocioIds && consulta.estipulantes === estipulantes && consulta.template === template ? consulta : null;
   const preview = consultaAtual?.preview;
   const erroPreparacao = erroModelos ?? consultaAtual?.erro;
   const aptos = preview?.aptos ?? 0;
@@ -115,7 +117,7 @@ export function useWhatsAppDisparo({ negocioIds, tipo, titulo, tituloInicial, se
     setErroEnvio(null);
     try {
       const data = await criarDisparoWhatsApp({
-        titulo: titulo.trim(), negocioIds, tipo,
+        titulo: titulo.trim(), negocioIds, estipulantes, tipo,
         templateId: preview.template.publicId ?? undefined, variaveis: editavel ? sobrescritas : undefined,
         telefones: selecionarTelefones ? telefones : undefined,
       });

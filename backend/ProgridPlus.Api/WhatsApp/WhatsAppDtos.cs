@@ -44,7 +44,9 @@ public sealed record CriarDisparoWhatsAppRequest(
     string? Seguro = null,
     Guid? TemplateId = null,
     IReadOnlyDictionary<string, string?>? Variaveis = null,
-    IReadOnlyList<WhatsAppTelefoneSelecionadoDto>? Telefones = null);
+    IReadOnlyList<WhatsAppTelefoneSelecionadoDto>? Telefones = null,
+    IReadOnlyList<string?>? Estipulantes = null,
+    string? Estipulante = null);
 
 public sealed record WhatsAppTelefoneSelecionadoDto(long Id, string Numero);
 

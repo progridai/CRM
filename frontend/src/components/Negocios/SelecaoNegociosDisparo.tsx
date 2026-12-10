@@ -1,87 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown, Loader2, Search, Send } from 'lucide-react';
+import { Loader2, Search, Send } from 'lucide-react';
 import type { useSelecaoNegociosDisparo } from '../../hooks/useSelecaoNegociosDisparo';
 import { formatarPeriodo } from './negociosIndicators';
 
+import { NegociosOriginFilter } from './NegociosOriginFilter';
 import { formatarCompetenciasDisparo } from './gruposDisparo';
-
-const todosEstipulantes = 'Todos os estipulantes';
-
-function FiltroEstipulante({ opcoes, valor, onChange }: {
-  opcoes: string[];
-  valor: string;
-  onChange: (valor: string) => void;
-}) {
-  const [aberto, setAberto] = useState(false);
-  const [busca, setBusca] = useState('');
-  const filtro = useRef<HTMLDivElement>(null);
-  const botao = useRef<HTMLButtonElement>(null);
-  const campoBusca = useRef<HTMLInputElement>(null);
-  const painelId = useId();
-  const resumoId = useId();
-  const resumo = valor ? (opcoes.includes(valor) ? valor : 'Estipulante indisponível') : todosEstipulantes;
-  const termo = busca.trim().toLocaleLowerCase('pt-BR');
-  const resultados = opcoes.filter((opcao) => opcao.toLocaleLowerCase('pt-BR').includes(termo));
-
-  useEffect(() => {
-    if (!aberto) return;
-
-    campoBusca.current?.focus();
-    function fecharAoClicarFora(event: PointerEvent) {
-      if (event.target instanceof Node && !filtro.current?.contains(event.target)) setAberto(false);
-    }
-    document.addEventListener('pointerdown', fecharAoClicarFora);
-    return () => document.removeEventListener('pointerdown', fecharAoClicarFora);
-  }, [aberto]);
-
-  function selecionar(opcao: string) {
-    onChange(opcao);
-    setAberto(false);
-    botao.current?.focus();
-  }
-
-  return (
-    <div ref={filtro} className="relative min-w-0 sm:col-span-2 xl:col-span-1"
-      onBlur={(event) => {
-        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setAberto(false);
-      }}
-      onKeyDown={(event) => {
-        if (!aberto || event.key !== 'Escape') return;
-        event.stopPropagation();
-        setAberto(false);
-        botao.current?.focus();
-      }}
-    >
-      <button ref={botao} type="button" aria-label="Filtrar por estipulante"
-        aria-expanded={aberto} aria-controls={aberto ? painelId : undefined} aria-describedby={resumoId}
-        onClick={() => { setBusca(''); setAberto(!aberto); }}
-        className="flex h-9 w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 text-left text-xs text-slate-700 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-      >
-        <span id={resumoId} className="min-w-0 truncate" title={resumo}>{resumo}</span>
-        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-      </button>
-      {aberto && (
-        <div id={painelId} className="absolute right-0 top-full z-30 mt-1 w-full rounded-xl border border-slate-200 bg-white p-2 shadow-lg dark:border-slate-700 dark:bg-slate-900 xl:w-md">
-          <input ref={campoBusca} type="search" value={busca} onChange={(event) => setBusca(event.target.value)}
-            aria-label="Buscar estipulante" placeholder="Buscar estipulante"
-            className="mb-1 h-9 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-          />
-          <div className="max-h-40 overflow-y-auto overscroll-contain sm:max-h-52">
-            {['', ...resultados].map((opcao) => (
-              <button key={opcao} type="button" aria-pressed={valor === opcao} onClick={() => selecionar(opcao)}
-                className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-100 focus-visible:outline-emerald-500 aria-pressed:font-semibold dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <Check aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400 ${valor === opcao ? '' : 'invisible'}`} />
-                <span className="min-w-0 break-words">{opcao || todosEstipulantes}</span>
-              </button>
-            ))}
-            {resultados.length === 0 && <p role="status" className="px-2 py-1.5 text-xs text-slate-500">Nenhum estipulante encontrado.</p>}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 interface SelecaoNegociosDisparoProps {
   selecao: ReturnType<typeof useSelecaoNegociosDisparo>;
@@ -91,13 +13,14 @@ interface SelecaoNegociosDisparoProps {
   carregando?: boolean;
 }
 
-export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevisao, carregando }: SelecaoNegociosDisparoProps) {
+export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevisao, carregando: carregandoLista }: SelecaoNegociosDisparoProps) {
   const {
     etapas, chavesSelecionadas, gruposSelecionados, selectedIdsParaDisparo, mesCobranca, mesesCobranca, changeMesCobranca,
     search, setSearch, stage, changeStage, operator, operators, changeOperator, stageCounts, totalNoRecorte,
-    estipulante, estipulantes, changeEstipulante,
+    estipulantesSelecionados, estipulantes, changeEstipulantes, carregandoRecorte, erroRecorte,
     filtered, allVisibleSelected, toggleVisible, marcarGrupos,
   } = selecao;
+  const carregando = carregandoLista || carregandoRecorte;
   const excedeuLimite = limite !== undefined && selectedIdsParaDisparo.length > limite;
 
   return (
@@ -121,7 +44,7 @@ export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevi
         <div className="relative"><Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar cliente, documento ou telefone" className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" /></div>
         <select aria-label="Filtrar por fila do Kanban" value={stage} onChange={(e) => changeStage(e.target.value)} className="h-9 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"><option value="todas">Todas as filas ({totalNoRecorte})</option>{etapas.map((etapa) => <option key={etapa.publicId} value={etapa.codigo}>{etapa.nome} ({stageCounts[etapa.codigo] ?? 0})</option>)}</select>
         <select aria-label="Filtrar por operador" value={operator} onChange={(e) => changeOperator(e.target.value)} className="h-9 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"><option value="todos">Todos os operadores</option>{operators.map((name) => <option key={name} value={name}>{name}</option>)}</select>
-        <FiltroEstipulante opcoes={estipulantes} valor={estipulante} onChange={changeEstipulante} />
+        <NegociosOriginFilter disparo options={estipulantes} selected={estipulantesSelecionados} onChange={changeEstipulantes} />
       </div>
     </div>
 
@@ -153,7 +76,7 @@ export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevi
           })}
           {carregando ? <tr><td colSpan={6} className="px-4 py-14 text-center text-sm text-slate-500">
             <span role="status" className="inline-flex items-center gap-2"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-emerald-600" />Carregando negócios…</span>
-          </td></tr> : filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-14 text-center text-sm text-slate-400">Nenhum negócio encontrado.</td></tr>}
+          </td></tr> : erroRecorte ? <tr><td colSpan={6} role="alert" className="px-4 py-14 text-center text-sm text-rose-600">Não foi possível carregar os estipulantes marcados. Atualize a lista para tentar de novo.</td></tr> : filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-14 text-center text-sm text-slate-400">Nenhum negócio encontrado.</td></tr>}
         </tbody>
       </table>
     </div>

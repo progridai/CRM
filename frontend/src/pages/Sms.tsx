@@ -29,7 +29,7 @@ function SmsPage() {
   const [negocios, setNegocios] = useState<NegocioDto[]>([]);
   const [etapas, setEtapas] = useState<EtapaDto[]>([]);
   const [disparos, setDisparos] = useState<SmsDisparo[]>([]);
-  const [pendentes, setPendentes] = useState<string[] | null>(null);
+  const [pendentes, setPendentes] = useState<{ negocioIds: string[]; estipulantes: string[] } | null>(null);
   const [detalhe, setDetalhe] = useState<SmsDisparoDetalhe | null>(null);
   const [pagina, setPagina] = useState(1);
   const [mais, setMais] = useState(false);
@@ -151,7 +151,7 @@ function SmsPage() {
       {erro && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
       {carregando && (aba === 'historico' || mesesCobranca === null) && <p role="status" className="text-sm text-slate-500">Carregando…</p>}
       {aba === 'novo' && mesesCobranca !== null && (
-        <SelecaoNegociosDisparo selecao={selecao} limite={LIMITE_NEGOCIOS_SMS} onReview={setPendentes} carregando={carregando} />
+        <SelecaoNegociosDisparo selecao={selecao} limite={LIMITE_NEGOCIOS_SMS} onReview={(negocioIds) => setPendentes({ negocioIds, estipulantes: selecao.estipulantesSelecionados })} carregando={carregando} />
       )}
       {!carregando && aba === 'historico' && (
         <section className={caixaSms}>
@@ -176,7 +176,7 @@ function SmsPage() {
         </section>
       )}
 
-      {pendentes && <SmsDisparoModal negocioIds={pendentes} fechar={() => setPendentes(null)} concluir={() => {
+      {pendentes && <SmsDisparoModal {...pendentes} fechar={() => setPendentes(null)} concluir={() => {
         selecao.limparSelecao();
         void carregarHistorico();
       }} />}

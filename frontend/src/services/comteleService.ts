@@ -95,12 +95,12 @@ export async function listarSmsCliente(clienteId: string, pagina = 1) {
   return (await api.get<SmsLog[]>(`/api/sms/clientes/${clienteId}/historico`, { params: { pagina } })).data;
 }
 
-export async function prepararSmsMassa(negocioIds: string[]) {
-  return (await api.post<SmsPrevia>('/api/sms/disparos/preview', { negocioIds })).data;
+export async function prepararSmsMassa(negocioIds: string[], estipulantes: string[]) {
+  return (await api.post<SmsPrevia>('/api/sms/disparos/preview', { negocioIds, estipulantes })).data;
 }
 
-export async function enviarSmsMassa(operacaoId: string, negocioIds: string[], conteudo: string, revisaoPrevia: string) {
-  return (await api.post<SmsDisparo>('/api/sms/disparos', { operacaoId, negocioIds, conteudo, revisaoPrevia }, timeoutEnvio)).data;
+export async function enviarSmsMassa(operacaoId: string, negocioIds: string[], conteudo: string, revisaoPrevia: string, estipulantes: string[]) {
+  return (await api.post<SmsDisparo>('/api/sms/disparos', { operacaoId, negocioIds, conteudo, revisaoPrevia, estipulantes }, timeoutEnvio)).data;
 }
 
 export async function listarDisparosSms(pagina = 1) {

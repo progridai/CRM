@@ -41,6 +41,11 @@ export const historicoVersoes: Versao[] = [
         titulo: 'Escolha os telefones no envio rápido de WhatsApp',
         texto: 'Ao enviar uma mensagem pelo cartão do negócio, o telefone principal já vem marcado. Você pode escolher outros números do cliente, ver as observações de cada um e conferir o resultado por telefone.',
       },
+      {
+        categoria: 'melhoria',
+        titulo: 'Vários estipulantes no mesmo disparo',
+        texto: 'No envio em massa de WhatsApp e SMS, você pode buscar e marcar mais de um estipulante antes de escolher os clientes. Se não marcar nenhum, aparecem todos.',
+      },
     ],
   },
   {

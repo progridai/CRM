@@ -659,7 +659,8 @@ public sealed partial class WhatsAppServico
     {
         var modelo = await WhatsAppCatalogoTemplates.ResolverAsync(connection, configuracao, request.TemplateId, ct);
         var template = WhatsAppDePara.Aplicar(await WhatsAppMapeamentosStore.DescreverAsync(connection, modelo, ct));
-        const string query = """
+        var estipulantes = FiltroEstipulantes.Normalizar(request.Estipulantes, request.Estipulante);
+        const string query = $"""
             SELECT
                 n.id AS NegocioId,
                 n.public_id AS NegocioPublicId,
@@ -694,11 +695,12 @@ public sealed partial class WhatsAppServico
             WHERE n.public_id = ANY(@Ids)
               AND n.ativo = true
               AND n.deleted_at IS NULL
+              {FiltroEstipulantes.Sql}
             ORDER BY n.competencia_ano, n.competencia_mes, n.id;
             """;
         var rows = (await connection.QueryAsync<NegocioWhatsAppRow>(new CommandDefinition(
             query,
-            new { Ids = ids },
+            new { Ids = ids, Estipulantes = estipulantes },
             cancellationToken: ct))).AsList();
         IReadOnlyList<NegocioWhatsAppRow> outrosNegocios = [];
         if (EhIndividual(request) && rows.Count > 0 &&
@@ -720,10 +722,11 @@ public sealed partial class WhatsAppServico
                   AND etapa.classificacao = 'aberta'
                   AND NOT {NegociosConsulta.NegocioOcultoSql}
                   AND NOT (n.public_id = ANY(@Ids))
+                  {FiltroEstipulantes.Sql}
                 ORDER BY n.competencia_ano, n.competencia_mes, n.id;
                 """;
             outrosNegocios = (await connection.QueryAsync<NegocioWhatsAppRow>(new CommandDefinition(
-                queryOutros, new { Clientes = rows.Select(row => row.ClienteId).Distinct().ToArray(), Ids = ids },
+                queryOutros, new { Clientes = rows.Select(row => row.ClienteId).Distinct().ToArray(), Ids = ids, Estipulantes = estipulantes },
                 cancellationToken: ct))).AsList();
         }
 
@@ -735,8 +738,9 @@ public sealed partial class WhatsAppServico
             numeros = ResolverTelefonesSelecionados(telefones, selecao);
         }
 
+        var idsNoRecorte = FiltroEstipulantes.IdsDoRecorte(estipulantes, ids, rows.Select(row => row.NegocioPublicId));
         var preparacao = PrepararDestinatarios(
-            ids, rows, template, request, usuarioNome, configuracao.SeguroPadrao, paraEnvio, outrosNegocios, numeros);
+            idsNoRecorte, rows, template, request, usuarioNome, configuracao.SeguroPadrao, paraEnvio, outrosNegocios, numeros);
         return (template, preparacao with { Telefones = telefones });
     }
 
