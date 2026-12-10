@@ -43,7 +43,9 @@ public sealed record CriarDisparoWhatsAppRequest(
     string? Parcela = null,
     string? Seguro = null,
     Guid? TemplateId = null,
-    IReadOnlyDictionary<string, string?>? Variaveis = null);
+    IReadOnlyDictionary<string, string?>? Variaveis = null,
+    IReadOnlyList<string?>? Estipulantes = null,
+    string? Estipulante = null);
 
 public sealed record WhatsAppPreviewDestinatarioDto(
     Guid NegocioPublicId,

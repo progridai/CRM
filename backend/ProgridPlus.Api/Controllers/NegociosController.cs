@@ -41,7 +41,8 @@ public class NegociosController : ControllerBase
     /// </summary>
     [HttpGet]
     public async Task<IActionResult> ListarNegocios([FromQuery] string? mesCobranca, [FromQuery] bool incluirOcultos,
-        [FromQuery] string? recorte, CancellationToken ct)
+        [FromQuery] string? recorte, CancellationToken ct,
+        [FromQuery] string[]? estipulantes = null, [FromQuery] string? estipulante = null)
     {
         if (recorte is not null && (mesCobranca is not null || recorte is not ("ocultos" or "sem-mes")))
             return BadRequest(new { message = "Informe um mês ou um recorte válido (ocultos ou sem-mes)." });
@@ -56,7 +57,8 @@ public class NegociosController : ControllerBase
             periodo = data;
         }
 
-        var negocios = await _consulta.ListarNegociosAsync(periodo, ct, incluirOcultos, recorte);
+        var negocios = await _consulta.ListarNegociosAsync(periodo, ct, incluirOcultos, recorte,
+            FiltroEstipulantes.Normalizar(estipulantes is { Length: > 0 } ? estipulantes : null, estipulante));
         return Ok(negocios);
     }
 
