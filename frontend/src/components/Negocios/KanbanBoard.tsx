@@ -1,7 +1,7 @@
 import { isAxiosError } from 'axios';
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronDown, ChevronLeft } from 'lucide-react';
+import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronDown, ChevronLeft, Trash2 } from 'lucide-react';
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
 import type { QuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
@@ -9,6 +9,7 @@ import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
 import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 import { agruparAtividades } from './agrupamentoAtividades';
+import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
 
 interface KanbanBoardProps {
   etapas: EtapaDto[];
@@ -124,6 +125,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
   const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[] | null>(null);
+  const [atividadeParaExcluir, setAtividadeParaExcluir] = useState<AtividadeDto | null>(null);
   const [loadingAtividades, setLoadingAtividades] = useState(false);
   const consultaAtividades = useRef<AbortController | null>(null);
   const [panelMode, setPanelMode] = useState<'history' | 'menu' | 'create' | 'quick'>('history');
@@ -232,12 +234,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
 
     const closeOnOutsideClick = (event: PointerEvent) => {
       const target = event.target as HTMLElement;
-      if (enviandoAtividade.current || activityPanelRef.current?.contains(target) || target.closest('[data-activity-trigger]')) return;
+      if (atividadeParaExcluir || enviandoAtividade.current || activityPanelRef.current?.contains(target) || target.closest('[data-activity-trigger]')) return;
       setOpenGroup(null);
     };
 
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !enviandoAtividade.current) setOpenGroup(null);
+      if (event.key === 'Escape' && !atividadeParaExcluir && !enviandoAtividade.current) setOpenGroup(null);
     };
 
     document.addEventListener('pointerdown', closeOnOutsideClick);
@@ -247,7 +249,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
       document.removeEventListener('pointerdown', closeOnOutsideClick);
       document.removeEventListener('keydown', closeOnEscape);
     };
-  }, [openGroup]);
+  }, [openGroup, atividadeParaExcluir]);
 
   const handleOpenActivitiesPanel = async (
     e: React.MouseEvent,
@@ -650,9 +652,22 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                                 <h4 className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{ativ.titulo}</h4>
                                                 {destinos.length > 1 && <SeloAtividadeAgrupada grupo={grupo} destinos={destinos} />}
                                               </div>
-                                              <time className="shrink-0 text-[9px] font-medium text-slate-400">
-                                                {new Date(ativ.ocorridoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
-                                              </time>
+                                              <div className="flex shrink-0 items-center gap-1">
+                                                <time className="shrink-0 text-[9px] font-medium text-slate-400">
+                                                  {new Date(ativ.ocorridoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
+                                                </time>
+                                                {ativ.podeExcluir && destinos.length === 1 && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={event => { event.stopPropagation(); setAtividadeParaExcluir(ativ); }}
+                                                    aria-label={`Excluir atividade ${ativ.titulo}`}
+                                                    title="Excluir atividade"
+                                                    className="relative z-10 rounded p-0.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-rose-500 dark:hover:bg-rose-950 dark:hover:text-rose-300"
+                                                  >
+                                                    <Trash2 aria-hidden="true" className="size-3" />
+                                                  </button>
+                                                )}
+                                              </div>
                                             </div>
                                             {ativ.descricao && <DescricaoAtividade descricao={ativ.descricao} titulo={ativ.titulo} />}
                                             <p className="mt-1 truncate text-[9px] text-slate-400">
@@ -1001,6 +1016,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
           </div>
         )}
       </div>
+      {atividadeParaExcluir && (
+        <ExcluirAtividadeModal
+          atividade={atividadeParaExcluir}
+          onClose={() => setAtividadeParaExcluir(null)}
+          onExcluida={() => {
+            setGroupAtividades(atuais => atuais?.filter(item => item.publicId !== atividadeParaExcluir.publicId) ?? null);
+            setAtividadeParaExcluir(null);
+            onAtividadeRegistrada?.();
+          }}
+        />
+      )}
     </div>
   );
 };

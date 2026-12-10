@@ -35,11 +35,18 @@ export interface Versao {
 export const historicoVersoes: Versao[] = [
   {
     data: '2026-12-10',
-    itens: [{
-      categoria: 'melhoria',
-      titulo: 'Vários estipulantes no mesmo disparo',
-      texto: 'No envio em massa de WhatsApp e SMS, você pode buscar e marcar mais de um estipulante antes de escolher os clientes. Se não marcar nenhum, aparecem todos.',
-    }],
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolha os telefones no envio rápido de WhatsApp',
+        texto: 'Ao enviar uma mensagem pelo cartão do negócio, o telefone principal já vem marcado. Você pode escolher outros números do cliente, ver as observações de cada um e conferir o resultado por telefone.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Vários estipulantes no mesmo disparo',
+        texto: 'No envio em massa de WhatsApp e SMS, você pode buscar e marcar mais de um estipulante antes de escolher os clientes. Se não marcar nenhum, aparecem todos.',
+      },
+    ],
   },
   {
     data: '2026-12-09',
@@ -53,6 +60,16 @@ export const historicoVersoes: Versao[] = [
         categoria: 'melhoria',
         titulo: 'Contagem no histórico de atividades',
         texto: 'O total no topo do histórico agora conta todas as atividades do cartão. Cada linha agrupada mostra ao lado quantos lançamentos reúne.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Exclua atividades lançadas por engano',
+        texto: 'Quem registrou a atividade ou um administrador pode excluí-la. Informe o motivo na confirmação. A exclusão fica registrada no histórico do negócio.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Corrija o estipulante pela ficha do negócio',
+        texto: 'Administradores podem editar o campo Origem na ficha, escolhendo um estipulante da lista ou digitando um novo. A alteração aparece no histórico.',
       },
       {
         categoria: 'melhoria',

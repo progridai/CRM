@@ -131,6 +131,15 @@ export async function alterarOperador(negocioPublicId: string, operadorId: numbe
   await api.patch(`/api/negocios/${negocioPublicId}/operador`, { operadorId });
 }
 
+export async function listarOrigens(signal?: AbortSignal): Promise<string[]> {
+  const { data } = await api.get<string[]>('/api/negocios/origens', { signal });
+  return data;
+}
+
+export async function alterarOrigem(negocioPublicId: string, origem: string): Promise<void> {
+  await api.patch(`/api/negocios/${negocioPublicId}/origem`, { origem });
+}
+
 export async function alterarValor(negocioPublicId: string, valor: number): Promise<void> {
   await api.patch(`/api/negocios/${negocioPublicId}/valor`, { valor });
 }
@@ -148,6 +157,7 @@ export interface AtividadeDto {
   nomeUsuario: string;
   negocioPublicId: string;
   usuarioId?: string;
+  podeExcluir?: boolean;
 }
 
 export interface RegistrarAtividadePayload {
@@ -162,6 +172,10 @@ export async function listarAtividades(negocioIds: string[], signal?: AbortSigna
     signal,
   });
   return data;
+}
+
+export async function excluirAtividade(negocioPublicId: string, atividadePublicId: string, motivo: string): Promise<void> {
+  await api.delete(`/api/negocios/${negocioPublicId}/atividades/${atividadePublicId}`, { data: { motivo } });
 }
 
 export async function registrarAtividade(negocioPublicId: string, payload: RegistrarAtividadePayload): Promise<AtividadeDto> {

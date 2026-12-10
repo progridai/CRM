@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
 
@@ -156,6 +158,7 @@ public sealed class NegociosConsulta
             SELECT a.negocio_id, COUNT(*) AS total
             FROM crm.atividade a
             {(ctesDoRecorte is not null ? "INNER JOIN negocios_base r ON r.id = a.negocio_id" : "")}
+            WHERE a.deleted_at IS NULL
             GROUP BY a.negocio_id
         ),
         telefone AS (
@@ -250,6 +253,24 @@ public sealed class NegociosConsulta
         return rows.AsList();
     }
 
+    public async Task<IReadOnlyList<string>> ListarOrigensAsync(CancellationToken ct)
+    {
+        await using var conn = new NpgsqlConnection(_connectionString);
+        var origens = await conn.QueryAsync<string>(new CommandDefinition(
+            """
+            SELECT DISTINCT origem FROM crm.negocio
+            WHERE ativo AND deleted_at IS NULL AND origem IS NOT NULL;
+            """, cancellationToken: ct));
+
+        var comparador = StringComparer.Create(CultureInfo.GetCultureInfo("pt-BR"), ignoreCase: true);
+        return origens.Select(origem => Regex.Replace(origem.Trim(), @"\s+", " "))
+            .Where(origem => origem.Length > 0)
+            .Order(StringComparer.Ordinal)
+            .Distinct(comparador)
+            .Order(comparador)
+            .ToArray();
+    }
+
     public Task<IReadOnlyList<NegocioListaDto>> ListarNegociosAsync(
         DateOnly? mesCobranca = null, CancellationToken ct = default, bool incluirOcultos = false, string? recorte = null,
         string[]? estipulantes = null)
@@ -295,21 +316,23 @@ public sealed class NegociosConsulta
             a.ocorrido_em AS OcorridoEm,
             u.nome AS NomeUsuario,
             n.public_id AS NegocioPublicId,
-            a.usuario_id::text AS UsuarioId
+            a.usuario_id::text AS UsuarioId,
+            (@Administrador OR a.usuario_id = @UsuarioId) AS PodeExcluir
         FROM crm.atividade a
         INNER JOIN seguranca.usuario u ON u.id = a.usuario_id
         INNER JOIN crm.negocio n ON n.id = a.negocio_id
-        WHERE n.public_id = ANY(@NegocioIds)
+        WHERE n.public_id = ANY(@NegocioIds) AND a.deleted_at IS NULL
         ORDER BY a.ocorrido_em DESC, a.id DESC;
         """;
 
-    public async Task<IReadOnlyList<AtividadeDto>> ListarAtividadesAsync(Guid[] negocioIds, CancellationToken ct = default)
+    public async Task<IReadOnlyList<AtividadeDto>> ListarAtividadesAsync(
+        Guid[] negocioIds, long usuarioId, bool administrador, CancellationToken ct = default)
     {
         if (negocioIds.Length == 0) return Array.Empty<AtividadeDto>();
 
         await using var conn = new NpgsqlConnection(_connectionString);
         var rows = await conn.QueryAsync<AtividadeDto>(
-            new CommandDefinition(QueryAtividades, new { NegocioIds = negocioIds }, cancellationToken: ct));
+            new CommandDefinition(QueryAtividades, new { NegocioIds = negocioIds, UsuarioId = usuarioId, Administrador = administrador }, cancellationToken: ct));
         return rows.AsList();
     }
 
