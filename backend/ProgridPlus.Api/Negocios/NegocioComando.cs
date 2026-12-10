@@ -1,3 +1,4 @@
+using System.Text;
 using System.Globalization;
 using Dapper;
 using Npgsql;
@@ -490,6 +491,63 @@ public sealed class NegocioComando
     }
 
     private sealed record NegocioValorRow(long Id, decimal Valor);
+
+    public async Task<bool> AlterarOrigemAsync(
+        Guid negocioPublicId,
+        string? origem,
+        long usuarioLogadoId,
+        CancellationToken ct = default)
+    {
+        var novaOrigem = origem?.Trim();
+        if (string.IsNullOrEmpty(novaOrigem))
+            throw new ArgumentException("Informe o estipulante.");
+        if (novaOrigem.Contains('\0') || novaOrigem.EnumerateRunes().Count() > 150)
+            throw new ArgumentException("Informe um estipulante válido com até 150 caracteres.");
+
+        await using var conn = new NpgsqlConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+
+        var negocio = await conn.QuerySingleOrDefaultAsync<NegocioOrigemRow>(new CommandDefinition(
+            """
+            SELECT n.id AS Id, n.origem AS Origem
+            FROM crm.negocio n
+            WHERE n.public_id = @negocioPublicId AND n.ativo AND n.deleted_at IS NULL
+            FOR UPDATE OF n;
+            """,
+            new { negocioPublicId }, transaction: tx, cancellationToken: ct));
+
+        if (negocio is null)
+            return false;
+
+        var origemAnterior = negocio.Origem?.Trim();
+        if (origemAnterior == novaOrigem)
+            return true;
+
+        var anterior = string.IsNullOrEmpty(origemAnterior) ? "sem estipulante" : $"“{origemAnterior}”";
+        await conn.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE crm.negocio
+            SET origem = @novaOrigem, updated_at = clock_timestamp()
+            WHERE id = @negocioId;
+
+            INSERT INTO crm.negocio_historico (negocio_id, usuario_id, tipo_evento, descricao, ocorrido_em)
+            VALUES (@negocioId, @usuarioId, 'atividade_registrada', @descricao, clock_timestamp());
+            """,
+            new
+            {
+                novaOrigem,
+                negocioId = negocio.Id,
+                usuarioId = usuarioLogadoId,
+                descricao = $"Estipulante alterado de {anterior} para “{novaOrigem}”."
+            },
+            transaction: tx, cancellationToken: ct));
+
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    private sealed record NegocioOrigemRow(long Id, string? Origem);
 
     public async Task<bool> AlterarNotasAsync(
         Guid negocioPublicId,

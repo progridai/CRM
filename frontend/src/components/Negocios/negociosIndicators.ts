@@ -52,6 +52,13 @@ export function parametrosCarteira(mes: string): {
   }
 }
 
+export function manterOrigensDoRecorte(origens: string[], negocios: NegocioDto[]): string[] {
+  if (!origens.length) return origens;
+  const disponiveis = new Set(negocios.map(negocio => negocio.origem));
+  const mantidas = origens.filter(origem => disponiveis.has(origem));
+  return mantidas.length === origens.length ? origens : mantidas;
+}
+
 const normalizeSearchValue = (value?: string | null) =>
   (value ?? '')
     .normalize('NFD')

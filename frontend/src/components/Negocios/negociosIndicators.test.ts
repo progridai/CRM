@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { NegocioDto } from '../../services/negociosService';
-import { computeIndicators, filterNegocios, parametrosCarteira, resolverFiltrosNegocios } from './negociosIndicators.ts';
+import { computeIndicators, filterNegocios, manterOrigensDoRecorte, parametrosCarteira, resolverFiltrosNegocios } from './negociosIndicators.ts';
 
 const negocios = [
   { publicId: 'anterior', mesesCobranca: ['2026-12', '2026-11'], valor: 200, etapaCodigo: 'nova_posicao' },
@@ -72,4 +72,14 @@ test('carteira sem mês mostra manuais e legados e reserva retirados para Oculto
   ];
   const filtros = resolverFiltrosNegocios([]);
   assert.deepEqual(filterNegocios(semMes, filtros).map(item => item.publicId), ['sem-mes']);
+});
+
+test('mantém apenas as origens escolhidas que existem no recorte carregado', () => {
+  const selecionadas = ['Aurora', 'Horizonte'];
+  const municipio = { ...negocios[0], origem: 'Aurora' };
+  const oculto = { ...negocios[1], origem: 'Horizonte', oculto: true };
+  assert.equal(manterOrigensDoRecorte(selecionadas, [municipio, oculto]), selecionadas);
+  assert.deepEqual(manterOrigensDoRecorte(selecionadas, [municipio]), ['Aurora']);
+  assert.deepEqual(manterOrigensDoRecorte(selecionadas, [oculto]), ['Horizonte']);
+  assert.deepEqual(manterOrigensDoRecorte(selecionadas, []), []);
 });

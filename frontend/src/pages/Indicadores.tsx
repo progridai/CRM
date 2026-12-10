@@ -41,14 +41,16 @@ function filtrosIniciais(): IndicadoresFiltro {
   };
 }
 
-function Selecao({ titulo, valor, onChange, opcoes = [], extra, todos = 'Todos' }: {
+function Selecao({ titulo, valor, onChange, opcoes = [], extra, todos = 'Todos', preservarAusente = true }: {
   titulo: string;
   valor: string;
   onChange: (valor: string) => void;
   opcoes?: IndicadoresOpcao[];
   extra?: IndicadoresOpcao;
   todos?: string;
+  preservarAusente?: boolean;
 }) {
+  const ausente = valor && valor !== extra?.valor && !opcoes.some(o => o.valor === valor);
   return (
     <label className={`${rotulo} min-w-0 flex-[1_1_7rem]`}>
       <span>{titulo}</span>
@@ -56,8 +58,11 @@ function Selecao({ titulo, valor, onChange, opcoes = [], extra, todos = 'Todos' 
         <option value="">{todos}</option>
         {extra && <option value={extra.valor}>{extra.nome}</option>}
         {opcoes.map(o => <option key={o.valor} value={o.valor}>{o.nome}</option>)}
-        {valor && valor !== extra?.valor && !opcoes.some(o => o.valor === valor) &&
-          <option value={valor}>Opção selecionada</option>}
+        {ausente && (
+          <option value={valor} disabled={!preservarAusente}>
+            {preservarAusente ? 'Opção selecionada' : 'Filtro indisponível'}
+          </option>
+        )}
       </select>
     </label>
   );
@@ -240,7 +245,8 @@ export function IndicadoresPage() {
       ['etiqueta', 'Etiqueta atual', opcoesEtiqueta],
     ] as const).flatMap(([chave, nome, itens]) => !consulta[chave] || (chave === 'cobrador' && !isAdmin) ? [] : [{
       nome,
-      valor: itens?.find(item => item.valor === consulta[chave])?.nome ?? consulta[chave],
+      valor: itens?.find(item => item.valor === consulta[chave])?.nome
+        ?? (chave === 'estipulante' || chave === 'apolice' ? 'Filtro indisponível' : consulta[chave]),
       remover: () => aplicar({ ...consulta, [chave]: '' }),
     }]),
     ...(!consulta.inicio && !consulta.fim ? [] : [{
@@ -329,8 +335,8 @@ export function IndicadoresPage() {
         <div id={painelFiltrosId} hidden={!maisFiltros} className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
           {maisFiltros && <>
             <div className="flex flex-wrap items-end gap-2">
-              <Selecao titulo="Estipulante" valor={filtros.estipulante} opcoes={opcoes?.estipulantes} onChange={v => mudarFiltro('estipulante', v)} />
-              <Selecao titulo="Apólice / grupo" valor={filtros.apolice} opcoes={opcoes?.apolices} onChange={v => mudarFiltro('apolice', v)} />
+              <Selecao preservarAusente={false} titulo="Estipulante" valor={filtros.estipulante} opcoes={opcoes?.estipulantes} onChange={v => mudarFiltro('estipulante', v)} />
+              <Selecao preservarAusente={false} titulo="Apólice / grupo" valor={filtros.apolice} opcoes={opcoes?.apolices} onChange={v => mudarFiltro('apolice', v)} />
               {isAdmin && <Selecao titulo="Cobrador" valor={filtros.cobrador} opcoes={opcoes?.cobradores} onChange={v => mudarFiltro('cobrador', v)} />}
               <Selecao titulo="Competência" valor={filtros.competencia} onChange={v => mudarFiltro('competencia', v)} opcoes={opcoesCompetencia} />
               <Selecao titulo="Etiqueta atual" valor={filtros.etiqueta} opcoes={opcoes?.etiquetas} onChange={v => mudarFiltro('etiqueta', v)}

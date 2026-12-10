@@ -48,6 +48,11 @@ export const historicoVersoes: Versao[] = [
       },
       {
         categoria: 'melhoria',
+        titulo: 'Corrija o estipulante pela ficha do negócio',
+        texto: 'Administradores podem editar o campo Origem na ficha, escolhendo um estipulante da lista ou digitando um novo. A alteração aparece no histórico.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Menu do botão + reorganizado',
         texto: 'No cartão de Negócios, o menu do botão + agora começa por Registrar atividade rápida, depois Cadastrar atividade e por último Enviar WhatsApp.',
       },
