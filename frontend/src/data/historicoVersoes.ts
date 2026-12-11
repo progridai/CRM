@@ -45,6 +45,12 @@ export const historicoVersoes: Versao[] = [
         categoria: 'melhoria',
         titulo: 'Escolha os estipulantes ao substituir uma importação',
         texto: 'Ao substituir uma importação, você pode escolher os estipulantes que serão substituídos e manter a cobrança dos demais como está. A opção de substituir o mês inteiro continua disponível.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-11/importacao-escopo-substituicao.png',
+            legenda: 'Na etapa Escopo da substituição, escolha se quer substituir só os estipulantes marcados ou o mês inteiro.',
+          },
+        ],
       },
     ],
   },
