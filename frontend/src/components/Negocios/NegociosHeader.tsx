@@ -1,10 +1,11 @@
 import React, { useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search, Kanban, List, Plus, X } from 'lucide-react';
+import { NegociosMultiSelectFilter } from './NegociosMultiSelectFilter';
 import { NegociosOriginFilter } from './NegociosOriginFilter';
 import { listarEtiquetasDosNegocios, SEM_ETIQUETA } from './etiquetasNegocio';
 import type { NegociosSort, ViewMode } from '../../types';
 import { formatCurrency, formatarData } from '../../utils';
-import type { NegocioDto } from '../../services/negociosService';
+import type { EtapaDto, NegocioDto } from '../../services/negociosService';
 import {
   computeIndicators,
   DEFAULT_NEGOCIOS_FILTERS,
@@ -21,6 +22,7 @@ interface NegociosHeaderProps {
   onNovoNegocio: () => void;
   negocios: NegocioDto[];
   negociosDoRecorte: NegocioDto[];
+  etapas: EtapaDto[];
   filters: NegociosFilters;
   mesesCobranca: string[];
   estadoMeses: 'carregando' | 'erro' | 'pronto';
@@ -37,6 +39,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
   onNovoNegocio,
   negocios,
   negociosDoRecorte,
+  etapas,
   filters,
   mesesCobranca,
   estadoMeses,
@@ -88,6 +91,10 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
   }
   if (filters.origins.length) {
     filtrosOcultosAtivos.push({ nome: 'Origem', valor: filters.origins.join(', '), limpar: { origins: padrao.origins } });
+  }
+  if (filters.etapas.length) {
+    const nomes = etapas.filter(etapa => filters.etapas.includes(etapa.codigo)).map(etapa => etapa.nome);
+    filtrosOcultosAtivos.push({ nome: 'Etapas', valor: nomes.join(', '), limpar: { etapas: padrao.etapas } });
   }
   if (filters.owner !== padrao.owner) {
     filtrosOcultosAtivos.push({ nome: 'Operador', valor: filters.owner, limpar: { owner: padrao.owner } });
@@ -262,6 +269,16 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
                 {datasFimCobranca.map(data => <option key={data} value={data}>{formatarData(data)}</option>)}
               </select>
             </label>
+
+            <NegociosMultiSelectFilter
+              options={etapas.map(etapa => ({ value: etapa.codigo, label: etapa.nome }))}
+              selected={filters.etapas}
+              onChange={selecionadas => onFiltersChange({ etapas: selecionadas })}
+              label="Etapas"
+              ariaLabel="Filtrar por etapas do pipeline"
+              title="Etapas"
+              emptyMessage="Nenhuma etapa disponível."
+            />
 
             <NegociosOriginFilter
               options={originOptions}

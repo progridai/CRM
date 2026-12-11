@@ -38,6 +38,11 @@ export const historicoVersoes: Versao[] = [
     itens: [
       {
         categoria: 'melhoria',
+        titulo: 'Filtre negócios por etapa',
+        texto: 'Em Mais filtros, escolha uma ou mais etapas do pipeline para ver os negócios correspondentes na Lista e no Kanban.',
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Escolha os estipulantes ao substituir uma importação',
         texto: 'Ao substituir uma importação, você pode escolher os estipulantes que serão substituídos e manter a cobrança dos demais como está. A opção de substituir o mês inteiro continua disponível.',
       },

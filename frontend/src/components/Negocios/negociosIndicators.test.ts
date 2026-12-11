@@ -83,3 +83,23 @@ test('mantém apenas as origens escolhidas que existem no recorte carregado', ()
   assert.deepEqual(manterOrigensDoRecorte(selecionadas, [oculto]), ['Horizonte']);
   assert.deepEqual(manterOrigensDoRecorte(selecionadas, []), []);
 });
+
+test('filtra por uma ou mais etapas e mantém os resumos no mesmo recorte', () => {
+  const carteira = [
+    { ...negocios[0], origem: 'Aurora' },
+    { ...negocios[1], origem: 'Aurora' },
+    { ...negocios[2], origem: 'Horizonte' },
+    { ...negocios[2], publicId: 'oculto', oculto: true, origem: 'Aurora' },
+  ];
+  const recorte = (escolhas: Parameters<typeof resolverFiltrosNegocios>[1]) =>
+    filterNegocios(carteira, resolverFiltrosNegocios(catalogoMeses, { mesCobranca: 'Todos', ...escolhas }));
+
+  assert.deepEqual(recorte({ etapas: [] }).map(item => item.publicId), ['anterior', 'recente', 'sem-mes']);
+  assert.deepEqual(recorte({ etapas: ['aguardando_pagamento'] }).map(item => item.publicId), ['recente']);
+
+  const filtrados = recorte({ etapas: ['nova_posicao', 'aguardando_pagamento'], origins: ['Aurora'] });
+  assert.deepEqual(filtrados.map(item => item.publicId), ['anterior', 'recente']);
+  assert.equal(computeIndicators(filtrados).openAmount, 500);
+  assert.equal(computeIndicators(filtrados).waitingPaymentCount, 1);
+  assert.deepEqual(recorte({ etapas: ['quitado'] }), []);
+});

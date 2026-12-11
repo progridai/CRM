@@ -7,6 +7,7 @@ export interface NegociosFilters {
   fimCobranca: string;
   competence: string;
   origins: string[];
+  etapas: string[];
   owner: string;
   etiqueta: string;
 }
@@ -20,6 +21,7 @@ export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   fimCobranca: 'Todas',
   competence: 'Todas',
   origins: [],
+  etapas: [],
   owner: 'Todos',
   etiqueta: '',
 };
@@ -79,6 +81,7 @@ export function filterNegocios(
 ): NegocioDto[] {
   const search = normalizeSearchValue(filters.search.trim());
   const origins = new Set(filters.origins);
+  const etapas = new Set(filters.etapas);
 
   return negocios.filter((negocio) => {
     const matchesSearch = !search || [
@@ -110,7 +113,9 @@ export function filterNegocios(
     const matchesOwner =
       filters.owner === 'Todos' || negocio.nomeOperador === filters.owner;
 
-    return matchesSearch && matchesMesCobranca && matchesFimCobranca && matchesCompetence && matchesOrigin && matchesOwner
+    const matchesEtapa = etapas.size === 0 || etapas.has(negocio.etapaCodigo);
+
+    return matchesSearch && matchesMesCobranca && matchesFimCobranca && matchesCompetence && matchesOrigin && matchesOwner && matchesEtapa
       && correspondeFiltroEtiqueta(negocio.etiqueta, filters.etiqueta);
   });
 }

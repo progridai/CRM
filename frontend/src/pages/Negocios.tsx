@@ -63,6 +63,11 @@ export const NegociosPage: React.FC = () => {
   const falhaCarteira = erroCarteira?.mes === mesEscolhido ? erroCarteira.mensagem : null;
   const loading = !erroMeses && carteira?.mes !== mesEscolhido && !falhaCarteira;
   const negociosFiltrados = useMemo(() => filterNegocios(negocios, filtrosAplicados), [negocios, filtrosAplicados]);
+  const etapasSelecionadas = filtrosAplicados.etapas;
+  const etapasVisiveis = useMemo(
+    () => etapasSelecionadas.length ? etapas.filter(etapa => etapasSelecionadas.includes(etapa.codigo)) : etapas,
+    [etapas, etapasSelecionadas],
+  );
   const itensCliente = carteiraCliente?.alvoId === negocioAbertoId ? carteiraCliente.itens : SEM_NEGOCIOS;
   const selectedNegocio = itensCliente.find(negocio => negocio.publicId === negocioAbertoId);
   const negocioEtiqueta = negocios.find(negocio => negocio.publicId === negocioEtiquetaId)
@@ -223,6 +228,7 @@ export const NegociosPage: React.FC = () => {
         onNovoNegocio={() => setModalAberto(true)}
         negocios={negociosFiltrados}
         negociosDoRecorte={negocios}
+        etapas={etapas}
         filters={filters}
         mesesCobranca={catalogoMeses ?? []}
         estadoMeses={catalogoMeses ? 'pronto' : erroMeses ? 'erro' : 'carregando'}
@@ -252,15 +258,15 @@ export const NegociosPage: React.FC = () => {
         <div role="status" className="space-y-2 text-xs text-slate-500 dark:text-slate-400">
           <p>Carregando negócios…</p>
           <div className="flex gap-3 overflow-hidden" aria-hidden="true">
-            {etapas.map(etapa => <div key={etapa.codigo} className="w-80 shrink-0 rounded-xl bg-slate-100 p-3 dark:bg-slate-900">
+            {etapasVisiveis.map(etapa => <div key={etapa.codigo} className="w-80 shrink-0 rounded-xl bg-slate-100 p-3 dark:bg-slate-900">
               <p className="mb-3 text-xs font-semibold">{etapa.nome}</p>
               <div className="h-24 motion-safe:animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
             </div>)}
           </div>
         </div>
       ) : viewMode === 'kanban' ? (
-        <KanbanBoard 
-          etapas={etapas} 
+        <KanbanBoard
+          etapas={etapasVisiveis}
           negocios={negociosFiltrados}
           onCardClick={abrirFicha}
           onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
