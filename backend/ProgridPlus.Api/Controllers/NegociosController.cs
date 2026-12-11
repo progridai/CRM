@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Negocios;
+using ProgridPlus.Api.Seguranca;
 
 namespace ProgridPlus.Api.Controllers;
 
@@ -41,7 +42,8 @@ public class NegociosController : ControllerBase
     /// </summary>
     [HttpGet]
     public async Task<IActionResult> ListarNegocios([FromQuery] string? mesCobranca, [FromQuery] bool incluirOcultos,
-        [FromQuery] string? recorte, CancellationToken ct)
+        [FromQuery] string? recorte, CancellationToken ct,
+        [FromQuery] string[]? estipulantes = null, [FromQuery] string? estipulante = null)
     {
         if (recorte is not null && (mesCobranca is not null || recorte is not ("ocultos" or "sem-mes")))
             return BadRequest(new { message = "Informe um mês ou um recorte válido (ocultos ou sem-mes)." });
@@ -56,7 +58,8 @@ public class NegociosController : ControllerBase
             periodo = data;
         }
 
-        var negocios = await _consulta.ListarNegociosAsync(periodo, ct, incluirOcultos, recorte);
+        var negocios = await _consulta.ListarNegociosAsync(periodo, ct, incluirOcultos, recorte,
+            FiltroEstipulantes.Normalizar(estipulantes is { Length: > 0 } ? estipulantes : null, estipulante));
         return Ok(negocios);
     }
 
@@ -66,6 +69,11 @@ public class NegociosController : ControllerBase
         var carteira = await _consulta.ListarCarteiraClienteAsync(publicId, ct);
         return carteira.Any(negocio => negocio.PublicId == publicId) ? Ok(carteira) : NotFound();
     }
+
+    [HttpGet("origens")]
+    [Authorize(Policy = "Administrador")]
+    public async Task<IActionResult> ListarOrigens(CancellationToken ct) =>
+        Ok(await _consulta.ListarOrigensAsync(ct));
 
     [HttpGet("meses-cobranca")]
     public async Task<IActionResult> ListarMesesCobranca(CancellationToken ct)
@@ -189,6 +197,27 @@ public class NegociosController : ControllerBase
         }
     }
 
+    [HttpPatch("{publicId:guid}/origem")]
+    [Authorize(Policy = "Administrador")]
+    public async Task<IActionResult> AlterarOrigem(
+        [FromRoute] Guid publicId,
+        [FromBody] AlterarOrigemCommand cmd,
+        CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioLogadoId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        try
+        {
+            var encontrado = await _comando.AlterarOrigemAsync(publicId, cmd.Origem, usuarioLogadoId, ct);
+            return encontrado ? NoContent() : NotFound(new { message = "Negócio não encontrado." });
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
     [HttpPatch("{publicId:guid}/notas")]
     public async Task<IActionResult> AlterarNotas(
         [FromRoute] Guid publicId,
@@ -227,8 +256,36 @@ public class NegociosController : ControllerBase
         if (idsArray.Length == 0)
             return BadRequest(new { message = "IDs de negócios inválidos." });
 
-        var atividades = await _consulta.ListarAtividadesAsync(idsArray, ct);
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        var atividades = await _consulta.ListarAtividadesAsync(idsArray, usuarioId, Administrador, ct);
         return Ok(atividades);
+    }
+
+    private bool Administrador => HttpContext.Items["UsuarioAcesso"] is UsuarioAcesso { AcessoTotal: true };
+
+    [HttpDelete("{publicId:guid}/atividades/{atividadePublicId:guid}")]
+    public async Task<IActionResult> ExcluirAtividade(
+        Guid publicId, Guid atividadePublicId, [FromBody] ExcluirAtividadeCommand cmd, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        try
+        {
+            var resultado = await _comando.ExcluirAtividadeAsync(publicId, atividadePublicId, cmd.Motivo, usuarioId, Administrador, ct);
+            return resultado switch
+            {
+                ResultadoExcluirAtividade.Proibida => Forbid(),
+                ResultadoExcluirAtividade.NaoEncontrada => NotFound(new { message = "Atividade não encontrada neste negócio." }),
+                _ => NoContent()
+            };
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
     }
 
     /// <summary>

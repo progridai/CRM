@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -16,6 +18,7 @@ using Npgsql;
 using ProgridPlus.Api.Controllers;
 using ProgridPlus.Api.Data;
 using ProgridPlus.Api.Negocios;
+using ProgridPlus.Api.Seguranca;
 using ProgridPlus.Api.WhatsApp;
 using Xunit;
 
@@ -174,6 +177,7 @@ public sealed class EtiquetasNegocioPostgresTests
         try
         {
             await db.ExecuteAsync("""
+                ALTER TABLE crm.atividade ADD COLUMN deleted_at timestamptz;
                 CREATE TABLE crm.etiqueta_negocio (id bigint, public_id uuid, nome text, cor text);
                 ALTER TABLE crm.negocio ADD COLUMN etiqueta_id bigint;
                 ALTER TABLE crm.negocio_etapa ADD COLUMN nome text;
@@ -375,6 +379,206 @@ public sealed class EtiquetasNegocioPostgresTests
         }
     }
 
+    [EtiquetasPostgresLocalFact]
+    public async Task ExcluirAtividadePreservaRegistroGrupoEHistoricoComPermissaoEMotivo()
+    {
+        var socket = Environment.GetEnvironmentVariable(VariavelSocket)!;
+        Assert.StartsWith("/tmp/crm-etiquetas-pg.", socket);
+        Assert.True(File.Exists(Path.Combine(socket, $".s.PGSQL.{Porta}")));
+        var opcoes = new NpgsqlConnectionStringBuilder
+        {
+            Host = socket, Port = Porta, Database = "etiquetas_negocio_test", Username = Environment.UserName,
+        };
+        await using var db = new NpgsqlConnection(opcoes.ConnectionString);
+        await db.OpenAsync();
+        await db.ExecuteAsync(SchemaInicialSql);
+        try
+        {
+            var contextoOpcoes = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseNpgsql(opcoes.ConnectionString, pg => pg.MigrationsHistoryTable("__efmigrationshistory", "crm")).Options;
+            await using var contexto = new CrmDbContext(contextoOpcoes);
+            const string migration = "20261209130000_AdicionarExclusaoLogicaAtividade";
+            const string anterior = "20261209120000_AdicionarIndicesListagemNegocios";
+            var anteriores = contexto.Database.GetMigrations().TakeWhile(id => id != migration).ToArray();
+            await db.ExecuteAsync("""
+                ALTER TABLE crm.negocio ADD COLUMN etiqueta_id bigint;
+                ALTER TABLE crm.negocio_etapa ADD COLUMN nome text;
+                ALTER TABLE crm.negocio_historico ADD COLUMN etapa_anterior_id bigint;
+                CREATE TABLE crm.etiqueta_negocio (id bigint, public_id uuid, nome text, cor text);
+                CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
+                INSERT INTO crm.__efmigrationshistory
+                SELECT id, '10.0.12' FROM unnest(@anteriores::text[]) AS anterior(id);
+                """, new { anteriores });
+
+            var migrador = contexto.GetService<IMigrator>();
+            await migrador.MigrateAsync(migration);
+            await migrador.MigrateAsync(anterior);
+            await migrador.MigrateAsync(migration);
+
+            await using var app = await IniciarAsync(opcoes.ConnectionString);
+            using var criador = CriarCliente(app, "usuario");
+            using var outro = CriarCliente(app, "outro-usuario");
+            using var admin = CriarCliente(app, "admin");
+            var negocios = (await db.QueryAsync<Guid>("SELECT public_id FROM crm.negocio ORDER BY id;")).ToArray();
+            const string baseNegocios = "/api/negocios";
+            const string titulo = "Contato de teste";
+            const string descricao = "Descrição original fictícia.";
+            using var registro = await criador.PostAsJsonAsync(baseNegocios + "/atividades",
+                new RegistrarAtividadeLoteCommand(negocios, "ligacao", titulo, descricao));
+            Assert.Equal(HttpStatusCode.Created, registro.StatusCode);
+            var grupo = (await registro.Content.ReadFromJsonAsync<AtividadeDto[]>())!;
+            var primeira = Assert.Single(grupo, a => a.NegocioPublicId == negocios[0]);
+            var segunda = Assert.Single(grupo, a => a.NegocioPublicId == negocios[1]);
+            var lista = baseNegocios + $"/atividades?negocioIds={string.Join(',', negocios)}";
+
+            Assert.All((await outro.GetFromJsonAsync<AtividadeDto[]>(lista))!, a => Assert.False(a.PodeExcluir));
+            Assert.All((await criador.GetFromJsonAsync<AtividadeDto[]>(lista))!, a => Assert.True(a.PodeExcluir));
+            Assert.All((await admin.GetFromJsonAsync<AtividadeDto[]>(lista))!, a => Assert.True(a.PodeExcluir));
+
+            static Task<HttpResponseMessage> Excluir(HttpClient cliente, Guid negocio, Guid atividade, string? motivo) =>
+                cliente.SendAsync(new HttpRequestMessage(HttpMethod.Delete, $"/api/negocios/{negocio}/atividades/{atividade}")
+                {
+                    Content = JsonContent.Create(new ExcluirAtividadeCommand(motivo))
+                });
+
+            using var recusa = await Excluir(outro, negocios[0], primeira.PublicId, "Motivo fictício");
+            Assert.Equal(HttpStatusCode.Forbidden, recusa.StatusCode);
+            using var negocioErrado = await Excluir(admin, negocios[1], primeira.PublicId, "Motivo fictício");
+            Assert.Equal(HttpStatusCode.NotFound, negocioErrado.StatusCode);
+            foreach (var invalido in new string?[] { null, "", " \t ", new string('x', 501) })
+            {
+                using var semMotivo = await Excluir(criador, negocios[0], primeira.PublicId, invalido);
+                Assert.Equal(HttpStatusCode.BadRequest, semMotivo.StatusCode);
+            }
+            Assert.Equal(2, (await admin.GetFromJsonAsync<AtividadeDto[]>(lista))!.Length);
+
+            using var excluida = await Excluir(criador, negocios[0], primeira.PublicId, "  Lançamento duplicado.  ");
+            Assert.Equal(HttpStatusCode.NoContent, excluida.StatusCode);
+            using var repetida = await Excluir(admin, negocios[0], primeira.PublicId, "Motivo que não deve substituir o original");
+            Assert.Equal(HttpStatusCode.NoContent, repetida.StatusCode);
+            Assert.Equal(segunda.PublicId, Assert.Single((await admin.GetFromJsonAsync<AtividadeDto[]>(lista))!).PublicId);
+            var carteira = (await admin.GetFromJsonAsync<NegocioListaDto[]>(baseNegocios))!;
+            Assert.Equal(0, Assert.Single(carteira, n => n.PublicId == negocios[0]).AtividadesCount);
+            Assert.Equal(1, Assert.Single(carteira, n => n.PublicId == negocios[1]).AtividadesCount);
+            Assert.Equal(2L, await db.QuerySingleAsync<long>("SELECT count(*) FROM crm.atividade;"));
+
+            var dados = await db.QuerySingleAsync<(DateTime Data, long Autor, string Motivo, string Titulo, string Descricao)>(
+                "SELECT deleted_at, excluida_por, motivo_exclusao, titulo, descricao FROM crm.atividade WHERE public_id = @id;",
+                new { id = primeira.PublicId });
+            Assert.Equal((1L, "Lançamento duplicado.", titulo, descricao), (dados.Autor, dados.Motivo, dados.Titulo, dados.Descricao));
+            var historico = Assert.Single((await admin.GetFromJsonAsync<HistoricoDto[]>($"{baseNegocios}/{negocios[0]}/historico"))!);
+            Assert.Equal("atividade_excluida", historico.TipoEvento);
+            Assert.Equal("Operadora Teste", historico.NomeUsuario);
+            Assert.Equal(dados.Data, historico.OcorridoEm);
+            Assert.Contains(titulo, historico.Descricao);
+            Assert.Contains(descricao, historico.Descricao);
+            Assert.Contains(dados.Motivo, historico.Descricao);
+
+            using var excluidaPeloAdmin = await Excluir(admin, negocios[1], segunda.PublicId, "Revisão administrativa");
+            Assert.Equal(HttpStatusCode.NoContent, excluidaPeloAdmin.StatusCode);
+            Assert.Empty((await admin.GetFromJsonAsync<AtividadeDto[]>(lista))!);
+            var historiaAdmin = Assert.Single((await admin.GetFromJsonAsync<HistoricoDto[]>($"{baseNegocios}/{negocios[1]}/historico"))!);
+            Assert.Equal("Admin Teste", historiaAdmin.NomeUsuario);
+            Assert.Equal(2L, await db.QuerySingleAsync<long>("SELECT count(*) FROM crm.atividade WHERE deleted_at IS NOT NULL;"));
+
+            var erroRollback = await Assert.ThrowsAsync<PostgresException>(() => migrador.MigrateAsync(anterior));
+            Assert.Contains("reversão perderia o registro", erroRollback.MessageText);
+            Assert.Equal(2L, await db.QuerySingleAsync<long>("SELECT count(*) FROM crm.atividade WHERE deleted_at IS NOT NULL;"));
+        }
+        finally
+        {
+            await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
+        }
+    }
+
+    [EtiquetasPostgresLocalFact]
+    public async Task AdministradorPodeCorrigirOrigemComAuditoriaECatalogoAtualizado()
+    {
+        var socket = Environment.GetEnvironmentVariable(VariavelSocket)!;
+        Assert.StartsWith("/tmp/crm-etiquetas-pg.", socket);
+        Assert.True(File.Exists(Path.Combine(socket, $".s.PGSQL.{Porta}")));
+        var opcoes = new NpgsqlConnectionStringBuilder
+        {
+            Host = socket, Port = Porta, Database = "etiquetas_negocio_test", Username = Environment.UserName,
+        };
+        await using var db = new NpgsqlConnection(opcoes.ConnectionString);
+        await db.OpenAsync();
+        await db.ExecuteAsync(SchemaInicialSql);
+        try
+        {
+            await db.ExecuteAsync("""
+                ALTER TABLE crm.atividade ADD COLUMN deleted_at timestamptz;
+                ALTER TABLE crm.negocio ADD COLUMN etiqueta_id bigint;
+                ALTER TABLE crm.negocio ALTER COLUMN origem TYPE varchar(150);
+                ALTER TABLE crm.negocio_etapa ADD COLUMN nome text;
+                ALTER TABLE crm.negocio_historico ADD COLUMN etapa_anterior_id bigint;
+                CREATE TABLE crm.etiqueta_negocio (id bigint, public_id uuid, nome text, cor text);
+                UPDATE crm.negocio SET origem = ' 82001064 ', updated_at = '2026-12-01T12:00:00Z' WHERE id = 1;
+                UPDATE crm.negocio SET origem = '82001064' WHERE id = 2;
+                INSERT INTO crm.negocio (id, origem, ativo, deleted_at) VALUES
+                    (3, 'Aurora  Saúde', true, NULL), (4, '  aurora saúde  ', true, NULL),
+                    (5, 'Origem de negócio oculto', true, NULL), (6, 'Inativa', false, NULL),
+                    (7, 'Excluída', true, now()), (8, '   ', true, NULL);
+                INSERT INTO crm.importacao_operacao VALUES (1, 2026, 12, 'SUCESSO');
+                INSERT INTO crm.importacao_negocio VALUES (5, 1, 2);
+                """);
+            var primeiro = await db.QuerySingleAsync<Guid>("SELECT public_id FROM crm.negocio WHERE id = 1;");
+            var segundo = await db.QuerySingleAsync<Guid>("SELECT public_id FROM crm.negocio WHERE id = 2;");
+            var rota = $"/api/negocios/{primeiro}/origem";
+            const string catalogo = "/api/negocios/origens";
+            await using var app = await IniciarAsync(opcoes.ConnectionString);
+            using var usuario = CriarCliente(app, "usuario");
+            using var admin = CriarCliente(app, "admin");
+
+            using var proibido = await usuario.PatchAsJsonAsync(rota, new AlterarOrigemCommand("Incorreta"));
+            Assert.Equal(HttpStatusCode.Forbidden, proibido.StatusCode);
+            using var catalogoProibido = await usuario.GetAsync(catalogo);
+            Assert.Equal(HttpStatusCode.Forbidden, catalogoProibido.StatusCode);
+            using var inexistente = await admin.PatchAsJsonAsync($"/api/negocios/{Guid.NewGuid()}/origem", new AlterarOrigemCommand("Aurora Saúde"));
+            Assert.Equal(HttpStatusCode.NotFound, inexistente.StatusCode);
+            foreach (var invalida in new string?[] { null, "", " \t\n ", new string('x', 151), "Origem\0inválida" })
+            {
+                using var rejeitada = await admin.PatchAsJsonAsync(rota, new AlterarOrigemCommand(invalida));
+                Assert.Equal(HttpStatusCode.BadRequest, rejeitada.StatusCode);
+            }
+
+            Assert.Equal(new[] { "82001064", "Aurora Saúde", "Origem de negócio oculto" },
+                await admin.GetFromJsonAsync<string[]>(catalogo));
+            using var semMudanca = await admin.PatchAsJsonAsync(rota, new AlterarOrigemCommand("  82001064 "));
+            Assert.Equal(HttpStatusCode.NoContent, semMudanca.StatusCode);
+            Assert.Equal(" 82001064 ", await db.QuerySingleAsync<string>("SELECT origem FROM crm.negocio WHERE id = 1;"));
+            Assert.True(await db.QuerySingleAsync<bool>("SELECT updated_at = '2026-12-01T12:00:00Z' FROM crm.negocio WHERE id = 1;"));
+            Assert.Equal(0L, await db.QuerySingleAsync<long>("SELECT count(*) FROM crm.negocio_historico;"));
+            Assert.Equal(0L, await db.QuerySingleAsync<long>("SELECT count(*) FROM crm.atividade;"));
+
+            using var corrigida = await admin.PatchAsJsonAsync(rota, new AlterarOrigemCommand("  Aurora Saúde  "));
+            Assert.Equal(HttpStatusCode.NoContent, corrigida.StatusCode);
+            Assert.Equal("Aurora Saúde", await db.QuerySingleAsync<string>("SELECT origem FROM crm.negocio WHERE id = 1;"));
+            Assert.Equal("82001064", await db.QuerySingleAsync<string>("SELECT origem FROM crm.negocio WHERE id = 2;"));
+            Assert.Contains("82001064", (await admin.GetFromJsonAsync<string[]>(catalogo))!);
+            using var segundaCorrigida = await admin.PatchAsJsonAsync($"/api/negocios/{segundo}/origem",
+                new AlterarOrigemCommand("  Cooperativa Horizonte  "));
+            Assert.Equal(HttpStatusCode.NoContent, segundaCorrigida.StatusCode);
+            Assert.Equal(new[] { "Aurora Saúde", "Cooperativa Horizonte", "Origem de negócio oculto" },
+                await admin.GetFromJsonAsync<string[]>(catalogo));
+
+            var item = Assert.Single(await admin.GetFromJsonAsync<HistoricoDto[]>($"/api/negocios/{primeiro}/historico") ?? []);
+            Assert.Equal("atividade_registrada", item.TipoEvento);
+            Assert.Equal("Admin Teste", item.NomeUsuario);
+            Assert.Equal("Estipulante alterado de “82001064” para “Aurora Saúde”.", item.Descricao);
+            var atividades = await admin.GetFromJsonAsync<AtividadeDto[]>($"/api/negocios/atividades?negocioIds={primeiro},{segundo}");
+            Assert.NotNull(atividades);
+            Assert.Empty(atividades);
+            Assert.Equal(0L, await db.QuerySingleAsync<long>("SELECT count(*) FROM crm.atividade;"));
+            var carteira = await admin.GetFromJsonAsync<NegocioListaDto[]>($"/api/negocios/{primeiro}/carteira-cliente");
+            Assert.Equal(0, Assert.Single(carteira!, n => n.PublicId == primeiro).AtividadesCount);
+        }
+        finally
+        {
+            await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
+        }
+    }
+
     private sealed class BloquearRede : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
@@ -436,7 +640,10 @@ public sealed class EtiquetasNegocioPostgresTests
             if (perfil != "sem-acesso")
             {
                 identidade.AddClaim(new Claim("crm", "1"));
-                Context.Items["UsuarioId"] = perfil == "admin" ? 2L : 1L;
+                var usuarioId = perfil == "admin" ? 2L : perfil == "outro-usuario" ? 3L : 1L;
+                Context.Items["UsuarioId"] = usuarioId;
+                Context.Items["UsuarioAcesso"] = new UsuarioAcesso(usuarioId, "", "", "",
+                    true, perfil == "admin", true, false, false, false, false, false, false);
             }
             identidade.AddClaim(new Claim(ClaimTypes.Role, perfil));
             return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identidade), Scheme.Name)));

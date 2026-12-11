@@ -43,7 +43,15 @@ public sealed record CriarDisparoWhatsAppRequest(
     string? Parcela = null,
     string? Seguro = null,
     Guid? TemplateId = null,
-    IReadOnlyDictionary<string, string?>? Variaveis = null);
+    IReadOnlyDictionary<string, string?>? Variaveis = null,
+    IReadOnlyList<WhatsAppTelefoneSelecionadoDto>? Telefones = null,
+    IReadOnlyList<string?>? Estipulantes = null,
+    string? Estipulante = null);
+
+public sealed record WhatsAppTelefoneSelecionadoDto(long Id, string Numero);
+
+public sealed record WhatsAppTelefoneDto(
+    long Id, string Tipo, string Valor, bool Principal, string? Observacao, string? Numero, string? Motivo);
 
 public sealed record WhatsAppPreviewDestinatarioDto(
     Guid NegocioPublicId,
@@ -68,7 +76,8 @@ public sealed record WhatsAppPreviewDto(
     IReadOnlyList<WhatsAppPreviewExcluidoDto> ItensExcluidos,
     string MensagemTemplate,
     WhatsAppTemplateDto Template,
-    IReadOnlyList<string> VariaveisPendentes);
+    IReadOnlyList<string> VariaveisPendentes,
+    IReadOnlyList<WhatsAppTelefoneDto>? Telefones = null);
 
 public sealed record WhatsAppTemplateVariavelDto(
     string Chave,
@@ -125,7 +134,11 @@ public sealed record WhatsAppDisparoResumoDto(
     DateTime CriadoEm,
     DateTime? ConcluidoEm,
     string OperadorNome,
-    SisnetsulDiagnosticoDto? Diagnostico = null);
+    SisnetsulDiagnosticoDto? Diagnostico = null,
+    IReadOnlyList<WhatsAppResultadoNumeroDto>? ResultadosPorNumero = null);
+
+public sealed record WhatsAppResultadoNumeroDto(
+    string Numero, Guid DisparoPublicId, string Status, string? Erro);
 
 public sealed record SisnetsulDiagnosticoDto(
     SisnetsulRequisicaoDiagnosticoDto Requisicao,

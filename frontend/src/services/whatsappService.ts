@@ -105,6 +105,30 @@ export interface CriarDisparoWhatsAppPayload {
   seguro?: string;
   templateId?: string;
   variaveis?: Record<string, string>;
+  estipulantes?: string[];
+  telefones?: WhatsAppTelefoneSelecionado[];
+}
+
+export interface WhatsAppTelefoneSelecionado {
+  id: number;
+  numero: string;
+}
+
+export interface WhatsAppTelefoneDto {
+  id: number;
+  tipo: 'CELULAR' | 'TELEFONE';
+  valor: string;
+  principal: boolean;
+  observacao?: string | null;
+  numero?: string | null;
+  motivo?: string | null;
+}
+
+export interface WhatsAppResultadoNumeroDto {
+  numero: string;
+  disparoPublicId: string;
+  status: 'aceito_fornecedor' | 'rejeitado' | 'resultado_incerto';
+  erro?: string | null;
 }
 
 export interface WhatsAppPreviewDestinatarioDto {
@@ -133,6 +157,7 @@ export interface WhatsAppPreviewDto {
   mensagemTemplate: string;
   template: WhatsAppTemplateDto;
   variaveisPendentes: string[];
+  telefones?: WhatsAppTelefoneDto[] | null;
 }
 
 export interface WhatsAppDisparoResumoDto {
@@ -152,6 +177,7 @@ export interface WhatsAppDisparoResumoDto {
   criadoEm: string;
   concluidoEm?: string;
   operadorNome: string;
+  resultadosPorNumero?: WhatsAppResultadoNumeroDto[] | null;
   diagnostico?: {
     requisicao: {
       metodo: string;

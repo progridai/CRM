@@ -34,6 +34,90 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-11',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Filtre negócios por etapa',
+        texto: 'Em Mais filtros, escolha uma ou mais etapas do pipeline para ver os negócios correspondentes na Lista e no Kanban.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-11/negocios-filtro-etapas.png',
+            legenda: 'Em Mais filtros, selecione as etapas que deseja ver no Kanban e na Lista.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolha os estipulantes ao substituir uma importação',
+        texto: 'Ao substituir uma importação, você pode escolher os estipulantes que serão substituídos e manter a cobrança dos demais como está. A opção de substituir o mês inteiro continua disponível.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-11/importacao-escopo-substituicao.png',
+            legenda: 'Na etapa Escopo da substituição, escolha se quer substituir só os estipulantes marcados ou o mês inteiro.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    data: '2026-12-10',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Corrija o estipulante pela ficha do negócio',
+        texto: 'Administradores podem editar o campo Origem na ficha, escolhendo um estipulante da lista ou digitando um novo. A alteração aparece no histórico.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-10/corrigir-estipulante-ficha.png',
+            legenda: 'Na ficha do negócio, use o campo Origem para escolher um estipulante da lista ou digitar um novo.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Exclua atividades lançadas por engano',
+        texto: 'Quem registrou a atividade ou um administrador pode excluí-la. Informe o motivo na confirmação. A exclusão fica registrada no histórico do negócio.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-10/excluir-atividade-1-icone.png',
+            legenda: 'No histórico de atividades do cartão, a lixeira fica ao lado da atividade.',
+          },
+          {
+            src: '/versoes/2026-12-10/excluir-atividade-2-motivo.png',
+            legenda: 'Informe o motivo da exclusão na janela de confirmação.',
+          },
+          {
+            src: '/versoes/2026-12-10/excluir-atividade-3-historico.png',
+            legenda: 'Na aba Histórico do negócio, o registro “Atividade excluída” mostra a descrição original e o motivo.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolha os telefones no envio rápido de WhatsApp',
+        texto: 'Ao enviar uma mensagem pelo cartão do negócio, o telefone principal já vem marcado. Você pode escolher outros números do cliente, ver as observações de cada um e conferir o resultado por telefone.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-10/whatsapp-escolher-telefones.png',
+            legenda: 'Na janela Enviar mensagem inicial, o telefone principal já vem marcado e você pode escolher outros números.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Vários estipulantes no mesmo disparo',
+        texto: 'No envio em massa de WhatsApp e SMS, você pode buscar e marcar mais de um estipulante antes de escolher os clientes. Se não marcar nenhum, aparecem todos.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-10/whatsapp-varios-estipulantes.png',
+            legenda: 'Use a busca do filtro de estipulantes e marque quantos quiser para o mesmo disparo.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     data: '2026-12-09',
     itens: [
       {

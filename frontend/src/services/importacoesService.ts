@@ -81,6 +81,7 @@ export interface ImportacaoPlanilhaAnaliseDto {
     rebalanceados: number;
   }[];
   apolices: ImportacaoApoliceDto[];
+  estipulantes: { chave: string; nome: string; quantidadeLinhas: number }[];
   rebalanceamento: ImportacaoRebalanceamentoDto | null;
   revisao: string;
 }
@@ -96,6 +97,10 @@ export interface ImportacaoRebalanceamentoDto {
 
 export type ModoImportacao = 'adicionar' | 'substituir' | 'limpar' | 'pendencias';
 
+export type EscopoSubstituicao =
+  | { tipo: 'estipulantes'; estipulantes: string[] }
+  | { tipo: 'mes_inteiro' };
+
 export interface ImportarNegociosParametros {
   arquivo: File;
   mesCobranca: number;
@@ -105,6 +110,7 @@ export interface ImportarNegociosParametros {
   clientesSelecionados?: string[];
   codigoPendencia?: string;
   rebalanceamento?: ParametrosRebalanceamento;
+  escopoSubstituicao?: EscopoSubstituicao;
   revisao?: string;
   datasFimCobranca?: Record<string, string>;
   onProgress?: (percentual: number) => void;
@@ -158,6 +164,7 @@ function criarFormulario(parametros: ImportarNegociosParametros) {
   if (parametros.revisao) formData.append('revisao', parametros.revisao);
   if (parametros.codigoPendencia) formData.append('codigoPendencia', parametros.codigoPendencia);
   if (parametros.rebalanceamento) formData.append('rebalanceamento', JSON.stringify(parametros.rebalanceamento));
+  if (parametros.escopoSubstituicao) formData.append('escopoSubstituicao', JSON.stringify(parametros.escopoSubstituicao));
   if (parametros.datasFimCobranca) formData.append('datasFimCobranca', JSON.stringify(parametros.datasFimCobranca));
   return formData;
 }

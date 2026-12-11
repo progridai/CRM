@@ -29,8 +29,11 @@ public sealed record ImportacaoPlanilhaAnaliseDto(
     IReadOnlyList<ImportacaoCobradoraDto> Cobradoras,
     IReadOnlyList<ImportacaoDistribuicaoDto> Distribuicao,
     IReadOnlyList<ImportacaoApoliceDto> Apolices,
+    IReadOnlyList<ImportacaoEstipulanteDto> Estipulantes,
     ImportacaoRebalanceamentoDto? Rebalanceamento,
     string Revisao);
+
+public sealed record ImportacaoEstipulanteDto(string Chave, string Nome, int QuantidadeLinhas);
 
 public sealed record ImportacaoApoliceDto(
     string Chave,

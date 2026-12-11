@@ -51,6 +51,13 @@ public sealed class IndicadoresPostgresTests
                 """, new { anteriores });
             await contexto.Database.MigrateAsync();
             Assert.Contains(migration, await contexto.Database.GetAppliedMigrationsAsync());
+            await db.ExecuteAsync("""
+                INSERT INTO crm.atividade (negocio_id, usuario_id, ocorrido_em, tipo, titulo, deleted_at, excluida_por, motivo_exclusao)
+                SELECT negocio_id, usuario_id, ocorrido_em + interval '4 hours', tipo, 'Atividade excluída',
+                       ocorrido_em + interval '1 day', usuario_id, 'Duplicada'
+                FROM crm.atividade WHERE tipo = 'ligacao' LIMIT 1;
+                """);
+
 
             await using var app = await IniciarApp(opcoes.ConnectionString);
             using var anonimo = app.GetTestClient();
@@ -352,7 +359,11 @@ public sealed class IndicadoresPostgresTests
             (3, 5, 4), (4, 6, NULL), (3, 7, NULL);
         CREATE TABLE crm.negocio_historico (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, negocio_id bigint, tipo_evento text,
-            etapa_anterior_id bigint, etapa_nova_id bigint, ocorrido_em timestamptz
+            etapa_anterior_id bigint, etapa_nova_id bigint, ocorrido_em timestamptz,
+            CONSTRAINT chk_negocio_historico_tipo CHECK (tipo_evento IN (
+                'importado', 'criado', 'etapa_alterada', 'mudanca_etapa', 'operador_alterado',
+                'atividade_registrada', 'encerrado', 'valor_alterado', 'notas_alteradas', 'etiqueta_alterada'
+            ))
         );
         INSERT INTO crm.negocio_historico (negocio_id, tipo_evento, etapa_anterior_id, etapa_nova_id, ocorrido_em) VALUES
             (1, 'criado', NULL, 1, '2025-09-23 12:00Z'),
@@ -364,10 +375,11 @@ public sealed class IndicadoresPostgresTests
             (4, 'criado', NULL, 1, '2025-10-02 15:00Z'),
             (4, 'mudanca_etapa', 1, 3, '2025-10-03 15:00Z');
         CREATE TABLE crm.atividade (negocio_id bigint, usuario_id bigint, ocorrido_em timestamptz, tipo text, titulo text, descricao text);
-        INSERT INTO crm.atividade VALUES
+        INSERT INTO crm.atividade (negocio_id, usuario_id, ocorrido_em, tipo, titulo, descricao) VALUES
             (2, 1, '2025-10-02 13:00Z', 'ligacao', 'Ligação teste', NULL),
             (4, 2, '2025-10-02 13:01Z', 'whatsapp', 'Mensagem inicial enviada', 'Mensagem inicial aceita pela Sisnetsul.'),
             (2, 1, '2025-10-03 13:00Z', 'pagamento', 'Pagamento teste', NULL);
+
         CREATE TABLE crm.voip_chamada (negocio_id bigint, usuario_id bigint, criado_em timestamptz, status text);
         INSERT INTO crm.voip_chamada VALUES (2, 1, '2025-10-02 13:01Z', 'aceito'), (2, 1, '2025-10-02 16:00Z', 'erro');
         CREATE TABLE crm.whatsapp_disparo (id bigint, usuario_id bigint, concluido_em timestamptz);

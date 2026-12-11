@@ -6,8 +6,9 @@ import { botaoSms, resumoSms } from './smsApresentacao';
 import { SmsMensagem } from './SmsComum';
 import { SmsDialog } from './SmsDialog';
 
-export function SmsDisparoModal({ negocioIds, fechar, concluir }: {
+export function SmsDisparoModal({ negocioIds, estipulantes, fechar, concluir }: {
   negocioIds: string[];
+  estipulantes: string[];
   fechar: () => void;
   concluir: () => void;
 }) {
@@ -20,12 +21,12 @@ export function SmsDisparoModal({ negocioIds, fechar, concluir }: {
 
   useEffect(() => {
     let ativo = true;
-    prepararSmsMassa(negocioIds).then(
+    prepararSmsMassa(negocioIds, estipulantes).then(
       (dados) => { if (ativo) setPrevia(dados); },
       (falha: unknown) => { if (ativo) setErro(erroSms(falha)); },
     );
     return () => { ativo = false; };
-  }, [negocioIds]);
+  }, [negocioIds, estipulantes]);
 
   async function enviar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -35,7 +36,7 @@ export function SmsDisparoModal({ negocioIds, fechar, concluir }: {
     setEnviando(true);
     setErro('');
     try {
-      setResultado(await enviarSmsMassa(id, negocioIds, texto, previa.revisao));
+      setResultado(await enviarSmsMassa(id, negocioIds, texto, previa.revisao, estipulantes));
       concluir();
     } catch (falha) {
       setErro(erroSms(falha));

@@ -12,7 +12,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     private const int MaxNegocios = 500;
     private const int TamanhoPagina = 50;
 
-    private const string NegociosSql = """
+    private const string NegociosSql = $"""
         SELECT n.id AS NegocioId, n.public_id AS NegocioPublicId, cl.id AS ClienteId, p.nome AS Nome,
                pc.valor AS Valor, UPPER(pc.tipo_contato) AS Tipo, COALESCE(pc.principal, false) AS Principal
         FROM crm.negocio n
@@ -21,6 +21,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
         LEFT JOIN core.pessoa_contato pc ON pc.pessoa_id = p.id
             AND pc.ativo = true AND UPPER(pc.tipo_contato) IN ('CELULAR', 'TELEFONE')
         WHERE n.public_id = ANY(@ids) AND n.ativo = true AND n.deleted_at IS NULL
+        {FiltroEstipulantes.Sql}
         ORDER BY n.competencia_ano, n.competencia_mes, n.id,
                  CASE UPPER(pc.tipo_contato) WHEN 'CELULAR' THEN 0 ELSE 1 END,
                  pc.principal DESC NULLS LAST, pc.id
@@ -115,7 +116,8 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
         await using var conn = Conectar();
         await ValidarNegociosVisiveisAsync(conn, ids, massa: true, ct);
         var config = await CarregarConfiguracaoAsync(conn, ct);
-        var selecao = await SelecionarAsync(conn, config, ids, ct);
+        var estipulantes = FiltroEstipulantes.Normalizar(request.Estipulantes, request.Estipulante);
+        var selecao = await SelecionarAsync(conn, config, ids, estipulantes, ct);
         var validos = selecao.Count(item => item.Motivo is null);
         return new SmsPreviaDto(
             selecao.Select(item => new SmsPreviaDestinatarioDto(
@@ -133,7 +135,8 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
         if (anterior is not null)
             return anterior;
         var config = await CarregarConfiguracaoAsync(conn, ct);
-        var selecao = await SelecionarAsync(conn, config, ids, ct);
+        var estipulantes = FiltroEstipulantes.Normalizar(request.Estipulantes, request.Estipulante);
+        var selecao = await SelecionarAsync(conn, config, ids, estipulantes, ct);
         if (!string.Equals(request.RevisaoPrevia, Revisao(selecao), StringComparison.Ordinal))
             throw new ComteleFalha(409, "Os destinatários mudaram. Feche e revise o disparo novamente.");
         return await EnviarAsync(conn, config, request.OperacaoId, "massa", usuario, conteudo, selecao, ct);
@@ -286,9 +289,10 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     }
 
     private static async Task<List<Destinatario>> SelecionarAsync(
-        NpgsqlConnection conn, ComteleConfiguracao config, Guid[] ids, CancellationToken ct)
+        NpgsqlConnection conn, ComteleConfiguracao config, Guid[] ids, string[] estipulantes, CancellationToken ct)
     {
-        var contatos = await BuscarContatosAsync(conn, ids, ct);
+        var contatos = await BuscarContatosAsync(conn, ids, ct, estipulantes);
+        var idsNoRecorte = FiltroEstipulantes.IdsDoRecorte(estipulantes, ids, contatos.Select(item => item.NegocioPublicId));
         var encontrados = new HashSet<Guid>();
         var numeros = new HashSet<string>(StringComparer.Ordinal);
         var resultado = new List<Destinatario>();
@@ -300,7 +304,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
                 : numeros.Add(telefone) ? null : "Telefone repetido no disparo.";
             resultado.Add(Destinatario.DoNegocio(grupo.First(), telefone, motivo));
         }
-        resultado.AddRange(ids.Where(id => !encontrados.Contains(id)).Select(id =>
+        resultado.AddRange(idsNoRecorte.Where(id => !encontrados.Contains(id)).Select(id =>
             new Destinatario(id, null, null, "Negócio indisponível", null, "Negócio não encontrado ou inativo.")));
         return resultado;
     }
@@ -309,8 +313,9 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(selecao)));
 
     private static async Task<IReadOnlyList<ContatoNegocio>> BuscarContatosAsync(
-        NpgsqlConnection conn, Guid[] ids, CancellationToken ct) =>
-        (await conn.QueryAsync<ContatoNegocio>(new CommandDefinition(NegociosSql, new { ids }, cancellationToken: ct))).AsList();
+        NpgsqlConnection conn, Guid[] ids, CancellationToken ct, string[]? estipulantes = null) =>
+        (await conn.QueryAsync<ContatoNegocio>(new CommandDefinition(
+            NegociosSql, new { ids, Estipulantes = estipulantes ?? [] }, cancellationToken: ct))).AsList();
 
     private static IEnumerable<SmsTelefoneDto> Telefones(IEnumerable<ContatoNegocio> contatos, ComteleConfiguracao config)
     {

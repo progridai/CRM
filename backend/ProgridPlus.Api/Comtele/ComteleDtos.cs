@@ -2,8 +2,11 @@ namespace ProgridPlus.Api.Comtele;
 
 public sealed record ComteleConfiguracaoDto(string BaseUrl, string? Sender, bool IncluirPrefixo55, bool ChaveConfigurada);
 public sealed record SalvarComteleRequest(string? BaseUrl, string? Sender, bool IncluirPrefixo55, string? ChaveApi);
-public sealed record SmsSelecaoRequest(IReadOnlyList<Guid>? NegocioIds);
-public sealed record SmsMassaRequest(Guid OperacaoId, IReadOnlyList<Guid>? NegocioIds, string? Conteudo, string? RevisaoPrevia);
+public sealed record SmsSelecaoRequest(
+    IReadOnlyList<Guid>? NegocioIds, IReadOnlyList<string?>? Estipulantes = null, string? Estipulante = null);
+public sealed record SmsMassaRequest(
+    Guid OperacaoId, IReadOnlyList<Guid>? NegocioIds, string? Conteudo, string? RevisaoPrevia,
+    IReadOnlyList<string?>? Estipulantes = null, string? Estipulante = null);
 public sealed record SmsFichaRequest(Guid OperacaoId, string? Telefone, string? Conteudo);
 
 public sealed record SmsTelefoneDto(string Telefone, string Tipo, bool Principal);
