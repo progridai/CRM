@@ -34,6 +34,16 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-11',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolha os estipulantes ao substituir uma importação',
+        texto: 'Ao substituir uma importação, você pode escolher os estipulantes que serão substituídos e manter a cobrança dos demais como está. A opção de substituir o mês inteiro continua disponível.',
+      },
+    ],
+  },
+  {
     data: '2026-12-10',
     itens: [
       {

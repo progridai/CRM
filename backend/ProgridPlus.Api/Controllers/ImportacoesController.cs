@@ -17,10 +17,12 @@ public sealed class ImportacoesController(
 {
     private const long TamanhoMaximoArquivo = 10 * 1024 * 1024;
     private const int TamanhoMaximoMapaDatas = 20 * 1024 * 1024;
+    private const int TamanhoMaximoEscopo = 20 * 1024 * 1024;
     private const int LimiteFormulario = 512 * 1024;
 
     [HttpPost("negocios/analisar")]
-    [RequestSizeLimit(TamanhoMaximoArquivo + LimiteFormulario)]
+    [RequestSizeLimit(TamanhoMaximoArquivo + TamanhoMaximoEscopo + LimiteFormulario)]
+    [RequestFormLimits(ValueLengthLimit = TamanhoMaximoEscopo)]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> AnalisarPlanilha([FromForm] DadosImportacao dados, CancellationToken ct)
     {
@@ -32,7 +34,7 @@ public sealed class ImportacoesController(
             await using var stream = AbrirPlanilha(dados.Arquivo, dados.Modo);
             var analise = await servico.AnalisarAsync(stream, dados.Arquivo.FileName, dados.MesCobranca,
                 dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, dados.CodigoPendencia,
-                dados.Rebalanceamento, acesso?.AcessoTotal == true, ct);
+                dados.Rebalanceamento, dados.EscopoSubstituicao, acesso?.AcessoTotal == true, ct);
             logger.LogInformation(
                 "Análise de importação concluída. Referência {Referencia}, {Linhas} linhas, {Rejeitados} rejeitadas, {DuracaoMs} ms.",
                 referencia, analise.TotalLinhas, analise.Rejeitados, Stopwatch.GetElapsedTime(inicio).TotalMilliseconds);
@@ -57,7 +59,7 @@ public sealed class ImportacoesController(
     }
 
     [HttpPost("negocios")]
-    [RequestSizeLimit(TamanhoMaximoArquivo + TamanhoMaximoMapaDatas + LimiteFormulario)]
+    [RequestSizeLimit(TamanhoMaximoArquivo + TamanhoMaximoMapaDatas + TamanhoMaximoEscopo + LimiteFormulario)]
     [RequestFormLimits(ValueLengthLimit = TamanhoMaximoMapaDatas)]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> ImportarNegocios([FromForm] DadosImportacao dados, CancellationToken ct)
@@ -70,7 +72,8 @@ public sealed class ImportacoesController(
             await using var stream = AbrirPlanilha(dados.Arquivo, dados.Modo);
             return Ok(await servico.ImportarAsync(stream, dados.Arquivo.FileName, dados.MesCobranca,
                 dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, dados.Revisao ?? string.Empty,
-                dados.DatasFimCobranca, dados.CodigoPendencia, dados.Rebalanceamento, acesso?.AcessoTotal == true, usuarioId,
+                dados.DatasFimCobranca, dados.CodigoPendencia, dados.Rebalanceamento, dados.EscopoSubstituicao,
+                acesso?.AcessoTotal == true, usuarioId,
                 acesso is null ? null : string.IsNullOrWhiteSpace(acesso.Nome) ? acesso.Username : acesso.Nome, ct));
         }
         catch (UnauthorizedAccessException ex)
@@ -183,5 +186,7 @@ public sealed class ImportacoesController(
         public string? DatasFimCobranca { get; set; }
         public string? CodigoPendencia { get; set; }
         public string? Rebalanceamento { get; set; }
+        [DisplayFormat(ConvertEmptyStringToNull = false)]
+        public string? EscopoSubstituicao { get; set; }
     }
 }

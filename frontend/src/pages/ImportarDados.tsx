@@ -9,7 +9,7 @@ import { BaixarPendencia } from '../components/Importacoes/BaixarPendencia';
 import { useAuth } from '../auth/AuthProvider';
 import {
   analisarPlanilhaNegocios, importarNegocios, type ImportacaoNegociosResultadoDto,
-  descartarPendenciaImportacao, listarPendenciasImportacao,
+  descartarPendenciaImportacao, listarPendenciasImportacao, type EscopoSubstituicao,
   type ImportacaoPlanilhaAnaliseDto, type ImportacaoPendenciaLoteDto, type ModoImportacao, type ParametrosRebalanceamento,
 } from '../services/importacoesService';
 import { formatCurrency, formatarData } from '../utils';
@@ -21,6 +21,7 @@ const etapas = [
   { id: 'analisar', nome: 'Analisar' },
   { id: 'distribuicao', nome: 'Distribuição' },
   { id: 'fimCobranca', nome: 'Fim da cobrança' },
+  { id: 'escopoSubstituicao', nome: 'Escopo da substituição' },
   { id: 'confirmar', nome: 'Confirmar' },
 ] as const;
 type Etapa = (typeof etapas)[number]['id'];
@@ -32,10 +33,12 @@ const parametrosRebalanceamentoValidos = (parametros: ParametrosRebalanceamento)
     : Number.isInteger(parametros.percentual) && parametros.percentual >= 1 && parametros.percentual <= 50);
 const modos = {
   adicionar: { nome: 'Adicionar', descricao: 'Acrescenta a carga aos negócios vinculados ao mês.' },
-  substituir: { nome: 'Substituir', descricao: 'Atualiza a composição do mês e encerra os vínculos de parcelas ausentes no arquivo.' },
+  substituir: { nome: 'Substituir', descricao: 'Atualiza a carga e permite escolher quais estipulantes terão vínculos encerrados para parcelas ausentes no arquivo.' },
   limpar: { nome: 'Limpar e importar novamente', descricao: 'Encerra os vínculos e cancela as pendências abertas do mês. Redistribui os negócios elegíveis sem trabalho registrado e gera pendências para as rejeitadas.' },
   pendencias: { nome: 'Importação de pendências', descricao: 'Importa a planilha corrigida de um lote aberto, preservando os vínculos do mês.' },
 } satisfies Record<ModoImportacao, { nome: string; descricao: string }>;
+
+const avisoMesInteiro = 'Estipulantes que não estão na planilha ficarão em Ocultos se seus negócios não tiverem vínculo ativo em outro mês. O histórico e as atividades serão preservados.';
 
 const mensagemSelecaoParcial = 'Substituir e Limpar encerram vínculos do mês que ficam fora da carga. ' +
   'Uma seleção parcial poderia encerrar negócios de clientes apenas desmarcados. Para testar poucos clientes, use Adicionar. ' +
@@ -81,6 +84,8 @@ export function ImportarDadosPage() {
   const [etapa, setEtapa] = useState<Etapa>('configuracao');
   const [periodo, setPeriodo] = useState('');
   const [modo, setModo] = useState<ModoImportacao>('adicionar');
+  const [tipoEscopo, setTipoEscopo] = useState<EscopoSubstituicao['tipo']>('estipulantes');
+  const [estipulantesSelecionados, setEstipulantesSelecionados] = useState<Set<string>>(new Set());
   const [codigoPendencia, setCodigoPendencia] = useState('');
   const [consultaPendencias, setConsultaPendencias] = useState<{
     periodo: string; versao: number; lotes?: ImportacaoPendenciaLoteDto[];
@@ -133,7 +138,11 @@ export function ImportarDadosPage() {
   const periodoExibido = periodo.split('-').reverse().join('/');
   const datasPreenchidas = Boolean(analise?.apolices.length &&
     analise.apolices.every(({ chave }) => dataFimValida(datasFimCobranca[chave])));
-  const etapaAnterior = etapas[etapas.findIndex(item => item.id === etapa) - 1]?.id;
+  const etapasDoModo = etapas.filter(item => modo === 'substituir' || item.id !== 'escopoSubstituicao');
+  const etapaAnterior = etapasDoModo[etapasDoModo.findIndex(item => item.id === etapa) - 1]?.id;
+  const estipulantes = analiseCompleta?.estipulantes ?? [];
+  const estipulantesNoEscopo = estipulantes.filter(({ chave }) => estipulantesSelecionados.has(chave));
+  const escopoValido = modo !== 'substituir' || tipoEscopo === 'mes_inteiro' || estipulantesNoEscopo.length > 0;
   const marcadasSemCarga = analise?.distribuicao.filter(d => d.cobradoraId != null && participantes.includes(d.cobradoraId) && d.negocios === 0) ?? [];
   const rebalanceamentoValido = !rebalanceamento || (user?.isAdmin && parametrosRebalanceamentoValidos(rebalanceamento));
 
@@ -171,6 +180,8 @@ export function ImportarDadosPage() {
   function selecionarArquivo(file?: File) {
     if (!file) return;
     setArquivo(null);
+    setTipoEscopo('estipulantes');
+    setEstipulantesSelecionados(new Set());
     setAnaliseCompleta(null);
     setStatusCadastro(null);
     setAnalise(null);
@@ -211,15 +222,21 @@ export function ImportarDadosPage() {
     });
   }
 
-  async function executar(destino: 'analisar' | 'distribuicao' | 'fimCobranca' | 'importar', preservarSelecao = false) {
+  async function executar(destino: 'analisar' | 'distribuicao' | 'fimCobranca' | 'confirmar' | 'importar', preservarSelecao = false) {
     if (!arquivo || !periodoValido || processando) return;
     if (destino !== 'analisar' && !selecaoPodeAvancar) return;
     if ((etapa === 'distribuicao' || destino === 'importar') && !rebalanceamentoValido) return;
-    if (destino === 'importar' && (!analise || !datasPreenchidas)) return;
+    const comEscopoFinal = destino === 'confirmar' || destino === 'importar';
+    if (comEscopoFinal && (!analise || !datasPreenchidas || !escopoValido)) return;
+    const escopoSubstituicao: EscopoSubstituicao | undefined = modo === 'substituir' && comEscopoFinal
+      ? tipoEscopo === 'mes_inteiro'
+        ? { tipo: 'mes_inteiro' }
+        : { tipo: 'estipulantes', estipulantes: estipulantesNoEscopo.map(({ chave }) => chave) }
+      : undefined;
     setProcessando(true);
     setProgresso(0);
     setErro('');
-    const dados = { arquivo, mesCobranca, anoCobranca, modo, participantes, onProgress: setProgresso,
+    const dados = { arquivo, mesCobranca, anoCobranca, modo, participantes, escopoSubstituicao, onProgress: setProgresso,
       clientesSelecionados: destino === 'analisar' ? undefined : [...clientesSelecionados],
       codigoPendencia: modo === 'pendencias' ? codigoPendencia : undefined,
       rebalanceamento: destino !== 'analisar' && rebalanceamentoValido ? rebalanceamento ?? undefined : undefined };
@@ -237,6 +254,10 @@ export function ImportarDadosPage() {
           setClientesSelecionados(new Set(reanaliseCadastro
             ? novosAptos.filter(chave => clientesSelecionados.has(chave) || !clientesAptos.has(chave))
             : novosAptos));
+          const chavesAnteriores = new Set(estipulantes.map(({ chave }) => chave));
+          setEstipulantesSelecionados(atuais => new Set(nova.estipulantes
+            .filter(({ chave }) => atuais.has(chave) || !chavesAnteriores.has(chave))
+            .map(({ chave }) => chave)));
           if (reanaliseCadastro) setStatusCadastro('reanalisado');
           setAnalise(null);
           setDistribuicaoAtual(false);
@@ -248,9 +269,14 @@ export function ImportarDadosPage() {
           nova.apolices.map(({ chave }) => [chave, atuais[chave] ?? '']),
         ));
         setDistribuicaoAtual(Boolean(rebalanceamentoValido));
-        if (destino === 'fimCobranca' && (nova.semDistribuicao || nova.novos + nova.existentes === 0 ||
+        if ((destino === 'fimCobranca' || destino === 'confirmar') && (nova.semDistribuicao || nova.novos + nova.existentes === 0 ||
             (modo === 'substituir' && nova.rejeitados))) {
           setErro('Revise os registros rejeitados e selecione cobradoras para os negócios sem responsável.');
+          return;
+        }
+        if (destino === 'confirmar' && nova.apolices.some(({ chave }) => !dataFimValida(datasFimCobranca[chave]))) {
+          setEtapa('fimCobranca');
+          setErro('Revise as datas de fim da cobrança antes de confirmar.');
           return;
         }
         setEtapa(destino);
@@ -276,6 +302,8 @@ export function ImportarDadosPage() {
     setModo('adicionar');
     setCodigoPendencia('');
     setArquivo(null);
+    setTipoEscopo('estipulantes');
+    setEstipulantesSelecionados(new Set());
     setAnaliseCompleta(null);
     setAnalise(null);
     setClientesSelecionados(new Set());
@@ -313,7 +341,7 @@ export function ImportarDadosPage() {
         <LogImportacao logs={resultado.logs} />
       </section> : <section className={painel + ' space-y-5'}>
         <ol aria-label="Etapas da importação" className="flex flex-wrap gap-x-5 gap-y-2 border-b border-slate-100 pb-4 dark:border-slate-800">
-          {etapas.map(({ id, nome }) => <li key={id} aria-current={id === etapa ? 'step' : undefined}
+          {etapasDoModo.map(({ id, nome }) => <li key={id} aria-current={id === etapa ? 'step' : undefined}
             className={id === etapa ? 'text-sm font-bold text-indigo-700 dark:text-indigo-300' : 'text-sm text-slate-500'}>{nome}</li>)}
         </ol>
 
@@ -476,6 +504,45 @@ export function ImportarDadosPage() {
           })}
         </div>}
 
+        {etapa === 'escopoSubstituicao' && <fieldset className="space-y-3" disabled={processando}>
+          <legend className="mb-3 font-semibold">Escopo da substituição</legend>
+          <label className="flex items-center gap-2 rounded-xl border border-slate-200 p-3 text-sm font-medium dark:border-slate-700">
+            <input type="radio" name="escopo-substituicao" className="accent-indigo-600"
+              checked={tipoEscopo === 'estipulantes'} onChange={() => setTipoEscopo('estipulantes')} />
+            Substituir apenas os estipulantes selecionados
+          </label>
+          {tipoEscopo === 'estipulantes' && <div className="space-y-2 px-3">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              As linhas aptas da planilha serão importadas normalmente. A seleção abaixo define quais estipulantes podem ter vínculos encerrados para parcelas que ficaram fora do arquivo.
+            </p>
+            <ul className="max-h-64 space-y-1 overflow-auto">
+              {estipulantes.map(({ chave, nome, quantidadeLinhas }) => <li key={chave}>
+                <label className="flex items-start gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800">
+                  <input className="mt-1 accent-indigo-600" type="checkbox" checked={estipulantesSelecionados.has(chave)}
+                    onChange={event => {
+                      const marcado = event.target.checked;
+                      setEstipulantesSelecionados(atuais => {
+                        const proximos = new Set(atuais);
+                        if (marcado) proximos.add(chave);
+                        else proximos.delete(chave);
+                        return proximos;
+                      });
+                    }} />
+                  <span className="min-w-0 flex-1 break-words">{nome}</span>
+                  <span className="shrink-0 text-slate-500 dark:text-slate-400">{quantidadeLinhas} {quantidadeLinhas === 1 ? 'linha' : 'linhas'}</span>
+                </label>
+              </li>)}
+            </ul>
+            {!escopoValido && <p className="text-sm text-amber-700 dark:text-amber-300">Selecione pelo menos um estipulante para continuar.</p>}
+          </div>}
+          <label className="flex items-center gap-2 rounded-xl border border-slate-200 p-3 text-sm font-medium dark:border-slate-700">
+            <input type="radio" name="escopo-substituicao" className="accent-indigo-600"
+              checked={tipoEscopo === 'mes_inteiro'} onChange={() => setTipoEscopo('mes_inteiro')} />
+            Substituir o mês inteiro (todos os estipulantes)
+          </label>
+          {tipoEscopo === 'mes_inteiro' && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">{avisoMesInteiro}</p>}
+        </fieldset>}
+
         {etapa === 'confirmar' && analise && <div className="space-y-4"><dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
           {[['Mês de cobrança', periodoExibido], ['Operação', modos[modo].nome], ['Arquivo', arquivo?.name],
             ...(modo === 'pendencias' ? [['Lote de pendências', codigoPendencia]] : []),
@@ -484,6 +551,14 @@ export function ImportarDadosPage() {
             ['Rejeitados no arquivo', analise.rejeitados], ['Vínculos anteriores a encerrar', analise.vinculosEncerrados]].map(([label, valor]) =>
             <div key={label}><dt className="text-slate-500">{label}</dt><dd className="font-semibold">{valor}</dd></div>)}
         </dl>
+          {modo === 'substituir' && <div className={tipoEscopo === 'mes_inteiro'
+            ? 'rounded-xl bg-amber-50 p-4 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200'
+            : 'rounded-xl bg-indigo-50 p-4 text-sm text-indigo-900 dark:bg-indigo-950 dark:text-indigo-200'}>
+            <p className="font-semibold">{tipoEscopo === 'mes_inteiro'
+              ? 'Substituir o mês inteiro'
+              : `Substituir apenas ${estipulantesNoEscopo.length} ${estipulantesNoEscopo.length === 1 ? 'estipulante selecionado' : 'estipulantes selecionados'}`}</p>
+            <p className="mt-1 break-words">{tipoEscopo === 'mes_inteiro' ? avisoMesInteiro : estipulantesNoEscopo.map(({ nome }) => nome).join(', ')}</p>
+          </div>}
           {modo === 'limpar' && <p className="text-sm text-amber-700 dark:text-amber-300">Os lotes de pendências abertos do mês serão cancelados.</p>}
           <ResumoDistribuicao distribuicao={analise.distribuicao} />
           {analise.rebalanceamento && <ResumoRebalanceamento resumo={analise.rebalanceamento} />}
@@ -503,7 +578,8 @@ export function ImportarDadosPage() {
           <button type="button" className={principal} disabled={processando || (etapa === 'configuracao' && !configuracaoPodeAvancar) ||
             (etapa === 'distribuicao' && (!rebalanceamentoValido || !distribuicaoAtual)) ||
             (etapa === 'enviar' && !arquivo) || (etapa === 'analisar' && (!selecaoPodeAvancar || statusCadastro === 'pendente')) ||
-            ((etapa === 'fimCobranca' || etapa === 'confirmar') && (!datasPreenchidas || !selecaoPodeAvancar))}
+            ((etapa === 'fimCobranca' || etapa === 'escopoSubstituicao' || etapa === 'confirmar') && (!datasPreenchidas || !selecaoPodeAvancar)) ||
+            ((etapa === 'escopoSubstituicao' || etapa === 'confirmar') && !escopoValido)}
             onClick={() => {
               setErro('');
               switch (etapa) {
@@ -511,7 +587,8 @@ export function ImportarDadosPage() {
                 case 'enviar': void executar('analisar'); break;
                 case 'analisar': void executar('distribuicao'); break;
                 case 'distribuicao': void executar('fimCobranca'); break;
-                case 'fimCobranca': setEtapa('confirmar'); break;
+                case 'fimCobranca': setEtapa(modo === 'substituir' ? 'escopoSubstituicao' : 'confirmar'); break;
+                case 'escopoSubstituicao': void executar('confirmar'); break;
                 case 'confirmar': void executar('importar'); break;
               }
             }}>
