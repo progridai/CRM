@@ -40,6 +40,12 @@ export const historicoVersoes: Versao[] = [
         categoria: 'melhoria',
         titulo: 'Filtre negócios por etapa',
         texto: 'Em Mais filtros, escolha uma ou mais etapas do pipeline para ver os negócios correspondentes na Lista e no Kanban.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-11/negocios-filtro-etapas.png',
+            legenda: 'Em Mais filtros, selecione as etapas que deseja ver no Kanban e na Lista.',
+          },
+        ],
       },
       {
         categoria: 'melhoria',
