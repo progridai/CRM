@@ -38,13 +38,55 @@ export const historicoVersoes: Versao[] = [
     itens: [
       {
         categoria: 'melhoria',
+        titulo: 'Corrija o estipulante pela ficha do negócio',
+        texto: 'Administradores podem editar o campo Origem na ficha, escolhendo um estipulante da lista ou digitando um novo. A alteração aparece no histórico.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-10/corrigir-estipulante-ficha.png',
+            legenda: 'Na ficha do negócio, use o campo Origem para escolher um estipulante da lista ou digitar um novo.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Exclua atividades lançadas por engano',
+        texto: 'Quem registrou a atividade ou um administrador pode excluí-la. Informe o motivo na confirmação. A exclusão fica registrada no histórico do negócio.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-10/excluir-atividade-1-icone.png',
+            legenda: 'No histórico de atividades do cartão, a lixeira fica ao lado da atividade.',
+          },
+          {
+            src: '/versoes/2026-12-10/excluir-atividade-2-motivo.png',
+            legenda: 'Informe o motivo da exclusão na janela de confirmação.',
+          },
+          {
+            src: '/versoes/2026-12-10/excluir-atividade-3-historico.png',
+            legenda: 'Na aba Histórico do negócio, o registro “Atividade excluída” mostra a descrição original e o motivo.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
         titulo: 'Escolha os telefones no envio rápido de WhatsApp',
         texto: 'Ao enviar uma mensagem pelo cartão do negócio, o telefone principal já vem marcado. Você pode escolher outros números do cliente, ver as observações de cada um e conferir o resultado por telefone.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-10/whatsapp-escolher-telefones.png',
+            legenda: 'Na janela Enviar mensagem inicial, o telefone principal já vem marcado e você pode escolher outros números.',
+          },
+        ],
       },
       {
         categoria: 'melhoria',
         titulo: 'Vários estipulantes no mesmo disparo',
         texto: 'No envio em massa de WhatsApp e SMS, você pode buscar e marcar mais de um estipulante antes de escolher os clientes. Se não marcar nenhum, aparecem todos.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-10/whatsapp-varios-estipulantes.png',
+            legenda: 'Use a busca do filtro de estipulantes e marque quantos quiser para o mesmo disparo.',
+          },
+        ],
       },
     ],
   },
@@ -60,16 +102,6 @@ export const historicoVersoes: Versao[] = [
         categoria: 'melhoria',
         titulo: 'Contagem no histórico de atividades',
         texto: 'O total no topo do histórico agora conta todas as atividades do cartão. Cada linha agrupada mostra ao lado quantos lançamentos reúne.',
-      },
-      {
-        categoria: 'melhoria',
-        titulo: 'Exclua atividades lançadas por engano',
-        texto: 'Quem registrou a atividade ou um administrador pode excluí-la. Informe o motivo na confirmação. A exclusão fica registrada no histórico do negócio.',
-      },
-      {
-        categoria: 'melhoria',
-        titulo: 'Corrija o estipulante pela ficha do negócio',
-        texto: 'Administradores podem editar o campo Origem na ficha, escolhendo um estipulante da lista ou digitando um novo. A alteração aparece no histórico.',
       },
       {
         categoria: 'melhoria',
