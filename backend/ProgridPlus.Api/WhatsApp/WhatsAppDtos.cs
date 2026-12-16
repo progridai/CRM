@@ -21,7 +21,8 @@ public sealed record WhatsAppConfiguracaoDto(
     int TimeoutSegundos,
     bool CredencialConfigurada,
     DateTime AtualizadoEm,
-    string? AtualizadoPor);
+    string? AtualizadoPor,
+    long? FilaPadraoId = null);
 
 public sealed record AtualizarWhatsAppConfiguracaoRequest(
     string BaseUrl,
@@ -34,7 +35,8 @@ public sealed record AtualizarWhatsAppConfiguracaoRequest(
     bool AbrirAtendimento,
     string? FilaDisparo,
     string? AgenteDisparo,
-    int TimeoutSegundos);
+    int TimeoutSegundos,
+    long? FilaPadraoId = null);
 
 public sealed record CriarDisparoWhatsAppRequest(
     string Titulo,

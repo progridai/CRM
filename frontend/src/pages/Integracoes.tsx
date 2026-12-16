@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, KeyRound, Loader2, MessageCircle, PlugZap, Save, Server } from 'lucide-react';
+import { AlertCircle, CheckCircle2, KeyRound, Loader2, MessageCircle, PlugZap, RefreshCw, Save, Server } from 'lucide-react';
+import { erroSisnetsul, obterDiretorioSisnetsul, sincronizarSisnetsul, type SisnetsulDiretorio } from '../services/sisnetsulService';
 import { useAuth } from '../auth/AuthProvider';
 import { ComteleConfiguracaoForm } from '../components/Sms/ComteleConfiguracaoForm';
 import { AssertivaConfiguracaoForm } from '../components/Assertiva/AssertivaConfiguracaoForm';
@@ -47,7 +48,7 @@ export const IntegracoesPage: React.FC = () => {
         {exibirSms && <button type="button" aria-pressed={abaAtiva === 'sms'} onClick={() => setAba('sms')}
           className={`${botoes} ${abaAtiva === 'sms' ? ativo : inativo}`}>SMS</button>}
       </div>
-      <div hidden={abaAtiva !== 'whatsapp'}><WhatsAppConfiguracaoForm /></div>
+      <div hidden={abaAtiva !== 'whatsapp'}>{user?.isAdmin && <WhatsAppConfiguracaoForm />}</div>
       {abaAtiva === 'assertiva' && <AssertivaConfiguracaoForm />}
       {abaAtiva === 'voip' && <VoipConfiguracaoForm />}
       {abaAtiva === 'sms' && <ComteleConfiguracaoForm />}
@@ -56,6 +57,9 @@ export const IntegracoesPage: React.FC = () => {
 };
 
 const WhatsAppConfiguracaoForm: React.FC = () => {
+  const [diretorio, setDiretorio] = useState<SisnetsulDiretorio | null>(null);
+  const [sincronizando, setSincronizando] = useState(false);
+  const [erroSync, setErroSync] = useState('');
   const [config, setConfig] = useState<WhatsAppConfiguracaoDto | null>(null);
   const [form, setForm] = useState<AtualizarWhatsAppConfiguracaoPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -67,6 +71,9 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
+      const catalogo = await obterDiretorioSisnetsul();
+      setDiretorio(catalogo);
+      if (!catalogo.ativo) return;
       const data = await obterConfiguracaoWhatsApp();
       setConfig(data);
       setForm({
@@ -79,6 +86,7 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
         seguroPadrao: data.seguroPadrao,
         abrirAtendimento: data.abrirAtendimento,
         filaDisparo: data.filaDisparo,
+        filaPadraoId: data.filaPadraoId,
         agenteDisparo: data.agenteDisparo,
         timeoutSegundos: data.timeoutSegundos,
       });
@@ -94,6 +102,21 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
   const update = <K extends keyof AtualizarWhatsAppConfiguracaoPayload>(key: K, value: AtualizarWhatsAppConfiguracaoPayload[K]) => {
     setForm((current) => current ? { ...current, [key]: value } : current);
   };
+
+  async function sincronizar() {
+    if (!diretorio?.ativo || sincronizando) return;
+    setSincronizando(true);
+    setErroSync('');
+    try {
+      const resultado = await sincronizarSisnetsul();
+      setDiretorio(atual => atual && { ...atual, ultimaSincronizacao: resultado });
+      setDiretorio(await obterDiretorioSisnetsul());
+    } catch (falha) {
+      setErroSync(erroSisnetsul(falha));
+    } finally {
+      setSincronizando(false);
+    }
+  }
 
   const salvar = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -112,6 +135,8 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
     }
   };
 
+  const ultimaSincronizacao = diretorio?.ultimaSincronizacao;
+
   if (loading) {
     return <div className="flex min-h-[420px] items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="h-5 w-5 animate-spin text-indigo-600" />Carregando integração…</div>;
   }
@@ -121,6 +146,33 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
       {error && <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
       {success && <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4 shrink-0" />{success}</div>}
 
+      {diretorio?.ativo === false && <p className="text-sm text-slate-500">Integração Sisnetsul desabilitada.</p>}
+      {diretorio?.ativo && (
+        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold">Catálogo Sisnetsul</h2>
+              <p className="text-xs text-slate-500">{ultimaSincronizacao
+                ? `Última sincronização em ${new Date(ultimaSincronizacao.realizadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`
+                : 'Nenhuma sincronização realizada neste canal.'}</p>
+            </div>
+            <button type="button" onClick={() => void sincronizar()} disabled={sincronizando}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50">
+              <RefreshCw className={`h-4 w-4 ${sincronizando ? 'animate-spin' : ''}`} />
+              {sincronizando ? 'Sincronizando…' : 'Sincronizar com Sisnetsul'}
+            </button>
+          </div>
+          {erroSync && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{erroSync}</p>}
+          {ultimaSincronizacao && (
+            <ul aria-live="polite" className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+              {(['templates', 'agentes', 'filas'] as const).map(grupo => {
+                const { inseridos, atualizados, inativados } = ultimaSincronizacao[grupo];
+                return <li key={grupo}><span className="font-semibold capitalize">{grupo}</span> · {inseridos} inseridos · {atualizados} atualizados · {inativados} inativados</li>;
+              })}
+            </ul>
+          )}
+        </section>
+      )}
       {config && form && (
         <form onSubmit={salvar} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-col gap-4 border-b border-slate-100 p-5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
@@ -158,11 +210,23 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
                 <span><code className="font-bold text-slate-700 dark:text-slate-200">{'{{3}}'}</code> Seguro</span>
               </div>
               <label className="block"><span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Seguro padrão (variável 3)</span><input required value={form.seguroPadrao} onChange={(e) => update('seguroPadrao', e.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" /><span className="mt-1 block text-[10px] text-slate-400">Nome enviado à Sisnetsul, por exemplo: Icatu - COPEL.</span></label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block"><span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Fila</span><input value={form.filaDisparo ?? ''} onChange={(e) => update('filaDisparo', e.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" /></label>
-                <label className="block"><span className="mb-1.5 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Agente opcional</span><input value={form.agenteDisparo ?? ''} onChange={(e) => update('agenteDisparo', e.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" /></label>
-              </div>
-              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200"><input type="checkbox" checked={form.abrirAtendimento} onChange={(e) => update('abrirAtendimento', e.target.checked)} className="h-4 w-4 rounded border-slate-300 accent-indigo-600" />Abrir atendimento quando houver resposta</label>
+              {diretorio?.ativo && (
+                <label className="block text-xs font-semibold">Fila padrão do disparo
+                  <select value={form.filaPadraoId ?? (form.filaDisparo ? 'legada' : '')} onChange={event => {
+                    const filaPadraoId = event.target.value ? Number(event.target.value) : null;
+                    setForm(atual => atual && { ...atual, filaPadraoId, filaDisparo: undefined });
+                  }} className="mt-1 h-10 w-full rounded-xl border border-slate-200 bg-white px-3 dark:border-slate-700 dark:bg-slate-950">
+                    <option value="">Sem fila padrão</option>
+                    {form.filaPadraoId == null && form.filaDisparo && (
+                      <option value="legada" disabled>Fila anterior: {form.filaDisparo}</option>
+                    )}
+                    {form.filaPadraoId != null && !diretorio.filas.some(fila => fila.id === form.filaPadraoId) && (
+                      <option value={form.filaPadraoId} disabled>Fila atual indisponível</option>
+                    )}
+                    {diretorio.filas.map(fila => <option key={fila.id} value={fila.id}>{fila.nome}</option>)}
+                  </select>
+                </label>
+              )}
             </section>
 
             <section className="lg:col-span-2">

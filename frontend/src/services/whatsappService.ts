@@ -18,6 +18,7 @@ export interface WhatsAppConfiguracaoDto {
   seguroPadrao: string;
   abrirAtendimento: boolean;
   filaDisparo?: string;
+  filaPadraoId?: number | null;
   agenteDisparo?: string;
   timeoutSegundos: number;
   credencialConfigurada: boolean;
@@ -35,6 +36,7 @@ export interface AtualizarWhatsAppConfiguracaoPayload {
   seguroPadrao: string;
   abrirAtendimento: boolean;
   filaDisparo?: string;
+  filaPadraoId?: number | null;
   agenteDisparo?: string;
   timeoutSegundos: number;
 }

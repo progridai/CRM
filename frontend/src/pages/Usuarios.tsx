@@ -12,6 +12,9 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthProvider';
+import { VinculoSisnetsulModal } from '../components/Usuarios/VinculoSisnetsulModal';
+import { obterDiretorioSisnetsul, erroSisnetsul, type SisnetsulDiretorio } from '../services/sisnetsulService';
 import { listarUsuarios } from '../services/usuariosService';
 import type { UsuarioDto, UsuarioResumoDto } from '../services/usuariosService';
 import { formatCurrency } from '../utils';
@@ -45,6 +48,20 @@ const DEBOUNCE_MS = 350;
 
 export const UsuariosPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const admin = user?.isAdmin === true;
+  const [diretorioSisnetsul, setDiretorioSisnetsul] = useState<SisnetsulDiretorio | null>(null);
+  const [operadorSisnetsul, setOperadorSisnetsul] = useState<UsuarioDto | null>(null);
+  const [erroSisnet, setErroSisnet] = useState('');
+
+  useEffect(() => {
+    if (!admin) return;
+    const controller = new AbortController();
+    obterDiretorioSisnetsul(controller.signal)
+      .then(dados => { if (!controller.signal.aborted) setDiretorioSisnetsul(dados); })
+      .catch(falha => { if (!controller.signal.aborted) setErroSisnet(erroSisnetsul(falha)); });
+    return () => controller.abort();
+  }, [admin]);
   const [busca, setBusca]           = useState('');
   const [buscaInput, setBuscaInput] = useState('');
   const [usuarios, setUsuarios]     = useState<UsuarioDto[]>([]);
@@ -94,6 +111,11 @@ export const UsuariosPage: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-6 max-w-6xl mx-auto">
+      {admin && erroSisnet && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{erroSisnet}</p>}
+      {admin && diretorioSisnetsul?.ativo && operadorSisnetsul && (
+        <VinculoSisnetsulModal key={operadorSisnetsul.usuarioId} operador={operadorSisnetsul}
+          diretorio={diretorioSisnetsul} fechar={() => setOperadorSisnetsul(null)} />
+      )}
 
       {/* ── Cabeçalho ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -335,6 +357,12 @@ export const UsuariosPage: React.FC = () => {
                                 <span>Ver Cadastro</span>
                                 <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                               </span>
+                            )}
+                            {admin && diretorioSisnetsul?.ativo && (
+                              <button type="button" onClick={() => setOperadorSisnetsul(u)}
+                                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 dark:border-slate-700 dark:text-indigo-400">
+                                Vínculo Sisnet
+                              </button>
                             )}
                             <button
                               type="button"

@@ -82,7 +82,7 @@ public sealed class SisnetsulWhatsAppClient(
         try
         {
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
-            var body = await response.Content.ReadAsStringAsync(timeoutCts.Token);
+            var body = (await response.Content.ReadAsStringAsync(timeoutCts.Token)).Replace(apiKey, "[MASCARADA]", StringComparison.Ordinal);
             SisnetsulDisparoResponse? payload = null;
 
             if (!string.IsNullOrWhiteSpace(body))
@@ -102,10 +102,9 @@ public sealed class SisnetsulWhatsAppClient(
                 var mensagem = payload?.Message
                     ?? $"A Sisnetsul respondeu com HTTP {(int)response.StatusCode}.";
                 logger.LogWarning(
-                    "Sisnetsul recusou o disparo: endpoint={Endpoint}, http={HttpStatus}, mensagem={Mensagem}.",
+                    "Sisnetsul recusou o disparo: endpoint={Endpoint}, http={HttpStatus}.",
                     uri,
-                    (int)response.StatusCode,
-                    mensagem);
+                    (int)response.StatusCode);
                 return new SisnetsulDisparoResultado(
                     false,
                     payload?.CampanhaId,
@@ -193,7 +192,9 @@ public sealed record WhatsAppConfiguracaoInterna(
     string? AgenteDisparo,
     int TimeoutSegundos,
     DateTime AtualizadoEm,
-    string? AtualizadoPor);
+    string? AtualizadoPor,
+    long? FilaPadraoId = null,
+    bool CanalSincronizado = false);
 
 public sealed record WhatsAppDestinatarioPreparado(
     long NegocioId,

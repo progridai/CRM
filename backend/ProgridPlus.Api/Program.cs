@@ -76,7 +76,18 @@ builder.Services.AddScoped<ProgridPlus.Api.Negocios.AtividadeAtalhoComando>();
 builder.Services.AddScoped<ImportacaoNegociosServico>();
 builder.Services.AddScoped<ImportacaoOperacoesServico>();
 // Integração WhatsApp/Sisnetsul. A chave é lida somente da configuração do processo.
-builder.Services.AddHttpClient<SisnetsulWhatsAppClient>();
+builder.Services.AddHttpClient<SisnetsulWhatsAppClient>()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddHttpClient<SisnetsulCatalogoClient>(client =>
+    {
+        client.Timeout = Timeout.InfiniteTimeSpan;
+        client.MaxResponseContentBufferSize = 10 * 1024 * 1024;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
+builder.Services.AddScoped<SisnetsulSincronizador>();
+builder.Services.AddHostedService<SisnetsulSincronizacaoWorker>();
 builder.Services.AddScoped<WhatsAppServico>();
 
 builder.Services.AddSingleton<ComteleSegredo>();
