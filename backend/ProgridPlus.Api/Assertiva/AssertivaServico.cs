@@ -81,16 +81,7 @@ public sealed class AssertivaServico(
         await using var db = Conectar();
         var config = await LerConfiguracaoAsync(db, ct)
             ?? throw new AssertivaFalha(409, "sem_configuracao", "Salve as credenciais antes de testar a autenticação.");
-        using var limite = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limite.CancelAfter(TimeSpan.FromSeconds(25));
-        try
-        {
-            await client.TestarAutenticacaoAsync(config, limite.Token);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
-        {
-            throw Indisponivel();
-        }
+        await client.TestarAutenticacaoAsync(config, ct);
     }
 
     public async Task<AssertivaFichaDto> ObterFichaAsync(Guid clientePublicId, CancellationToken ct)
@@ -155,19 +146,14 @@ public sealed class AssertivaServico(
 
         AssertivaResposta? resposta = null;
         AssertivaFalha? falha = null;
-        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         try
         {
             // Depois da reserva, a consulta e a auditoria sobrevivem ao fechamento da ficha.
-            resposta = await client.ConsultarCpfAsync(config, cpf, limite.Token);
+            resposta = await client.ConsultarCpfAsync(config, cpf, CancellationToken.None);
         }
         catch (AssertivaFalha ex)
         {
             falha = ex;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
-        {
-            falha = Indisponivel();
         }
 
         var status = falha is not null ? "erro" :
@@ -398,9 +384,6 @@ public sealed class AssertivaServico(
     private static AssertivaConfiguracaoDto Projetar(AssertivaConfiguracao? config) => config is null
         ? new("", false, false, null, PrazoPadrao, RetencaoPadrao, null)
         : new(config.ClientId, true, config.Ativa, config.Finalidade, config.PrazoDias, config.RetencaoDias, config.Revisao);
-
-    private static AssertivaFalha Indisponivel() =>
-        new(503, "indisponivel", "A Assertiva está indisponível ou não respondeu a tempo.");
 
     private static AssertivaFalha ConfiguracaoAlterada() =>
         new(409, "configuracao_alterada", "A configuração da Assertiva mudou. Recarregue a tela e confira os dados.");

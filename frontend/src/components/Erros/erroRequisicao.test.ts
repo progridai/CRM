@@ -82,3 +82,27 @@ test('formata o diagnóstico de integração de um 422 sem transportar cabeçalh
   assert.match(erro.detalhesIntegracao ?? '', /templates\[0\]\.corpo\.texto/);
   assert.doesNotMatch(erro.detalhesIntegracao ?? '', /ocultar|authorization|x-api-key|headers/i);
 });
+
+test('detecta a rota e o método do SMS e omite usuário da Comtele', () => {
+  const falha = Object.assign(new AxiosError('Falha 502', 'ERR_BAD_RESPONSE'), {
+    config: { url: '/api/sms/disparos?segredo=ficticio', method: 'post' },
+    response: {
+      status: 502,
+      data: {
+        traceId: 'TRACE-SMS',
+        detalhes: [{
+          integracao: 'Comtele',
+          operacao: 'Enviar lote de SMS',
+          corpoEnviado: { sender: '[omitido]', usuario: 'nome-ficticio' },
+          trechoResposta: '{"status": 403, "username": "nome-ficticio", "password": "valor-ficticio"}',
+        }],
+      },
+    },
+  });
+  const erro = detalharErroRequisicao(falha, 'Falha no envio.');
+  assert.equal(erro.metodo, 'POST');
+  assert.equal(erro.endpoint, '/api/sms/disparos');
+  assert.equal(erro.status, 502);
+  assert.match(erro.detalhesIntegracao ?? '', /Comtele|403/);
+  assert.doesNotMatch(JSON.stringify(erro), /nome-ficticio|valor-ficticio|segredo|username|usuario/i);
+});

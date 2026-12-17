@@ -17,6 +17,7 @@ export interface MensagemSuporte {
   criadoEm: string;
   trelloCardUrl: string | null;
   statusEnvio: 'pendente' | 'enviado' | 'erro' | null;
+  detalhes?: { traceId?: string };
   emRespostaA: string | null;
   lidaEm: string | null;
   anexos: AnexoSuporte[];

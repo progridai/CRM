@@ -95,13 +95,13 @@ builder.Services.AddScoped<WhatsAppServico>();
 
 builder.Services.AddSingleton<ComteleSegredo>();
 builder.Services.AddScoped<ComteleServico>();
-builder.Services.AddHttpClient<ComteleClient>(client => client.Timeout = TimeSpan.FromSeconds(12))
-    .RedactLoggedHeaders(header => header.Equals("auth-key", StringComparison.OrdinalIgnoreCase))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient<ComteleClient>(client => client.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
 builder.Services.AddSingleton<VoipSegredo>();
 builder.Services.AddSingleton<VoipClient>();
 builder.Services.AddScoped<VoipServico>();
-builder.Services.AddHttpClient(VoipClient.NomeHttpClient, client => client.Timeout = TimeSpan.FromSeconds(20))
+builder.Services.AddHttpClient(VoipClient.NomeHttpClient, client => client.Timeout = Timeout.InfiniteTimeSpan)
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
 builder.Services.AddSingleton<AssertivaSegredo>();
@@ -111,13 +111,13 @@ builder.Services.AddHostedService<AssertivaRetencao>();
 builder.Services.AddHttpClient(AssertivaClient.NomeHttpClient, client =>
     {
         client.BaseAddress = new Uri("https://api.assertivasolucoes.com.br/");
-        client.Timeout = TimeSpan.FromSeconds(20);
+        client.Timeout = Timeout.InfiniteTimeSpan;
         client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
     })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
 builder.Services.Configure<SuporteOpcoes>(builder.Configuration.GetSection("Suporte"));
-builder.Services.AddHttpClient(SuporteWebhookServico.NomeHttpClient, client => client.Timeout = TimeSpan.FromSeconds(30))
+builder.Services.AddHttpClient(SuporteWebhookServico.NomeHttpClient, client => client.Timeout = Timeout.InfiniteTimeSpan)
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
 builder.Services.AddHostedService<SuporteWebhookServico>();
@@ -151,13 +151,20 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     ctx.NoResult();
                 return Task.CompletedTask;
             },
+            OnChallenge = KeycloakBackchannel.ResponderFalhaAsync,
             OnAuthenticationFailed = ctx =>
             {
                 var logger = ctx.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
-                logger.LogWarning("JWT auth failed: {Error}", ctx.Exception.Message);
+                logger.LogWarning("Falha na autenticação JWT. Tipo={Tipo} TraceId={TraceId}",
+                    ctx.Exception.GetType().Name, ctx.HttpContext.TraceIdentifier);
                 return Task.CompletedTask;
             }
         };
+    });
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<ILogger<KeycloakBackchannel>, IHttpContextAccessor>((options, logger, contexto) =>
+    {
+        options.BackchannelHttpHandler = new KeycloakBackchannel(new HttpClientHandler(), logger, contexto);
     });
 
 // Transforma realm_access.roles em ClaimTypes.Role do .NET

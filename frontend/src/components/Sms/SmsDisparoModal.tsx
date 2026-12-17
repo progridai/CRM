@@ -1,7 +1,9 @@
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Send } from 'lucide-react';
-import { enviarSmsMassa, erroSms, prepararSmsMassa, type SmsDisparo, type SmsPrevia } from '../../services/comteleService';
+import { enviarSmsMassa, erroSms, resultadoSmsComFalha, prepararSmsMassa, type SmsDisparo, type SmsPrevia } from '../../services/comteleService';
 import { botaoSms, resumoSms } from './smsApresentacao';
 import { SmsMensagem } from './SmsComum';
 import { SmsDialog } from './SmsDialog';
@@ -15,7 +17,7 @@ export function SmsDisparoModal({ negocioIds, estipulantes, fechar, concluir }: 
   const [previa, setPrevia] = useState<SmsPrevia | null>(null);
   const [texto, setTexto] = useState('');
   const [operacao, setOperacao] = useState<string | null>(null);
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState<SmsDisparo | null>(null);
 
@@ -23,7 +25,7 @@ export function SmsDisparoModal({ negocioIds, estipulantes, fechar, concluir }: 
     let ativo = true;
     prepararSmsMassa(negocioIds, estipulantes).then(
       (dados) => { if (ativo) setPrevia(dados); },
-      (falha: unknown) => { if (ativo) setErro(erroSms(falha)); },
+      (falha: unknown) => { if (ativo) setErro(detalharErroRequisicao(falha, erroSms(falha))); },
     );
     return () => { ativo = false; };
   }, [negocioIds, estipulantes]);
@@ -34,12 +36,17 @@ export function SmsDisparoModal({ negocioIds, estipulantes, fechar, concluir }: 
     const id = operacao ?? crypto.randomUUID();
     setOperacao(id);
     setEnviando(true);
-    setErro('');
+    setErro(null);
     try {
       setResultado(await enviarSmsMassa(id, negocioIds, texto, previa.revisao, estipulantes));
       concluir();
     } catch (falha) {
-      setErro(erroSms(falha));
+      setErro(detalharErroRequisicao(falha, erroSms(falha)));
+      const disparo = resultadoSmsComFalha(falha);
+      if (disparo) {
+        setResultado(disparo);
+        concluir();
+      }
     } finally {
       setEnviando(false);
     }
@@ -47,7 +54,7 @@ export function SmsDisparoModal({ negocioIds, estipulantes, fechar, concluir }: 
 
   return (
     <SmsDialog titulo="Revisar disparo SMS" fechar={fechar} ocupado={enviando}>
-      {erro && <p role="alert" className="mb-3 text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
+      {erro && <ErroRequisicaoAviso erro={erro} />}
       {!previa && !erro && <p role="status" className="text-sm text-slate-500">Preparando destinatários…</p>}
       {previa && (
         <form onSubmit={enviar} className="space-y-4">

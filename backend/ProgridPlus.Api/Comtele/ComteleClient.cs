@@ -1,10 +1,10 @@
-using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.Comtele;
 
-public sealed class ComteleClient(HttpClient http)
+public sealed class ComteleClient(HttpClient http, ILogger<ComteleClient> logger, IHttpContextAccessor contexto)
 {
     internal const string BasePadrao = "https://sms.comtele.com.br/api/v2/";
     internal const int MaxPorLote = 100;
@@ -26,65 +26,56 @@ public sealed class ComteleClient(HttpClient http)
     internal async Task<ComteleResultado> EnviarAsync(
         Uri baseUri, string chave, string? sender, string conteudo, IReadOnlyList<string> telefones, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "send"));
-        request.Headers.Add("auth-key", chave);
-        request.Content = JsonContent.Create(new
+        var payload = new
         {
             Sender = sender ?? string.Empty,
             Receivers = string.Join(',', telefones),
             Content = conteudo,
-        }, options: JsonSerializerOptions.Default);
-
+        };
+        string? id = null;
         try
         {
-            using var response = await http.SendAsync(request, ct);
-            var codigo = (int)response.StatusCode;
-            if (response.StatusCode != HttpStatusCode.OK)
-            {
-                return response.StatusCode switch
+            var (status, _) = await IntegracaoHttp.ExecutarAsync(http, logger, "Comtele", "Enviar lote de SMS",
+                HttpMethod.Post, new Uri(baseUri, "send"), chave, payload, 12, IntegracaoHttp.TraceId(contexto), pedido =>
                 {
-                    HttpStatusCode.BadRequest => new("erro", codigo, null, "A Comtele rejeitou os dados do lote."),
-                    HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden =>
-                        new("erro", codigo, null, "A Comtele recusou a credencial.", Interromper: true),
-                    HttpStatusCode.TooManyRequests =>
-                        new("erro", codigo, null, "Limite de requisições da Comtele atingido.", Interromper: true),
-                    _ when codigo >= 500 => new("resultado_incerto", codigo, null, "Falha na Comtele durante o envio."),
+                    pedido.Headers.Add("auth-key", chave);
+                    pedido.Content = JsonContent.Create(payload, options: JsonSerializerOptions.Default);
+                }, (_, resposta) =>
+                {
+                    var dados = JsonSerializer.Deserialize<ComteleResposta>(resposta ?? string.Empty, JsonSerializerOptions.Web);
+                    id = dados?.Object?.RequestUniqueId;
+                    if (id is not { Length: > 0 and <= 128 } || id.Equals(chave, StringComparison.OrdinalIgnoreCase)
+                        || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
+                        id = null;
+
+                    if (dados?.Success == false)
+                        throw new RespostaIntegracaoException("RespostaNegativa", "A Comtele informou falha no lote.", "$.Success");
+                    if (dados?.Success is null)
+                        throw new RespostaIntegracaoException("ContratoJson", "A resposta da Comtele não confirmou o aceite.", "$.Success");
+                    return true;
+                }, ct, aceitarStatus: status => status == 200, registrarCancelamento: true);
+            return new("aceito", status, id, "Lote aceito pela Comtele.");
+        }
+        catch (FalhaIntegracaoHttpException ex)
+        {
+            var falha = ex.Detalhes[0];
+            var codigo = falha.StatusHttpExterno;
+            var resultado = falha.Tipo switch
+            {
+                "HttpStatus" => codigo switch
+                {
+                    400 => new ComteleResultado("erro", codigo, null, "A Comtele rejeitou os dados do lote."),
+                    401 or 403 => new("erro", codigo, null, "A Comtele recusou a credencial.", Interromper: true),
+                    429 => new("erro", codigo, null, "Limite de requisições da Comtele atingido.", Interromper: true),
+                    >= 500 => new("resultado_incerto", codigo, null, "Falha na Comtele durante o envio."),
                     _ => new("erro", codigo, null, "A Comtele recusou o lote."),
-                };
-            }
-
-            ComteleResposta? dados;
-            try
-            {
-                dados = await response.Content.ReadFromJsonAsync<ComteleResposta>(cancellationToken: ct);
-            }
-            catch (JsonException)
-            {
-                return new("resultado_incerto", codigo, null, "A Comtele retornou uma resposta inválida.");
-            }
-
-            var id = dados?.Object?.RequestUniqueId;
-            // O campo é um identificador. A mensagem livre do fornecedor pode incluir dados da requisição.
-            if (id is not { Length: > 0 and <= 128 } || id.Equals(chave, StringComparison.OrdinalIgnoreCase) ||
-                id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '_')))
-            {
-                id = null;
-            }
-
-            return dados?.Success switch
-            {
-                true => new("aceito", codigo, id, "Lote aceito pela Comtele."),
-                false => new("erro", codigo, id, "A Comtele informou falha no lote."),
-                _ => new("resultado_incerto", codigo, id, "A resposta da Comtele não confirmou o aceite."),
+                },
+                "RespostaNegativa" => new("erro", codigo, id, falha.Mensagem),
+                "JsonException" => new("resultado_incerto", codigo, null, "A Comtele retornou uma resposta inválida."),
+                "Timeout" or "Cancelamento" => new("resultado_incerto", codigo, null, "A chamada terminou sem confirmação da Comtele."),
+                _ => new("resultado_incerto", codigo, null, falha.Mensagem),
             };
-        }
-        catch (OperationCanceledException)
-        {
-            return new("resultado_incerto", null, null, "A chamada terminou sem confirmação da Comtele.");
-        }
-        catch (HttpRequestException)
-        {
-            return new("resultado_incerto", null, null, "Falha de comunicação com a Comtele.");
+            return resultado with { Falha = falha };
         }
     }
 

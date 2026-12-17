@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Comtele;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.Controllers;
 
@@ -54,11 +55,18 @@ public sealed class SmsController(ComteleServico sms) : ControllerBase
     {
         try
         {
-            return Ok(await acao());
+            var resultado = await acao();
+            if (resultado is SmsDisparoDto { Falhas.Count: > 0 } envio)
+                return IntegracaoHttp.Problema(HttpContext, 502, "Um ou mais lotes do SMS falharam ou ficaram sem confirmação.",
+                    "Consulte o resultado do disparo antes de enviar novamente.", envio.Falhas,
+                    new Dictionary<string, object?> { ["disparo"] = envio });
+
+            return Ok(resultado);
         }
         catch (ComteleFalha ex)
         {
-            return StatusCode(ex.Status, new { message = ex.Message });
+            return IntegracaoHttp.Problema(HttpContext, ex.Status, ex.Message, null, null,
+                new Dictionary<string, object?> { ["message"] = ex.Message });
         }
     }
 }

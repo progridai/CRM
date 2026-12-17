@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.Suporte;
 
@@ -11,13 +12,25 @@ internal sealed record SuporteAnexoDto(Guid Id, string Nome, string Tipo, long T
     [property: JsonIgnore] string TokenPublico);
 internal sealed record SuporteMensagemDto(
     Guid Id, string Autor, string Texto, string? Tela, DateTime CriadoEm, string? TrelloCardUrl,
-    string? StatusEnvio, Guid? EmRespostaA, DateTime? LidaEm, List<SuporteAnexoDto> Anexos)
+    string? StatusEnvio, Guid? EmRespostaA, DateTime? LidaEm, List<SuporteAnexoDto> Anexos,
+    [property: JsonIgnore] string? ErroEnvio = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FalhaIntegracaoHttp? Detalhes
+    {
+        get
+        {
+            if (StatusEnvio != "erro" || ErroEnvio is null || !ErroEnvio.StartsWith('{')) return null;
+            try { return JsonSerializer.Deserialize<FalhaIntegracaoHttp>(ErroEnvio); }
+            catch (JsonException) { return null; }
+        }
+    }
+
     public static readonly Expression<Func<SuporteMensagem, SuporteMensagemDto>> Projetar = mensagem =>
         new SuporteMensagemDto(mensagem.Id, mensagem.Autor, mensagem.Texto, mensagem.Tela, mensagem.CriadoEm,
             mensagem.TrelloCardUrl, mensagem.StatusEnvio, mensagem.EmRespostaA, mensagem.LidaEm,
             mensagem.Anexos.OrderBy(anexo => anexo.CriadoEm).ThenBy(anexo => anexo.Id)
-                .Select(anexo => new SuporteAnexoDto(anexo.Id, anexo.Nome, anexo.Tipo, anexo.Tamanho, anexo.TokenPublico)).ToList());
+                .Select(anexo => new SuporteAnexoDto(anexo.Id, anexo.Nome, anexo.Tipo, anexo.Tamanho, anexo.TokenPublico)).ToList(), mensagem.ErroEnvio);
 
     public static readonly Func<SuporteMensagem, SuporteMensagemDto> DeEntidade = Projetar.Compile();
 }

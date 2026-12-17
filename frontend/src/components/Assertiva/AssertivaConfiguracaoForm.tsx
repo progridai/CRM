@@ -1,3 +1,5 @@
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   erroAssertiva, obterConfiguracaoAssertiva, salvarConfiguracaoAssertiva, testarAutenticacaoAssertiva,
@@ -11,7 +13,7 @@ export function AssertivaConfiguracaoForm() {
   const [config, setConfig] = useState<AssertivaConfiguracao | null>(null);
   const [secret, setSecret] = useState('');
   const [ocupado, setOcupado] = useState(false);
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
   const [mensagem, setMensagem] = useState('');
 
   useEffect(() => {
@@ -19,7 +21,7 @@ export function AssertivaConfiguracaoForm() {
     obterConfiguracaoAssertiva(controller.signal)
       .then(setConfig)
       .catch((error) => {
-        if (!controller.signal.aborted) setErro(erroAssertiva(error, 'Falha ao carregar a configuração.'));
+        if (!controller.signal.aborted) setErro(detalharErroRequisicao(error, erroAssertiva(error, 'Falha ao carregar a configuração.')));
       });
     return () => controller.abort();
   }, []);
@@ -29,7 +31,7 @@ export function AssertivaConfiguracaoForm() {
     if (!config || ocupado) return;
 
     setOcupado(true);
-    setErro('');
+    setErro(null);
     setMensagem('');
     try {
       const { clientId, ativa, finalidade, prazoDias, retencaoDias, revisao } = config;
@@ -39,7 +41,7 @@ export function AssertivaConfiguracaoForm() {
       setSecret('');
       setMensagem('Configuração salva.');
     } catch (error) {
-      setErro(erroAssertiva(error, 'Falha ao salvar a configuração.'));
+      setErro(detalharErroRequisicao(error, erroAssertiva(error, 'Falha ao salvar a configuração.')));
     } finally {
       setOcupado(false);
     }
@@ -47,13 +49,13 @@ export function AssertivaConfiguracaoForm() {
 
   async function testar() {
     setOcupado(true);
-    setErro('');
+    setErro(null);
     setMensagem('');
     try {
       await testarAutenticacaoAssertiva();
       setMensagem('Autenticação verificada com as credenciais salvas.');
     } catch (error) {
-      setErro(erroAssertiva(error, 'Falha ao verificar a autenticação.'));
+      setErro(detalharErroRequisicao(error, erroAssertiva(error, 'Falha ao verificar a autenticação.')));
     } finally {
       setOcupado(false);
     }
@@ -65,7 +67,7 @@ export function AssertivaConfiguracaoForm() {
         <h2 className="text-base font-bold">Assertiva Localize</h2>
         {config && <p className="text-sm text-slate-500">{config.secretConfigurado ? 'Credenciais salvas' : 'Credenciais pendentes'}</p>}
       </div>
-      {erro && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
+      {erro && <ErroRequisicaoAviso erro={erro} />}
       {mensagem && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{mensagem}</p>}
       {!config && !erro && <p role="status" className="text-sm text-slate-500">Carregando configuração…</p>}
       {config && (

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Assertiva;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.Controllers;
 
@@ -71,7 +72,8 @@ public sealed class AssertivaController(AssertivaServico servico) : ControllerBa
         }
         catch (AssertivaFalha ex)
         {
-            return StatusCode(ex.Status, new { codigo = ex.Codigo, message = ex.Message });
+            return IntegracaoHttp.Problema(HttpContext, ex.Status, ex.Message, null, ex.Falha is null ? null : [ex.Falha],
+                new Dictionary<string, object?> { ["codigo"] = ex.Codigo, ["message"] = ex.Message });
         }
     }
 }

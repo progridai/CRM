@@ -67,11 +67,16 @@ export const PAGINA_SMS = 50;
 const timeoutEnvio = { timeout: 75_000 };
 
 export function erroSms(error: unknown): string {
-  if (isAxiosError<{ message?: string }>(error)) {
-    return error.response?.data?.message ??
+  if (isAxiosError<{ message?: string; title?: string }>(error)) {
+    return error.response?.data?.message ?? error.response?.data?.title ??
       (error.response ? 'Não foi possível concluir a operação de SMS.' : 'Sem resposta do CRM. Confira o histórico do SMS.');
   }
   return 'Não foi possível concluir a operação de SMS.';
+}
+
+export function resultadoSmsComFalha(error: unknown): SmsDisparo | undefined {
+  if (!isAxiosError<{ disparo?: SmsDisparo }>(error)) return undefined;
+  return error.response?.data?.disparo;
 }
 
 export async function obterComtele() {

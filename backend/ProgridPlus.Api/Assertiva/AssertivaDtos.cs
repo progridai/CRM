@@ -1,3 +1,5 @@
+using ProgridPlus.Api.Infraestrutura;
+
 namespace ProgridPlus.Api.Assertiva;
 
 public sealed record AssertivaConfiguracaoDto(
@@ -28,9 +30,10 @@ public sealed record AssertivaHistoricoDto(
 internal sealed record AssertivaResposta(
     string? Protocolo, AssertivaContatos Contatos, int StatusHttp);
 
-public sealed class AssertivaFalha(int status, string codigo, string message, int? statusHttp = null) : Exception(message)
+public sealed class AssertivaFalha(int status, string codigo, string message, int? statusHttp = null, FalhaIntegracaoHttp? falha = null) : Exception(message)
 {
     public int Status { get; } = status;
     public string Codigo { get; } = codigo;
     public int? StatusHttp { get; } = statusHttp;
+    public FalhaIntegracaoHttp? Falha { get; } = falha;
 }

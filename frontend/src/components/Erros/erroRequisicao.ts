@@ -44,7 +44,7 @@ function limparDetalhe(valor: unknown, nivel = 0): unknown {
   if (!valor || typeof valor !== 'object') return undefined;
   return Object.fromEntries(Object.entries(valor).filter(([chave]) => {
     const normalizada = chave.toLowerCase().replace(/[^a-z0-9]/g, '');
-    return !/authorization|apikey|headers|cabecalhos|cookie|token|senha|password|secret/.test(normalizada);
+    return !/authorization|apikey|authkey|headers|cabecalhos|cookie|token|senha|password|secret|username|usuario/.test(normalizada);
   }).map(([chave, item]) => [chave, limparDetalhe(item, nivel + 1)]));
 }
 
@@ -66,16 +66,20 @@ export function formatarDetalhesIntegracao(valor: unknown): string | undefined {
 }
 
 export function detalharErroRequisicao(
-  erro: unknown, mensagem: string, endpoint: string, metodo: ErroRequisicao['metodo'],
+  erro: unknown, mensagem: string, endpoint?: string, metodo?: ErroRequisicao['metodo'],
 ): ErroRequisicao {
   const falha = isAxiosError<CorpoErroApi>(erro) ? erro : undefined;
   const corpo = falha?.response?.data;
+  const metodoCliente = falha?.config?.method?.toUpperCase();
+  const rotaCliente = falha?.config?.url;
+  const rota = endpoint ?? (rotaCliente?.startsWith('/api/') ? rotaCliente : undefined) ?? '/api';
   const textos = [textoSeguro(corpo?.title), textoSeguro(corpo?.detail)].filter(Boolean);
   const mensagemBackend = [...new Set(textos)].join('\n') || textoSeguro(corpo?.message);
   const id = corpo?.traceId;
   const traceId = typeof id === 'string' && /^[a-z\d-]{1,100}(?::[a-z\d-]{1,24})?$/i.test(id) ? id : undefined;
   return {
-    mensagem, endpoint: endpoint.split(/[?#]/, 1)[0], metodo,
+    mensagem, endpoint: rota.split(/[?#]/, 1)[0],
+    metodo: metodo ?? (metodoCliente === 'POST' || metodoCliente === 'PUT' ? metodoCliente : 'GET'),
     status: falha?.response?.status, codigo: falha?.code?.match(/^[A-Z_0-9]{1,40}$/)?.[0],
     mensagemBackend, traceId, detalhesIntegracao: formatarDetalhesIntegracao(corpo?.detalhes), horario: new Date().toISOString(),
   };

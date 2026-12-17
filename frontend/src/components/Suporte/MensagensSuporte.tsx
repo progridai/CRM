@@ -1,3 +1,5 @@
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { formatarDetalhesIntegracao } from '../Erros/erroRequisicao';
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { MensagemSuporte, ModoSuporte } from '../../services/suporteService';
 import { AnexoEnviado } from './AnexosSuporte';
@@ -101,7 +103,16 @@ export function MensagensSuporte({
             )}
             {mensagem.statusEnvio === 'erro' && (
               <div className="mt-2 text-xs text-rose-700 dark:text-rose-300">
-                <p>Não conseguimos enviar ao assistente</p>
+                {mensagem.detalhes ? <ErroRequisicaoAviso erro={{
+                  mensagem: 'Não conseguimos enviar ao assistente',
+                  endpoint: `/api/suporte/conversas/${chat.sessao?.id ?? '{id}'}/mensagens`,
+                  metodo: 'GET',
+                  status: 200,
+                  mensagemBackend: 'A mensagem foi registrada, mas o webhook falhou.',
+                  traceId: mensagem.detalhes.traceId,
+                  horario: mensagem.criadoEm,
+                  detalhesIntegracao: formatarDetalhesIntegracao(mensagem.detalhes),
+                }} /> : <p>Não conseguimos enviar ao assistente</p>}
                 <button type="button" onClick={() => chat.reenviar(mensagem.id)} disabled={composerDesabilitado}
                   className={`mt-1 ${link} disabled:opacity-50`}>Tentar novamente</button>
               </div>

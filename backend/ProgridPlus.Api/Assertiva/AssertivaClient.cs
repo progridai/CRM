@@ -4,10 +4,12 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.Assertiva;
 
-public sealed class AssertivaClient(IHttpClientFactory factory, AssertivaSegredo segredo)
+public sealed class AssertivaClient(IHttpClientFactory factory, AssertivaSegredo segredo,
+    ILogger<AssertivaClient> logger, IHttpContextAccessor contexto)
 {
     public const string NomeHttpClient = "Assertiva";
     private readonly SemaphoreSlim _tokenLock = new(1);
@@ -21,23 +23,34 @@ public sealed class AssertivaClient(IHttpClientFactory factory, AssertivaSegredo
     {
         var token = await ObterTokenAsync(config, renovar: false, ct);
         using var client = factory.CreateClient(NomeHttpClient);
-        using var request = new HttpRequestMessage(HttpMethod.Get,
+        var uri = new Uri(client.BaseAddress!,
             $"localize/v3/cpf?cpf={cpf}&idFinalidade={config.Finalidade.ToString(CultureInfo.InvariantCulture)}");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Valor);
-        using var response = await client.SendAsync(request, ct);
+        try
+        {
+            var (_, dados) = await IntegracaoHttp.ExecutarAsync(client, logger, "Assertiva", "Consultar contatos por CPF",
+                HttpMethod.Get, uri, token.Valor, null, 20, IntegracaoHttp.TraceId(contexto),
+                pedido => pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Valor),
+                LerConsulta, ct, limiteResposta: 2 * 1024 * 1024);
+            return dados;
+        }
+        catch (FalhaIntegracaoHttpException ex)
+        {
+            if (ex.Detalhes[0].StatusHttpExterno == 401)
+                Interlocked.CompareExchange(ref _token, null, token);
+            throw TraduzirFalha(ex, autenticacao: false);
+        }
+    }
 
-        if (response.StatusCode == HttpStatusCode.Unauthorized)
-            Interlocked.CompareExchange(ref _token, null, token);
+    private static AssertivaResposta LerConsulta(int status, string? resposta)
+    {
+        if (status == (int)HttpStatusCode.NoContent)
+            return new AssertivaResposta(null, new([], []), status);
 
-        ValidarStatus(response, autenticacao: false);
-        if (response.StatusCode == HttpStatusCode.NoContent)
-            return new AssertivaResposta(null, new([], []), (int)response.StatusCode);
-
-        using var json = await LerJsonAsync(response, ct);
+        using var json = JsonDocument.Parse(resposta ?? string.Empty);
         var raiz = json.RootElement;
         if (raiz.ValueKind != JsonValueKind.Object || !raiz.TryGetProperty("resposta", out var dados)
             || dados.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null))
-            throw RespostaInvalida((int)response.StatusCode);
+            throw RespostaInvalida("$.resposta");
 
         var protocolo = Texto(Campo(raiz, "cabecalho"), "protocolo");
         if (protocolo?.Length > 128)
@@ -58,7 +71,7 @@ public sealed class AssertivaClient(IHttpClientFactory factory, AssertivaSegredo
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
-        return new AssertivaResposta(protocolo, new(numeros, emails), (int)response.StatusCode);
+        return new AssertivaResposta(protocolo, new(numeros, emails), status);
     }
 
     private async Task<Token> ObterTokenAsync(AssertivaConfiguracao config, bool renovar, CancellationToken ct)
@@ -71,25 +84,35 @@ public sealed class AssertivaClient(IHttpClientFactory factory, AssertivaSegredo
                 return atual;
 
             using var client = factory.CreateClient(NomeHttpClient);
-            using var request = new HttpRequestMessage(HttpMethod.Post, "oauth2/v3/token");
-            var credenciais = $"{config.ClientId}:{segredo.Abrir(config.SecretProtegido)}";
-            request.Headers.Authorization = new AuthenticationHeaderValue("Basic",
-                Convert.ToBase64String(Encoding.UTF8.GetBytes(credenciais)));
-            request.Content = new FormUrlEncodedContent([new("grant_type", "client_credentials")]);
-
             var inicio = DateTime.UtcNow;
-            using var response = await client.SendAsync(request, ct);
-            ValidarStatus(response, autenticacao: true);
-            using var json = await LerJsonAsync(response, ct);
-            var valor = Texto(json.RootElement, "access_token");
-            var expira = Campo(json.RootElement, "expires_in");
-            if (string.IsNullOrWhiteSpace(valor) || valor.Any(char.IsWhiteSpace)
-                || expira.ValueKind != JsonValueKind.Number || !expira.TryGetInt32(out var segundos) || segundos <= 0)
-                throw RespostaInvalida((int)response.StatusCode);
-
-            var token = new Token(config.Revisao, valor, inicio.AddSeconds(segundos - Math.Min(10, segundos / 5)));
-            Volatile.Write(ref _token, token);
-            return token;
+            var secret = segredo.Abrir(config.SecretProtegido);
+            var credenciais = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{config.ClientId}:{secret}"));
+            try
+            {
+                var (_, token) = await IntegracaoHttp.ExecutarAsync(client, logger, "Assertiva", "Autenticar",
+                    HttpMethod.Post, new Uri(client.BaseAddress!, "oauth2/v3/token"), secret,
+                    new { grant_type = "client_credentials" }, 20, IntegracaoHttp.TraceId(contexto), pedido =>
+                    {
+                        pedido.Headers.Authorization = new AuthenticationHeaderValue("Basic", credenciais);
+                        pedido.Content = new FormUrlEncodedContent([new("grant_type", "client_credentials")]);
+                    }, (_, resposta) =>
+                    {
+                        using var json = JsonDocument.Parse(resposta ?? string.Empty);
+                        var valor = Texto(json.RootElement, "access_token");
+                        if (string.IsNullOrWhiteSpace(valor) || valor.Any(char.IsWhiteSpace))
+                            throw RespostaInvalida("$.access_token");
+                        var expira = Campo(json.RootElement, "expires_in");
+                        if (expira.ValueKind != JsonValueKind.Number || !expira.TryGetInt32(out var segundos) || segundos <= 0)
+                            throw RespostaInvalida("$.expires_in");
+                        return new Token(config.Revisao, valor, inicio.AddSeconds(segundos - Math.Min(10, segundos / 5)));
+                    }, ct, limiteResposta: 2 * 1024 * 1024);
+                Volatile.Write(ref _token, token);
+                return token;
+            }
+            catch (FalhaIntegracaoHttpException ex)
+            {
+                throw TraduzirFalha(ex, autenticacao: true);
+            }
         }
         finally
         {
@@ -97,36 +120,26 @@ public sealed class AssertivaClient(IHttpClientFactory factory, AssertivaSegredo
         }
     }
 
-    private static void ValidarStatus(HttpResponseMessage response, bool autenticacao)
+    private static AssertivaFalha TraduzirFalha(FalhaIntegracaoHttpException ex, bool autenticacao)
     {
-        if (response.IsSuccessStatusCode)
-            return;
+        var falha = ex.Detalhes[0];
+        var status = falha.StatusHttpExterno;
+        if (falha.Tipo is "JsonException" or "ContratoJson")
+            return new(502, "resposta_invalida", "A Assertiva retornou uma resposta inesperada.", status, falha);
 
-        var status = (int)response.StatusCode;
-        throw status switch
+        return status switch
         {
-            401 => new AssertivaFalha(502, "autenticacao", "A Assertiva recusou a autenticação. Verifique as credenciais.", status),
-            403 => new AssertivaFalha(502, "permissao", "A Assertiva negou acesso. Verifique a permissão do contrato e a finalidade configurada.", status),
-            429 or >= 500 => new AssertivaFalha(503, "indisponivel", "A Assertiva está indisponível. Tente novamente mais tarde.", status),
-            _ => new AssertivaFalha(502, "rejeitada",
-                autenticacao ? "A Assertiva rejeitou o pedido de autenticação." : "A Assertiva rejeitou a consulta.", status)
+            401 => new(502, "autenticacao", "A Assertiva recusou a autenticação. Verifique as credenciais.", status, falha),
+            403 => new(502, "permissao", "A Assertiva negou acesso. Verifique a permissão do contrato e a finalidade configurada.", status, falha),
+            null or 429 or >= 500 => new(503, "indisponivel", "A Assertiva está indisponível. Tente novamente mais tarde.", status, falha),
+            _ when falha.Tipo != "HttpStatus" => new(503, "indisponivel", "A Assertiva está indisponível. Tente novamente mais tarde.", status, falha),
+            _ => new(502, "rejeitada",
+                autenticacao ? "A Assertiva rejeitou o pedido de autenticação." : "A Assertiva rejeitou a consulta.", status, falha)
         };
     }
 
-    private static async Task<JsonDocument> LerJsonAsync(HttpResponseMessage response, CancellationToken ct)
-    {
-        try
-        {
-            return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct));
-        }
-        catch (JsonException)
-        {
-            throw RespostaInvalida((int)response.StatusCode);
-        }
-    }
-
-    private static AssertivaFalha RespostaInvalida(int status) =>
-        new(502, "resposta_invalida", "A Assertiva retornou uma resposta inesperada.", status);
+    private static RespostaIntegracaoException RespostaInvalida(string caminho) =>
+        new("ContratoJson", "A Assertiva retornou um campo ausente ou inválido.", caminho);
 
     private static IEnumerable<AssertivaTelefone> LerTelefones(JsonElement grupo, string? tipo)
     {

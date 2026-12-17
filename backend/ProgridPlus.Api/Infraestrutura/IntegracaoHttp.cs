@@ -36,7 +36,8 @@ internal static partial class IntegracaoHttp
         "corpo", "body", "texto", "text", "message", "mensagem", "detail", "name", "nome", "id",
         "language", "idioma", "template", "templatelanguage", "categoria", "category", "campanhaid",
         "titulo", "destinatarios", "abriratendimento", "filadisparo", "agentedisparo", "variaveis",
-        "token", "password", "apikey", "secret",
+        "sender", "receivers", "content", "ramal", "destino", "granttype", "mensagens", "anexos",
+        "resposta", "expiresin", "usuario", "username", "senha", "token", "password", "apikey", "secret",
     };
 
     internal static string TraceId(IHttpContextAccessor? accessor) =>
@@ -60,57 +61,116 @@ internal static partial class IntegracaoHttp
         string baseUrl, string rota, string? credencial, object? corpo, int timeoutSegundos,
         string traceId, Func<JsonElement, T> interpretar, CancellationToken ct)
     {
+        var uri = ResolverUri(baseUrl, rota);
+        return await ExecutarAsync(http, logger, integracao, operacao, metodo, uri, credencial, corpo,
+            timeoutSegundos, traceId, pedido =>
+            {
+                if (string.IsNullOrWhiteSpace(credencial) || credencial.Any(char.IsControl))
+                    throw new RespostaIntegracaoException("Configuracao", $"Configure uma credencial válida para {integracao}.");
+
+                pedido.Headers.Add("x-api-key", credencial);
+                if (corpo is null) return;
+                var dados = JsonSerializer.SerializeToElement(corpo, Json);
+                if (dados.TryGetProperty("canal", out var canal)
+                    && (canal.ValueKind != JsonValueKind.String || canal.GetString() is not { Length: >= 10 and <= 30 } numero
+                        || numero.Any(c => !char.IsAsciiDigit(c))))
+                    throw new RespostaIntegracaoException("Configuracao", "O canal configurado deve conter apenas dígitos.", "$.canal");
+
+                pedido.Content = new StringContent(dados.GetRawText(), Encoding.UTF8, "application/json");
+            }, (_, resposta) =>
+            {
+                using var json = JsonDocument.Parse(resposta ?? string.Empty);
+                return interpretar(json.RootElement);
+            }, ct);
+    }
+
+    internal static async Task<(int Status, T Conteudo)> ExecutarAsync<T>(
+        HttpClient http, ILogger logger, string integracao, string operacao, HttpMethod metodo,
+        Uri? uri, string? credencial, object? corpo, int timeoutSegundos, string traceId,
+        Action<HttpRequestMessage> preparar, Func<int, string?, T> interpretar, CancellationToken ct,
+        bool lerSucesso = true, Func<int, bool>? aceitarStatus = null, int limiteResposta = LimiteResposta,
+        bool registrarCancelamento = false, bool ocultarCaminho = false, bool permitirHttp = false)
+    {
         var relogio = Stopwatch.StartNew();
-        Uri? uri = null;
         int? status = null;
         string? respostaBruta = null;
-        JsonElement? enviado = null;
         try
         {
-            uri = ResolverUri(baseUrl, rota);
-            if (uri is null)
+            if (uri is not { IsAbsoluteUri: true } || (uri.Scheme != Uri.UriSchemeHttps && !(permitirHttp && uri.Scheme == Uri.UriSchemeHttp)) || uri.UserInfo.Length != 0)
                 throw new RespostaIntegracaoException("Configuracao", $"Configure um endereço HTTPS válido para {integracao}.");
-
-            if (corpo is not null) enviado = JsonSerializer.SerializeToElement(corpo, Json);
-            if (string.IsNullOrWhiteSpace(credencial) || credencial.Any(char.IsControl))
-                throw new RespostaIntegracaoException("Configuracao", $"Configure uma credencial válida para {integracao}.");
             if (timeoutSegundos <= 0)
                 throw new RespostaIntegracaoException("Configuracao", $"Configure um tempo limite válido para {integracao}.");
-            if (enviado is { } dados && dados.TryGetProperty("canal", out var canal)
-                && (canal.ValueKind != JsonValueKind.String || canal.GetString() is not { Length: >= 10 and <= 30 } numero
-                    || numero.Any(c => !char.IsAsciiDigit(c))))
-                throw new RespostaIntegracaoException("Configuracao", "O canal configurado deve conter apenas dígitos.", "$.canal");
 
             using var pedido = new HttpRequestMessage(metodo, uri);
-            pedido.Headers.Add("x-api-key", credencial);
-            if (enviado is { } payload)
-                pedido.Content = new StringContent(payload.GetRawText(), Encoding.UTF8, "application/json");
-
+            preparar(pedido);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSegundos));
             using var resposta = await http.SendAsync(pedido, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             status = (int)resposta.StatusCode;
-            await resposta.Content.LoadIntoBufferAsync(LimiteResposta, timeout.Token);
-            respostaBruta = await resposta.Content.ReadAsStringAsync(timeout.Token);
-            if (!resposta.IsSuccessStatusCode)
-                throw new RespostaIntegracaoException("HttpStatus", $"{integracao} respondeu com HTTP {status}.");
+            if (!(aceitarStatus?.Invoke(status.Value) ?? resposta.IsSuccessStatusCode))
+            {
+                try
+                {
+                    respostaBruta = await LerPrefixoAsync(resposta.Content, timeout.Token);
+                }
+                catch (Exception ex) when ((ex is IOException or HttpRequestException or OperationCanceledException)
+                    && !ct.IsCancellationRequested)
+                {
+                    throw new RespostaIntegracaoException("HttpStatus",
+                        $"{integracao} respondeu com HTTP {status}. Não foi possível ler o corpo da resposta.");
+                }
 
-            using var json = JsonDocument.Parse(respostaBruta);
-            return (status.Value, interpretar(json.RootElement));
+                throw new RespostaIntegracaoException("HttpStatus", $"{integracao} respondeu com HTTP {status}.");
+            }
+
+            if (lerSucesso && status != StatusCodes.Status204NoContent)
+            {
+                await resposta.Content.LoadIntoBufferAsync(limiteResposta, timeout.Token);
+                try { respostaBruta = await resposta.Content.ReadAsStringAsync(timeout.Token); }
+                catch (InvalidOperationException)
+                {
+                    throw new RespostaIntegracaoException("ContratoJson", "A resposta informa uma codificação de texto inválida.", "$");
+                }
+            }
+
+            return (status.Value, interpretar(status.Value, respostaBruta));
         }
         catch (Exception ex) when ((ex is RespostaIntegracaoException or JsonException or HttpRequestException
-            or IOException or OperationCanceledException or FormatException) && !ct.IsCancellationRequested)
+            or IOException or OperationCanceledException or FormatException) && (registrarCancelamento || !ct.IsCancellationRequested))
         {
-            var (tipo, mensagem, caminho) = Descrever(ex, integracao);
-            var detalhe = new FalhaIntegracaoHttp(integracao, operacao, metodo.Method, UrlSegura(uri, credencial),
-                status, relogio.ElapsedMilliseconds, enviado is { } corpoJson
-                    ? JsonSerializer.SerializeToElement(Mascarar(corpoJson, credencial), Json) : null,
-                TrechoSeguro(respostaBruta, credencial), tipo, ex.GetType().Name, mensagem,
-                caminho is not null && CaminhoSeguro().IsMatch(caminho) ? Limpar(caminho, credencial) : null, traceId);
-            logger.LogWarning("Falha em integração HTTP. TraceId {TraceId}. Detalhes {Detalhes}",
-                traceId, JsonSerializer.Serialize(detalhe, Json));
-            throw new FalhaIntegracaoHttpException([detalhe]);
+            throw new FalhaIntegracaoHttpException([RegistrarFalha(logger, integracao, operacao, metodo, uri,
+                credencial, status, relogio.ElapsedMilliseconds, corpo, respostaBruta, traceId, ex,
+                ct.IsCancellationRequested, ocultarCaminho)]);
         }
+    }
+
+    internal static async Task<string> LerPrefixoAsync(HttpContent conteudo, CancellationToken ct)
+    {
+        await using var stream = await conteudo.ReadAsStreamAsync(ct);
+        using var reader = new StreamReader(stream);
+        var prefixo = new char[16 * 1024];
+        var lidos = await reader.ReadBlockAsync(prefixo.AsMemory(), ct);
+        return new string(prefixo, 0, lidos);
+    }
+
+    internal static FalhaIntegracaoHttp RegistrarFalha(ILogger logger, string integracao, string operacao,
+        HttpMethod metodo, Uri? uri, string? credencial, int? status, long tempoMs, object? corpo,
+        string? respostaBruta, string traceId, Exception ex, bool cancelado = false, bool ocultarCaminho = false)
+    {
+        var (tipo, mensagem, caminho) = cancelado && ex is OperationCanceledException
+            ? ("Cancelamento", "A chamada foi cancelada antes da confirmação.", null)
+            : Descrever(ex, integracao);
+        var urlDiagnostico = uri is { IsAbsoluteUri: true } && ocultarCaminho
+            ? Limpar(uri.GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped), credencial)
+            : UrlSegura(uri, credencial);
+        var detalhe = new FalhaIntegracaoHttp(integracao, operacao, metodo.Method, urlDiagnostico,
+            status, tempoMs, corpo is null ? null
+                : JsonSerializer.SerializeToElement(Mascarar(JsonSerializer.SerializeToElement(corpo, Json), credencial), Json),
+            TrechoSeguro(respostaBruta, credencial), tipo, ex.GetType().Name, mensagem,
+            caminho is not null && CaminhoSeguro().IsMatch(caminho) ? Limpar(caminho, credencial) : null, traceId);
+        logger.LogWarning("Falha em integração HTTP. TraceId {TraceId}. Detalhes {Detalhes}",
+            traceId, JsonSerializer.Serialize(detalhe, Json));
+        return detalhe;
     }
 
     private static (string Tipo, string Mensagem, string? Caminho) Descrever(Exception ex, string integracao) => ex switch
@@ -139,7 +199,7 @@ internal static partial class IntegracaoHttp
             ? uri : null;
 
     internal static string? UrlSegura(Uri? uri, string? credencial = null) =>
-        uri is null ? null : Limpar(uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped), credencial);
+        uri is not { IsAbsoluteUri: true } ? null : Limpar(uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped), credencial);
 
     private static string? TrechoSeguro(string? corpo, string? credencial)
     {
@@ -147,7 +207,7 @@ internal static partial class IntegracaoHttp
         try
         {
             using var json = JsonDocument.Parse(corpo);
-            var seguro = JsonSerializer.Serialize(Mascarar(json.RootElement, credencial), Json);
+            var seguro = JsonSerializer.Serialize(Mascarar(json.RootElement, credencial, resposta: true), Json);
             return seguro.Length > LimiteTrecho ? seguro[..LimiteTrecho] : seguro;
         }
         catch (JsonException)
@@ -156,12 +216,13 @@ internal static partial class IntegracaoHttp
         }
     }
 
-    private static object? Mascarar(JsonElement valor, string? credencial, string campo = "", int profundidade = 0)
+    private static object? Mascarar(JsonElement valor, string? credencial, string campo = "", int profundidade = 0, bool resposta = false)
     {
         if (profundidade >= 6) return "[…]";
         if (campo is "destinatarios" or "recipients" or "numeros" or "telefones" or "variaveis"
             or "senha" or "password" or "secret" or "token" or "accesstoken" or "refreshtoken" or "idtoken"
-            or "apikey" or "clientsecret" or "connectionstring")
+            or "apikey" or "clientsecret" or "connectionstring" or "usuario" or "username" or "sender"
+            or "receivers" or "content" or "ramal" or "destino" or "mensagens" or "anexos")
             return "[omitido]";
         if (valor.ValueKind == JsonValueKind.Object)
         {
@@ -170,20 +231,26 @@ internal static partial class IntegracaoHttp
             {
                 var chave = NormalizarCampo(item.Name);
                 if (CamposDiagnostico.Contains(chave))
-                    campos[Limpar(item.Name, credencial)] = Mascarar(item.Value, credencial, chave, profundidade + 1);
+                    campos[Limpar(item.Name, credencial)] = Mascarar(item.Value, credencial, chave, profundidade + 1, resposta);
             }
             if (valor.EnumerateObject().Count() > campos.Count)
                 campos["[outros campos]"] = "[omitidos]";
             return campos;
         }
         if (valor.ValueKind == JsonValueKind.Array)
-            return valor.EnumerateArray().Take(8).Select(item => Mascarar(item, credencial, campo, profundidade + 1)).ToArray();
+            return valor.EnumerateArray().Take(8).Select(item => Mascarar(item, credencial, campo, profundidade + 1, resposta)).ToArray();
+        if (campo == "granttype")
+            return valor.ValueKind == JsonValueKind.String && valor.GetString() == "client_credentials" ? "client_credentials" : "[omitido]";
         if (valor.ValueKind is JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null)
             return valor.Clone();
         if (campo is "canal" or "status" or "total" or "httpstatus" or "statuscode" or "code" or "language" or "idioma"
             or "template" or "templatelanguage" or "categoria" or "category")
         {
             var texto = Limpar(valor.ToString(), credencial);
+            if (resposta)
+                return campo is "status" or "httpstatus" or "statuscode" or "code" or "total"
+                    && texto.Length is > 0 and <= 8 && texto.All(char.IsAsciiDigit)
+                    ? texto : "[omitido]";
             return IdentificadorSeguro().IsMatch(texto) ? texto : "[omitido]";
         }
         return "[omitido]";
