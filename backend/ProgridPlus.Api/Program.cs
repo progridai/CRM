@@ -89,6 +89,7 @@ builder.Services.AddHttpClient<SisnetsulCatalogoClient>(client =>
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
 builder.Services.AddScoped<SisnetsulSincronizador>();
+builder.Services.AddScoped<SisnetsulDiretorioConsulta>();
 builder.Services.AddHostedService<SisnetsulSincronizacaoWorker>();
 builder.Services.AddScoped<WhatsAppServico>();
 

@@ -7,11 +7,11 @@ namespace ProgridPlus.Api.Controllers;
 [ApiController]
 [Route("api/whatsapp/sisnetsul")]
 [Authorize(Policy = "Administrador")]
-public sealed class SisnetsulController(WhatsAppServico whatsapp,
-    ILogger<SisnetsulController> logger) : ControllerBase
+public sealed class SisnetsulController(ILogger<SisnetsulController> logger) : ControllerBase
 {
     [HttpGet]
-    public Task<SisnetsulDiretorio> ObterDiretorio(CancellationToken ct) => whatsapp.ObterDiretorioSisnetsulAsync(ct);
+    public Task<SisnetsulDiretorio> ObterDiretorio(
+        [FromServices] SisnetsulDiretorioConsulta diretorio, CancellationToken ct) => diretorio.ObterAsync(ct);
 
     [HttpPost("sincronizar")]
     public async Task<IActionResult> Sincronizar(
@@ -34,14 +34,16 @@ public sealed class SisnetsulController(WhatsAppServico whatsapp,
     }
 
     [HttpGet("operadores/{operadorId:long}")]
-    public async Task<IActionResult> ObterVinculo(long operadorId, CancellationToken ct)
+    public async Task<IActionResult> ObterVinculo(
+        long operadorId, [FromServices] WhatsAppServico whatsapp, CancellationToken ct)
     {
         try { return Ok(new { vinculo = await whatsapp.ObterVinculoSisnetsulAsync(operadorId, ct) }); }
         catch (InvalidOperationException ex) { return UnprocessableEntity(new { message = ex.Message }); }
     }
 
     [HttpPut("operadores/{operadorId:long}")]
-    public async Task<IActionResult> SalvarVinculo(long operadorId, SalvarSisnetsulVinculo pedido, CancellationToken ct)
+    public async Task<IActionResult> SalvarVinculo(
+        long operadorId, SalvarSisnetsulVinculo pedido, [FromServices] WhatsAppServico whatsapp, CancellationToken ct)
     {
         try
         {

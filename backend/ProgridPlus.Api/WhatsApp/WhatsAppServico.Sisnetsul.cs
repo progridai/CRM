@@ -5,22 +5,6 @@ namespace ProgridPlus.Api.WhatsApp;
 
 public sealed partial class WhatsAppServico
 {
-    public async Task<SisnetsulDiretorio> ObterDiretorioSisnetsulAsync(CancellationToken ct)
-    {
-        await using var conn = new NpgsqlConnection(_connectionString);
-        var config = await BuscarConfiguracaoAtivaAsync(conn, null, ct);
-        if (config is null) return new(false, [], [], null);
-        var agentes = await conn.QueryAsync<SisnetsulAgente>(new CommandDefinition("""
-            SELECT id_externo AS Id, nome AS Nome, filas AS Filas FROM crm.sisnetsul_agente WHERE ativo ORDER BY nome,id_externo
-            """, cancellationToken: ct));
-        var filas = await conn.QueryAsync<SisnetsulFila>(new CommandDefinition("""
-            SELECT id_externo AS Id, nome AS Nome, canais AS Canais, padrao AS Padrao
-            FROM crm.sisnetsul_fila WHERE ativo ORDER BY nome,id_externo
-            """, cancellationToken: ct));
-        var ultima = await SisnetsulCatalogoStore.UltimaAsync(conn, config.Canal, null, ct);
-        return new(true, agentes.AsList(), filas.AsList(), ultima);
-    }
-
     public async Task<SisnetsulVinculo?> ObterVinculoSisnetsulAsync(long operadorId, CancellationToken ct)
     {
         await using var conn = new NpgsqlConnection(_connectionString);

@@ -1,3 +1,6 @@
+using System.Data;
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
@@ -101,12 +104,96 @@ public sealed class SisnetsulErrosHttpTests
         Assert.False(response.Headers.Contains("Access-Control-Allow-Origin"));
     }
 
-    private static async Task<WebApplication> IniciarAsync(string? sqlState, bool tratarErros = true)
+    [Theory]
+    [InlineData(false, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, true, true, true)]
+    public async Task ObtemDiretorioCom200NosEstadosDeConfiguracao(
+        bool ativo, bool configurado, bool temCatalogo, bool sincronizado)
+    {
+        using var tabela = new DataTable();
+        tabela.Columns.Add("Agentes", typeof(string));
+        tabela.Columns.Add("Filas", typeof(string));
+        tabela.Columns.Add("UltimaSincronizacao", typeof(string));
+        if (ativo && configurado)
+        {
+            tabela.Rows.Add(
+                temCatalogo ? """[{"id":1,"nome":"Agente exemplo","filas":["Fila exemplo"]}]""" : "[]",
+                temCatalogo ? """[{"id":2,"nome":"Fila exemplo","canais":[],"padrao":false}]""" : "[]",
+                sincronizado ? """
+                    {"realizadoEm":"2026-12-17T05:00:00Z","templates":{"inseridos":0,"atualizados":0,"inativados":0},
+                    "agentes":{"inseridos":1,"atualizados":0,"inativados":0},"filas":{"inseridos":1,"atualizados":0,"inativados":0}}
+                    """ : DBNull.Value);
+        }
+        // O leitor em memória entrega a projeção do SELECT, sem conexão ou cliente Sisnetsul.
+        var consulta = new SisnetsulDiretorioConsulta(() => new ConexaoDeTeste(tabela));
+        await using var app = await IniciarAsync(sqlState: null, consulta: consulta);
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("Origin", Origem);
+        using var response = await client.GetAsync(Rota);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(Origem, Assert.Single(response.Headers.GetValues("Access-Control-Allow-Origin")));
+        var diretorio = await response.Content.ReadFromJsonAsync<SisnetsulDiretorio>();
+        Assert.NotNull(diretorio);
+        Assert.Equal(ativo && configurado, diretorio.Ativo);
+        Assert.Equal(temCatalogo ? 1 : 0, diretorio.Agentes.Count);
+        Assert.Equal(temCatalogo ? 1 : 0, diretorio.Filas.Count);
+        Assert.Equal(sincronizado, diretorio.UltimaSincronizacao is not null);
+    }
+
+    private sealed class ConexaoDeTeste(DataTable tabela) : DbConnection
+    {
+        [AllowNull] public override string ConnectionString { get; set; } = "teste-em-memoria";
+        public override string Database => "fixture";
+        public override string DataSource => "fixture";
+        public override string ServerVersion => "fixture";
+        public override ConnectionState State => ConnectionState.Open;
+        public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+        public override void Close() { }
+        public override void Open() { }
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+        protected override DbCommand CreateDbCommand() => new ComandoDeTeste(this, tabela);
+    }
+
+    private sealed class ComandoDeTeste(ConexaoDeTeste conexao, DataTable tabela) : DbCommand
+    {
+        [AllowNull] public override string CommandText { get; set; } = "";
+        public override int CommandTimeout { get; set; }
+        public override CommandType CommandType { get; set; }
+        public override UpdateRowSource UpdatedRowSource { get; set; }
+        public override bool DesignTimeVisible { get; set; }
+        protected override DbConnection? DbConnection { get; set; } = conexao;
+        protected override DbTransaction? DbTransaction { get; set; }
+        protected override DbParameterCollection DbParameterCollection => throw new NotSupportedException();
+        public override void Cancel() { }
+        public override void Prepare() { }
+        public override int ExecuteNonQuery() => throw new NotSupportedException();
+        public override object? ExecuteScalar() => throw new NotSupportedException();
+        protected override DbParameter CreateDbParameter() => throw new NotSupportedException();
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+        {
+            Assert.Contains("AND i.ativo", CommandText);
+            Assert.Contains("INNER JOIN crm.integracao_whatsapp_configuracao", CommandText);
+            Assert.Contains("LEFT JOIN crm.sisnetsul_sincronizacao", CommandText);
+            Assert.DoesNotContain("fila_padrao_id", CommandText);
+            return tabela.CreateDataReader();
+        }
+    }
+
+    private static async Task<WebApplication> IniciarAsync(
+        string? sqlState, bool tratarErros = true, SisnetsulDiretorioConsulta? consulta = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
         builder.Configuration["ConnectionStrings:DefaultConnection"] = "Host=offline.invalid;Database=offline;Username=offline";
-        builder.Services.AddControllers(opcoes => opcoes.Filters.Add(new SimularFalha(sqlState)))
+        builder.Services.AddControllers(opcoes =>
+            {
+                if (consulta is null) opcoes.Filters.Add(new SimularFalha(sqlState));
+            })
             .AddApplicationPart(typeof(SisnetsulController).Assembly);
         builder.Services.AddAuthentication();
         builder.Services.AddAuthorizationBuilder()
@@ -115,8 +202,8 @@ public sealed class SisnetsulErrosHttpTests
             opcoes.AddDefaultPolicy(cors => cors.WithOrigins(Origem).AllowAnyHeader().AllowAnyMethod()));
         builder.Services.AddProblemDetails();
         builder.Services.AddExceptionHandler<ErrosApi>();
-        builder.Services.AddHttpClient<SisnetsulWhatsAppClient>();
-        builder.Services.AddScoped<WhatsAppServico>();
+        if (consulta is null) builder.Services.AddScoped<SisnetsulDiretorioConsulta>();
+        else builder.Services.AddSingleton(consulta);
 
         var app = builder.Build();
         app.UseCors();

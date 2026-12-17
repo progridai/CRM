@@ -194,7 +194,14 @@ public sealed record WhatsAppConfiguracaoInterna(
     DateTime AtualizadoEm,
     string? AtualizadoPor,
     long? FilaPadraoId = null,
-    bool CanalSincronizado = false);
+    bool CanalSincronizado = false)
+{
+    // O Dapper pode atribuir e converter campos legados, como smallint no timeout.
+    private WhatsAppConfiguracaoInterna() : this(0, Guid.Empty, "", "", "", "", "", "", "", "", "",
+        false, null, null, 0, default, null)
+    {
+    }
+}
 
 public sealed record WhatsAppDestinatarioPreparado(
     long NegocioId,

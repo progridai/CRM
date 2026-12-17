@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Routing;
 using Npgsql;
 
 namespace ProgridPlus.Api.Infraestrutura;
@@ -10,9 +11,10 @@ internal sealed class ErrosApi(ILogger<ErrosApi> logger) : IExceptionHandler
         if (contexto.Response.HasStarted || ct.IsCancellationRequested) return false;
 
         var (status, titulo, detalhe) = Classificar(contexto.Request.Path, excecao);
-        logger.LogError(
+        var rota = (contexto.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
+        logger.LogError(new ExcecaoApiParaLog(excecao),
             "Falha na API. Rota {Rota}, HTTP {Status}, tipo {Tipo}, SQLSTATE {SqlState}, traceId {TraceId}.",
-            contexto.Request.Path, status, excecao.GetType().Name,
+            rota, status, excecao.GetType().Name,
             (excecao as PostgresException)?.SqlState, contexto.TraceIdentifier);
         await ResponderAsync(contexto, status, titulo, detalhe);
         return true;
