@@ -21,6 +21,16 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbCon
         SuporteModelo.Configurar(modelBuilder);
         WhatsAppVariavelMapeamento.Configurar(modelBuilder);
 
+        var webhook = modelBuilder.Entity<SisnetsulWebhookEvento>();
+        webhook.ToTable("sisnetsul_webhook_evento");
+        webhook.HasKey(x => x.Id);
+        webhook.Property(x => x.Id).HasColumnName("id").UseSerialColumn();
+        webhook.Property(x => x.RecebidoEm).HasColumnName("recebido_em").HasDefaultValueSql("now()");
+        webhook.Property(x => x.Payload).HasColumnName("payload").HasColumnType("jsonb");
+        webhook.Property(x => x.Headers).HasColumnName("headers").HasColumnType("jsonb");
+        webhook.Property(x => x.IpOrigem).HasColumnName("ip_origem");
+        webhook.Property(x => x.Processado).HasColumnName("processado").HasDefaultValue(false);
+
         var chamada = modelBuilder.Entity<VoipChamada>();
         // O SQL da migration gerencia a tabela e as suas chaves externas.
         chamada.ToTable("voip_chamada", tabela => tabela.ExcludeFromMigrations());
