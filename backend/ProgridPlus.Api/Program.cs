@@ -200,15 +200,19 @@ var app = builder.Build();
 // O schema seguranca e gerenciado exclusivamente pelo WebApolice.
 using (var scope = app.Services.CreateScope())
 {
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    string? ultimaMigration = null;
     try
     {
         var crmDb = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        ultimaMigration = crmDb.Database.GetMigrations().LastOrDefault();
+        logger.LogInformation("Última migration do CRM conhecida pelo assembly: {MigrationId}.", ultimaMigration);
         crmDb.Database.Migrate();
     }
     catch (Exception ex)
     {
-        var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-        logger.LogError(ex, "Falha ao aplicar migrations do schema crm. Verifique a connection string.");
+        logger.LogError(ex, "Falha ao aplicar migrations do schema crm. Última migration conhecida: {MigrationId}.",
+            ultimaMigration);
     }
 }
 
