@@ -1,18 +1,15 @@
-using System.Net.Http.Json;
+using System.Globalization;
 using System.Text.Json;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.WhatsApp;
 
 public sealed class SisnetsulWhatsAppClient(
     HttpClient httpClient,
     IConfiguration configuration,
-    ILogger<SisnetsulWhatsAppClient> logger)
+    ILogger<SisnetsulWhatsAppClient> logger,
+    IHttpContextAccessor? contexto = null)
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
     public async Task<SisnetsulDisparoResultado> DispararAsync(
         WhatsAppConfiguracaoInterna configuracao,
         WhatsAppTemplateDto template,
@@ -20,15 +17,11 @@ public sealed class SisnetsulWhatsAppClient(
         IReadOnlyList<WhatsAppDestinatarioPreparado> destinatarios,
         CancellationToken ct)
     {
-        var apiKey = configuration["Integracoes:Sisnetsul:ApiKey"]?.Trim();
-        if (string.IsNullOrWhiteSpace(apiKey))
-            throw new InvalidOperationException("A credencial da integração Sisnetsul não está configurada no servidor.");
-
-        var uri = new Uri(new Uri(configuracao.BaseUrl.TrimEnd('/') + "/"), configuracao.EndpointDisparo.TrimStart('/'));
-        var payloadRequest = new
+        var credencial = configuration["Integracoes:Sisnetsul:ApiKey"]?.Trim();
+        var payload = new
         {
             titulo,
-            canal = configuracao.Canal,
+            canal = configuracao.Canal.Trim(),
             template = template.Nome,
             templateLanguage = template.Idioma,
             destinatarios = destinatarios.Select(destinatario => new
@@ -42,130 +35,53 @@ public sealed class SisnetsulWhatsAppClient(
             filaDisparo = configuracao.FilaDisparo,
             agenteDisparo = configuracao.AgenteDisparo,
         };
-        var corpoJson = JsonSerializer.Serialize(payloadRequest, JsonOptions);
-        var curl = $"curl --request POST '{uri}' "
-            + "--header 'Content-Type: application/json' "
-            + "--header 'X-API-Key: <API_KEY>' "
-            + $"--data-raw '{EscaparAspasSimples(corpoJson)}'";
-        var requisicaoDiagnostico = new SisnetsulRequisicaoDiagnosticoDto(
-            "POST",
-            uri.ToString(),
-            new Dictionary<string, string>
-            {
-                ["Content-Type"] = "application/json",
-                ["X-API-Key"] = "[CONFIGURADA E MASCARADA]",
-            },
-            curl,
-            titulo,
-            configuracao.Canal,
-            template.Nome,
-            template.Idioma,
-            destinatarios.Count,
-            destinatarios.Select(destinatario => destinatario.Numero).ToArray(),
-            ["numero", "nome", "mensagem", "variaveis"],
-            configuracao.AbrirAtendimento,
-            configuracao.FilaDisparo,
-            configuracao.AgenteDisparo);
-        using var request = new HttpRequestMessage(HttpMethod.Post, uri);
-        request.Headers.TryAddWithoutValidation("X-API-Key", apiKey);
-        request.Content = JsonContent.Create(payloadRequest, options: JsonOptions);
-
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(configuracao.TimeoutSegundos));
-
-        logger.LogInformation(
-            "Iniciando chamada Sisnetsul: endpoint={Endpoint}, destinatarios={Total}, template={Template}.",
-            uri,
-            destinatarios.Count,
-            template.Nome);
 
         try
         {
-            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
-            var body = await response.Content.ReadAsStringAsync(timeoutCts.Token);
-            SisnetsulDisparoResponse? payload = null;
-
-            if (!string.IsNullOrWhiteSpace(body))
-            {
-                try
-                {
-                    payload = JsonSerializer.Deserialize<SisnetsulDisparoResponse>(body, JsonOptions);
-                }
-                catch (JsonException)
-                {
-                    // O corpo não é confiável nem necessário para classificar o status HTTP.
-                }
-            }
-
-            if (!response.IsSuccessStatusCode || payload?.Success == false)
-            {
-                var mensagem = payload?.Message
-                    ?? $"A Sisnetsul respondeu com HTTP {(int)response.StatusCode}.";
-                logger.LogWarning(
-                    "Sisnetsul recusou o disparo: endpoint={Endpoint}, http={HttpStatus}, mensagem={Mensagem}.",
-                    uri,
-                    (int)response.StatusCode,
-                    mensagem);
-                return new SisnetsulDisparoResultado(
-                    false,
-                    payload?.CampanhaId,
-                    mensagem,
-                    false,
-                    (int)response.StatusCode,
-                    new SisnetsulDiagnosticoDto(
-                        requisicaoDiagnostico,
-                        new SisnetsulRespostaDiagnosticoDto((int)response.StatusCode, body)));
-            }
-
-            logger.LogInformation(
-                "Sisnetsul aceitou o disparo: endpoint={Endpoint}, http={HttpStatus}, campanha={CampanhaId}.",
-                uri,
-                (int)response.StatusCode,
-                payload?.CampanhaId);
-            return new SisnetsulDisparoResultado(
-                true,
-                payload?.CampanhaId,
-                payload?.Message ?? "Campanha aceita pela Sisnetsul.",
-                false,
-                (int)response.StatusCode,
-                new SisnetsulDiagnosticoDto(
-                    requisicaoDiagnostico,
-                    new SisnetsulRespostaDiagnosticoDto((int)response.StatusCode, body)));
+            var (status, campanha) = await IntegracaoHttp.ExecutarAsync(httpClient, logger, "Sisnetsul",
+                "Disparar campanha WhatsApp", HttpMethod.Post, configuracao.BaseUrl, configuracao.EndpointDisparo,
+                credencial, payload, configuracao.TimeoutSegundos, IntegracaoHttp.TraceId(contexto), InterpretarDisparo, ct);
+            return new(true, campanha, "Campanha aceita pela Sisnetsul.", false, status, null);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (FalhaIntegracaoHttpException ex)
         {
-            return new SisnetsulDisparoResultado(
-                false,
-                null,
-                "A chamada expirou sem confirmação. Consulte a Sisnetsul antes de reenviar.",
-                true,
-                null,
-                new SisnetsulDiagnosticoDto(
-                    requisicaoDiagnostico,
-                    new SisnetsulRespostaDiagnosticoDto(null, null)));
-        }
-        catch (HttpRequestException ex)
-        {
-            return new SisnetsulDisparoResultado(
-                false,
-                null,
-                $"Não foi possível confirmar a comunicação com a Sisnetsul: {ex.Message}",
-                true,
-                null,
-                new SisnetsulDiagnosticoDto(
-                    requisicaoDiagnostico,
-                    new SisnetsulRespostaDiagnosticoDto(null, ex.Message)));
+            var falha = ex.Detalhes[0];
+            var incerto = falha.Tipo is not ("Configuracao" or "HttpStatus" or "RespostaNegativa");
+            var mensagem = incerto
+                ? "Não foi possível confirmar o disparo. Consulte o histórico antes de reenviar."
+                : falha.Mensagem;
+            return new(false, null, mensagem, incerto, falha.StatusHttpExterno, falha);
         }
     }
 
-    private sealed record SisnetsulDisparoResponse(
-        bool Success,
-        string? Message,
-        long? CampanhaId,
-        string? Titulo,
-        int? Total);
+    private static long? InterpretarDisparo(JsonElement json)
+    {
+        if (json.ValueKind != JsonValueKind.Object)
+            throw new RespostaIntegracaoException("ContratoJson", "Esperava um objeto com o resultado da campanha.", "$");
 
-    private static string EscaparAspasSimples(string valor) => valor.Replace("'", "'\"'\"'", StringComparison.Ordinal);
+        var sucesso = SisnetsulCatalogoParser.Campo(json, "success");
+        var caminho = "$.success";
+        if (sucesso.ValueKind == JsonValueKind.Undefined)
+        {
+            sucesso = SisnetsulCatalogoParser.Campo(json, "sucesso");
+            caminho = "$.sucesso";
+        }
+        var aceito = SisnetsulCatalogoParser.Booleano(sucesso);
+        if (aceito == false)
+            throw new RespostaIntegracaoException("RespostaNegativa", "A Sisnetsul recusou a campanha.", caminho);
+        if (aceito is null && sucesso.ValueKind != JsonValueKind.Undefined)
+            throw new RespostaIntegracaoException("ContratoJson", "Indicador de sucesso inválido.", caminho);
+
+        var id = SisnetsulCatalogoParser.Campo(json, "campanhaId");
+        if (id.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+        {
+            if (aceito == true) return null;
+            throw new RespostaIntegracaoException("ContratoJson", "A resposta não confirma o aceite da campanha.", caminho);
+        }
+        if (!long.TryParse(id.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var campanha) || campanha <= 0)
+            throw new RespostaIntegracaoException("ContratoJson", "Identificador da campanha inválido.", "$.campanhaId");
+        return campanha;
+    }
 }
 
 public sealed record SisnetsulDisparoResultado(
@@ -174,7 +90,7 @@ public sealed record SisnetsulDisparoResultado(
     string Mensagem,
     bool ResultadoIncerto,
     int? HttpStatusFornecedor,
-    SisnetsulDiagnosticoDto? Diagnostico);
+    FalhaIntegracaoHttp? Falha);
 
 public sealed record WhatsAppConfiguracaoInterna(
     long IntegracaoId,
@@ -193,7 +109,16 @@ public sealed record WhatsAppConfiguracaoInterna(
     string? AgenteDisparo,
     int TimeoutSegundos,
     DateTime AtualizadoEm,
-    string? AtualizadoPor);
+    string? AtualizadoPor,
+    long? FilaPadraoId = null,
+    bool CanalSincronizado = false)
+{
+    // O Dapper pode atribuir e converter campos legados, como smallint no timeout.
+    private WhatsAppConfiguracaoInterna() : this(0, Guid.Empty, "", "", "", "", "", "", "", "", "",
+        false, null, null, 0, default, null)
+    {
+    }
+}
 
 public sealed record WhatsAppDestinatarioPreparado(
     long NegocioId,

@@ -1,3 +1,5 @@
+using ProgridPlus.Api.Infraestrutura;
+
 namespace ProgridPlus.Api.WhatsApp;
 
 public sealed record WhatsAppAtalhoConfiguracaoDto(
@@ -21,7 +23,8 @@ public sealed record WhatsAppConfiguracaoDto(
     int TimeoutSegundos,
     bool CredencialConfigurada,
     DateTime AtualizadoEm,
-    string? AtualizadoPor);
+    string? AtualizadoPor,
+    long? FilaPadraoId = null);
 
 public sealed record AtualizarWhatsAppConfiguracaoRequest(
     string BaseUrl,
@@ -34,7 +37,8 @@ public sealed record AtualizarWhatsAppConfiguracaoRequest(
     bool AbrirAtendimento,
     string? FilaDisparo,
     string? AgenteDisparo,
-    int TimeoutSegundos);
+    int TimeoutSegundos,
+    long? FilaPadraoId = null);
 
 public sealed record CriarDisparoWhatsAppRequest(
     string Titulo,
@@ -134,35 +138,11 @@ public sealed record WhatsAppDisparoResumoDto(
     DateTime CriadoEm,
     DateTime? ConcluidoEm,
     string OperadorNome,
-    SisnetsulDiagnosticoDto? Diagnostico = null,
+    IReadOnlyList<FalhaIntegracaoHttp>? FalhasIntegracao = null,
     IReadOnlyList<WhatsAppResultadoNumeroDto>? ResultadosPorNumero = null);
 
 public sealed record WhatsAppResultadoNumeroDto(
     string Numero, Guid DisparoPublicId, string Status, string? Erro);
-
-public sealed record SisnetsulDiagnosticoDto(
-    SisnetsulRequisicaoDiagnosticoDto Requisicao,
-    SisnetsulRespostaDiagnosticoDto Resposta);
-
-public sealed record SisnetsulRequisicaoDiagnosticoDto(
-    string Metodo,
-    string Url,
-    IReadOnlyDictionary<string, string> Cabecalhos,
-    string Curl,
-    string Titulo,
-    string Canal,
-    string Template,
-    string TemplateLanguage,
-    int TotalDestinatarios,
-    IReadOnlyList<string> NumerosDestinatarios,
-    IReadOnlyList<string> CamposPorDestinatario,
-    bool AbrirAtendimento,
-    string? FilaDisparo,
-    string? AgenteDisparo);
-
-public sealed record SisnetsulRespostaDiagnosticoDto(
-    int? HttpStatus,
-    string? Corpo);
 
 public sealed record WhatsAppDisparoDestinatarioDto(
     Guid? NegocioPublicId,

@@ -1,3 +1,5 @@
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
 import { useEffect, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { Loader2, RefreshCw } from 'lucide-react';
@@ -26,7 +28,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [ocupado, setOcupado] = useState(false);
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
   const [aviso, setAviso] = useState('');
   const [revisando, setRevisando] = useState(false);
   const [confirmado, setConfirmado] = useState(false);
@@ -40,7 +42,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
     obterFichaAssertiva(clienteId, controller.signal)
       .then(setFicha)
       .catch((error) => {
-        if (!controller.signal.aborted) setErro(erroAssertiva(error, 'Falha ao carregar a ficha da Assertiva.'));
+        if (!controller.signal.aborted) setErro(detalharErroRequisicao(error, erroAssertiva(error, 'Falha ao carregar a ficha da Assertiva.')));
       })
       .finally(() => {
         if (!controller.signal.aborted) setCarregando(false);
@@ -54,7 +56,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
       setFicha(await obterFichaAssertiva(clienteId));
     } catch (error) {
       setFicha(null);
-      setErro(erroAssertiva(error, 'Falha ao recarregar o resultado salvo.'));
+      setErro(detalharErroRequisicao(error, erroAssertiva(error, 'Falha ao recarregar o resultado salvo.')));
     }
   }
 
@@ -65,12 +67,12 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
     setEmailPendente(null);
     setRevisando(false);
     setConfirmado(false);
-    setErro('');
+    setErro(null);
     setAviso('');
     try {
       setFicha(await consultarAssertiva(clienteId, ficha.ultimaTentativaId, confirmado));
     } catch (error) {
-      setErro(erroAssertiva(error, 'Falha ao consultar a Assertiva.'));
+      setErro(detalharErroRequisicao(error, erroAssertiva(error, 'Falha ao consultar a Assertiva.')));
       await recarregar();
     } finally {
       setOcupado(false);
@@ -81,7 +83,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
     if (!resultado || !telefone || ocupado) return;
 
     setOcupado(true);
-    setErro('');
+    setErro(null);
     setAviso('');
     try {
       await adicionarTelefoneAssertiva(clienteId, resultado.id, telefone.numero);
@@ -90,7 +92,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
       setAviso('Telefone disponível no cadastro oficial.');
       await recarregar();
     } catch (error) {
-      setErro(erroAssertiva(error, 'Falha ao adicionar o telefone.'));
+      setErro(detalharErroRequisicao(error, erroAssertiva(error, 'Falha ao adicionar o telefone.')));
     } finally {
       setOcupado(false);
     }
@@ -100,14 +102,14 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
     if (!resultado || ocupado) return;
 
     setOcupado(true);
-    setErro('');
+    setErro(null);
     setAviso('');
     try {
       await adicionarEmailAssertiva(clienteId, resultado.id, email, emailAtualConfirmado);
       setAviso('E-mail disponível no cadastro do cliente.');
       await Promise.all([recarregar(), onEmailAdicionado?.()]);
     } catch (error) {
-      setErro(erroAssertiva(error, 'Falha ao adicionar o e-mail.'));
+      setErro(detalharErroRequisicao(error, erroAssertiva(error, 'Falha ao adicionar o e-mail.')));
       if (isAxiosError(error) && error.response?.status === 409) await recarregar();
     } finally {
       setOcupado(false);
@@ -120,7 +122,7 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
 
   return (
     <div className="space-y-4 text-sm">
-      {erro && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">{erro}</p>}
+      {erro && <ErroRequisicaoAviso erro={erro} />}
       {aviso && <p role="status" className="text-emerald-700 dark:text-emerald-300">{aviso}</p>}
       {!ficha && <button type="button" className={botao} onClick={() => void recarregar()}>Recarregar dados salvos</button>}
       {ficha && (
@@ -254,27 +256,27 @@ export function AssertivaFicha({ clienteId, onTelefoneAdicionado, onEmailAdicion
 function Historico({ clienteId }: { clienteId: string }) {
   const [pagina, setPagina] = useState(1);
   const [itens, setItens] = useState<AssertivaHistorico[] | null>(null);
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     obterHistoricoAssertiva(clienteId, pagina, controller.signal)
       .then(setItens)
       .catch((error) => {
-        if (!controller.signal.aborted) setErro(erroAssertiva(error, 'Falha ao carregar o histórico.'));
+        if (!controller.signal.aborted) setErro(detalharErroRequisicao(error, erroAssertiva(error, 'Falha ao carregar o histórico.')));
       });
     return () => controller.abort();
   }, [clienteId, pagina]);
 
   function navegar(novaPagina: number) {
     setItens(null);
-    setErro('');
+    setErro(null);
     setPagina(novaPagina);
   }
 
   return (
     <>
-      {erro && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{erro}</p>}
+      {erro && <ErroRequisicaoAviso erro={erro} />}
       {!itens && !erro && <p role="status" className="text-xs text-slate-500">Carregando histórico…</p>}
       {itens?.length === 0 && <p className="text-xs text-slate-500">Nenhuma consulta nesta página.</p>}
       <ul className="divide-y divide-slate-100 text-xs dark:divide-slate-800">

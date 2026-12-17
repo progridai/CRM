@@ -3,7 +3,7 @@ import { Loader2, MessageCircle, Send, X } from 'lucide-react';
 import type { NegocioDto } from '../../services/negociosService';
 import type { WhatsAppDisparoResumoDto, WhatsAppTelefoneDto, WhatsAppTelefoneSelecionado } from '../../services/whatsappService';
 import { ErroRequisicaoWhatsApp } from './ErroRequisicaoWhatsApp';
-import { CamposVariaveisWhatsApp, PreviaTextoWhatsApp, ResultadoDisparoWhatsApp, classeCampo } from './WhatsAppCamposMensagem';
+import { CamposVariaveisWhatsApp, FalhasDisparoWhatsApp, PreviaTextoWhatsApp, ResultadoDisparoWhatsApp, classeCampo } from './WhatsAppCamposMensagem';
 import { useWhatsAppDisparo } from './useWhatsAppDisparo';
 import { bloqueioDestinatarioRapido, telefonesMarcados, tituloEnvioRapido } from './whatsappEnvioRapido';
 import { WhatsAppResultadoTelefones, WhatsAppTelefonesRapido } from './WhatsAppTelefonesRapido';
@@ -71,7 +71,10 @@ export function WhatsAppEnvioRapidoModal({ negocio, onClose, onCompleted }: Prop
 
         <div className="min-h-0 space-y-3 overflow-y-auto p-4 custom-scrollbar sm:px-5">
           {resultado?.resultadosPorNumero?.length
-            ? <WhatsAppResultadoTelefones resultados={resultado.resultadosPorNumero} tituloRef={tituloResultado} />
+            ? <>
+              <WhatsAppResultadoTelefones resultados={resultado.resultadosPorNumero} tituloRef={tituloResultado} />
+              <FalhasDisparoWhatsApp resultado={resultado} />
+            </>
             : resultado ? <ResultadoDisparoWhatsApp resultado={resultado} tituloRef={tituloResultado} /> : (
             <>
               {templates && (

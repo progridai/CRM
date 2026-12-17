@@ -1,3 +1,5 @@
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
 import { useEffect, useState } from 'react';
 import { erroVoip, obterHistoricoVoip, type VoipHistorico } from '../../services/voipService';
 import { formatarDataHoraSaoPaulo } from '../../utils';
@@ -26,7 +28,7 @@ export function DiscadorVoipHistorico({ clienteId, tentativas }: { clienteId?: s
 function Historico({ clienteId }: { clienteId: string }) {
   const [pagina, setPagina] = useState(1);
   const [itens, setItens] = useState<VoipHistorico[] | null>(null);
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -35,20 +37,20 @@ function Historico({ clienteId }: { clienteId: string }) {
         if (!controller.signal.aborted) setItens(dados);
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setErro(erroVoip(error, 'Falha ao carregar o histórico de ligações.'));
+        if (!controller.signal.aborted) setErro(detalharErroRequisicao(error, erroVoip(error, 'Falha ao carregar o histórico de ligações.')));
       });
     return () => controller.abort();
   }, [clienteId, pagina]);
 
   function navegar(novaPagina: number) {
     setItens(null);
-    setErro('');
+    setErro(null);
     setPagina(novaPagina);
   }
 
   return (
     <>
-      {erro && <p role="alert" className="text-rose-700 dark:text-rose-300">{erro}</p>}
+      {erro && <ErroRequisicaoAviso erro={erro} />}
       {!itens && !erro && <p role="status" className="text-slate-500">Carregando histórico…</p>}
       {itens?.length === 0 && (
         <p className="text-slate-500">

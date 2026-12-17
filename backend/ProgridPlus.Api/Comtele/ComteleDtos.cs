@@ -1,3 +1,5 @@
+using ProgridPlus.Api.Infraestrutura;
+
 namespace ProgridPlus.Api.Comtele;
 
 public sealed record ComteleConfiguracaoDto(string BaseUrl, string? Sender, bool IncluirPrefixo55, bool ChaveConfigurada);
@@ -17,7 +19,10 @@ public sealed record SmsPreviaDto(
 
 public sealed record SmsDisparoDto(
     Guid PublicId, string Conteudo, DateTime CriadoEm, string Cobrador,
-    int TotalAceitos, int TotalErros, int TotalIncertos, int TotalPendentes, int TotalIgnorados, int TotalNaoEnviados);
+    int TotalAceitos, int TotalErros, int TotalIncertos, int TotalPendentes, int TotalIgnorados, int TotalNaoEnviados)
+{
+    internal IReadOnlyList<FalhaIntegracaoHttp>? Falhas { get; init; }
+}
 
 public sealed record SmsLogDto(
     long Id, string Nome, string? Telefone, string Conteudo, DateTime CriadoEm, string Cobrador, string Origem,
@@ -27,7 +32,7 @@ public sealed record SmsDisparoDetalheDto(SmsDisparoDto Disparo, IReadOnlyList<S
 
 internal sealed record ComteleConfiguracao(string BaseUrl, string? Sender, bool IncluirPrefixo55, string? ChaveProtegida);
 internal sealed record ComteleResultado(
-    string Status, int? HttpStatus, string? RequestUniqueId, string Resposta, bool Interromper = false);
+    string Status, int? HttpStatus, string? RequestUniqueId, string Resposta, bool Interromper = false, FalhaIntegracaoHttp? Falha = null);
 
 public sealed class ComteleFalha(int status, string mensagem) : Exception(mensagem)
 {

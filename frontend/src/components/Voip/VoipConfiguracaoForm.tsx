@@ -1,3 +1,5 @@
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   erroVoip, obterConfiguracaoVoip, salvarConfiguracaoVoip, URL_VOIP_PADRAO, type VoipConfiguracao,
@@ -10,7 +12,7 @@ export function VoipConfiguracaoForm() {
   const [config, setConfig] = useState<VoipConfiguracao | null>(null);
   const [token, setToken] = useState('');
   const [ocupado, setOcupado] = useState(false);
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
   const [mensagem, setMensagem] = useState('');
 
   useEffect(() => {
@@ -18,7 +20,7 @@ export function VoipConfiguracaoForm() {
     obterConfiguracaoVoip(controller.signal)
       .then(setConfig)
       .catch((error) => {
-        if (!controller.signal.aborted) setErro(erroVoip(error, 'Falha ao carregar a configuração.'));
+        if (!controller.signal.aborted) setErro(detalharErroRequisicao(error, erroVoip(error, 'Falha ao carregar a configuração.')));
       });
     return () => controller.abort();
   }, []);
@@ -28,7 +30,7 @@ export function VoipConfiguracaoForm() {
     if (!config || ocupado) return;
 
     setOcupado(true);
-    setErro('');
+    setErro(null);
     setMensagem('');
     try {
       setConfig(await salvarConfiguracaoVoip({
@@ -39,7 +41,7 @@ export function VoipConfiguracaoForm() {
       setToken('');
       setMensagem('Configuração salva.');
     } catch (error) {
-      setErro(erroVoip(error, 'Falha ao salvar a configuração.'));
+      setErro(detalharErroRequisicao(error, erroVoip(error, 'Falha ao salvar a configuração.')));
     } finally {
       setOcupado(false);
     }
@@ -59,7 +61,7 @@ export function VoipConfiguracaoForm() {
           </p>
         )}
       </div>
-      {erro && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
+      {erro && <ErroRequisicaoAviso erro={erro} />}
       {mensagem && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{mensagem}</p>}
       {!config && !erro && <p role="status" className="text-sm text-slate-500">Carregando configuração…</p>}
       {config && (

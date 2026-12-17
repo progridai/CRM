@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ProgridPlus.Api.Data;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.Suporte;
 
@@ -64,8 +65,6 @@ internal sealed class SuporteWebhookServico(
         mensagem.StatusEnvio = mensagem.ErroEnvio is null ? "enviado" : "erro";
         await db.SaveChangesAsync(ct);
         await transacao.CommitAsync(ct);
-        if (mensagem.ErroEnvio is not null)
-            logger.LogWarning("Falha no envio da mensagem de suporte {MensagemId} ({Motivo}).", mensagem.Id, mensagem.ErroEnvio);
         return true;
     }
 
@@ -96,21 +95,24 @@ internal sealed class SuporteWebhookServico(
                     conversa.Id, mensagem.Id, envio.MedirBytesEssenciais(), envio.Json.Length, opcoes.Value.PayloadMaxBytes);
 
             using var client = clients.CreateClient(NomeHttpClient);
-            using var request = new HttpRequestMessage(HttpMethod.Post, opcoes.Value.WebhookUrl);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", opcoes.Value.WebhookSecret);
-            request.Content = envio.CriarConteudo();
+            var url = Uri.TryCreate(opcoes.Value.WebhookUrl, UriKind.Absolute, out var uri) ? uri : null;
+            var segredo = opcoes.Value.WebhookSecret;
             cronometro.Restart();
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            statusHttp = (int)response.StatusCode;
-            return response.IsSuccessStatusCode ? null : $"Webhook HTTP {statusHttp}.";
+            var (status, _) = await IntegracaoHttp.ExecutarAsync(client, logger, "Suporte", "Enviar mensagem ao webhook",
+                HttpMethod.Post, url, segredo, new { mensagens = "[omitido]" }, 30, mensagem.Id.ToString("N"),
+                pedido =>
+                {
+                    pedido.Headers.Authorization = new AuthenticationHeaderValue("Bearer", segredo);
+                    pedido.Content = envio.CriarConteudo();
+                }, (_, _) => true, ct, lerSucesso: false, ocultarCaminho: true, permitirHttp: true);
+            statusHttp = status;
+            return null;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (FalhaIntegracaoHttpException ex)
         {
-            return "Tempo limite do webhook excedido.";
-        }
-        catch (HttpRequestException)
-        {
-            return "Falha de comunicação com o webhook.";
+            var falha = ex.Detalhes[0];
+            statusHttp = falha.StatusHttpExterno;
+            return JsonSerializer.Serialize(falha);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or JsonException or FormatException)
         {

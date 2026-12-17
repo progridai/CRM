@@ -215,10 +215,11 @@ public sealed class EtiquetasNegocioPostgresTests
                 CREATE TABLE crm.integracao_whatsapp_configuracao (
                     integracao_id bigint, canal text, template_padrao text, template_language text,
                     mensagem_template text, seguro_padrao text, abrir_atendimento bool, fila_disparo text,
-                    agente_disparo text, timeout_segundos int
+                    agente_disparo text, timeout_segundos int, fila_padrao_id bigint
                 );
                 INSERT INTO crm.integracao_whatsapp_configuracao VALUES
-                    (1,'canal-teste','modelo-teste','pt_BR','Parcela {{2}} do teste.','Seguro fictício',false,NULL,NULL,5);
+                    (1,'canal-teste','modelo-teste','pt_BR','Parcela {{2}} do teste.','Seguro fictício',false,NULL,NULL,5,NULL);
+                CREATE TABLE crm.sisnetsul_sincronizacao (canal text);
                 CREATE TABLE crm.whatsapp_template (
                     public_id uuid, nome text, canal text, idioma text, categoria text, status text, parameter_format text,
                     cabecalho text, corpo text, rodape text, variaveis jsonb, ativo bool, origem text

@@ -22,6 +22,8 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.W
 
 // Add services to the container.
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ErrosApi>();
 builder.Services.AdicionarCompressaoNegocios();
 builder.Services.AddEndpointsApiExplorer();
 
@@ -79,18 +81,30 @@ builder.Services.AddScoped<ProgridPlus.Api.Negocios.AtividadeAtalhoComando>();
 builder.Services.AddScoped<ImportacaoNegociosServico>();
 builder.Services.AddScoped<ImportacaoOperacoesServico>();
 // Integração WhatsApp/Sisnetsul. A chave é lida somente da configuração do processo.
-builder.Services.AddHttpClient<SisnetsulWhatsAppClient>();
+builder.Services.AddHttpClient<SisnetsulWhatsAppClient>(client => client.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddHttpClient<SisnetsulCatalogoClient>(client =>
+    {
+        client.Timeout = Timeout.InfiniteTimeSpan;
+        client.MaxResponseContentBufferSize = 10 * 1024 * 1024;
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    .RemoveAllLoggers();
+builder.Services.AddScoped<SisnetsulSincronizador>();
+builder.Services.AddScoped<SisnetsulDiretorioConsulta>();
+builder.Services.AddHostedService<SisnetsulSincronizacaoWorker>();
 builder.Services.AddScoped<WhatsAppServico>();
 
 builder.Services.AddSingleton<ComteleSegredo>();
 builder.Services.AddScoped<ComteleServico>();
-builder.Services.AddHttpClient<ComteleClient>(client => client.Timeout = TimeSpan.FromSeconds(12))
-    .RedactLoggedHeaders(header => header.Equals("auth-key", StringComparison.OrdinalIgnoreCase))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient<ComteleClient>(client => client.Timeout = Timeout.InfiniteTimeSpan)
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
 builder.Services.AddSingleton<VoipSegredo>();
 builder.Services.AddSingleton<VoipClient>();
 builder.Services.AddScoped<VoipServico>();
-builder.Services.AddHttpClient(VoipClient.NomeHttpClient, client => client.Timeout = TimeSpan.FromSeconds(20))
+builder.Services.AddHttpClient(VoipClient.NomeHttpClient, client => client.Timeout = Timeout.InfiniteTimeSpan)
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
 builder.Services.AddSingleton<AssertivaSegredo>();
@@ -100,13 +114,13 @@ builder.Services.AddHostedService<AssertivaRetencao>();
 builder.Services.AddHttpClient(AssertivaClient.NomeHttpClient, client =>
     {
         client.BaseAddress = new Uri("https://api.assertivasolucoes.com.br/");
-        client.Timeout = TimeSpan.FromSeconds(20);
+        client.Timeout = Timeout.InfiniteTimeSpan;
         client.MaxResponseContentBufferSize = 2 * 1024 * 1024;
     })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
 builder.Services.Configure<SuporteOpcoes>(builder.Configuration.GetSection("Suporte"));
-builder.Services.AddHttpClient(SuporteWebhookServico.NomeHttpClient, client => client.Timeout = TimeSpan.FromSeconds(30))
+builder.Services.AddHttpClient(SuporteWebhookServico.NomeHttpClient, client => client.Timeout = Timeout.InfiniteTimeSpan)
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     .RemoveAllLoggers();
 builder.Services.AddHostedService<SuporteWebhookServico>();
@@ -140,13 +154,20 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                     ctx.NoResult();
                 return Task.CompletedTask;
             },
+            OnChallenge = KeycloakBackchannel.ResponderFalhaAsync,
             OnAuthenticationFailed = ctx =>
             {
                 var logger = ctx.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>();
-                logger.LogWarning("JWT auth failed: {Error}", ctx.Exception.Message);
+                logger.LogWarning("Falha na autenticação JWT. Tipo={Tipo} TraceId={TraceId}",
+                    ctx.Exception.GetType().Name, ctx.HttpContext.TraceIdentifier);
                 return Task.CompletedTask;
             }
         };
+    });
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<ILogger<KeycloakBackchannel>, IHttpContextAccessor>((options, logger, contexto) =>
+    {
+        options.BackchannelHttpHandler = new KeycloakBackchannel(new HttpClientHandler(), logger, contexto);
     });
 
 // Transforma realm_access.roles em ClaimTypes.Role do .NET
@@ -192,19 +213,25 @@ var app = builder.Build();
 // O schema seguranca e gerenciado exclusivamente pelo WebApolice.
 using (var scope = app.Services.CreateScope())
 {
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    string? ultimaMigration = null;
     try
     {
         var crmDb = scope.ServiceProvider.GetRequiredService<CrmDbContext>();
+        ultimaMigration = crmDb.Database.GetMigrations().LastOrDefault();
+        logger.LogInformation("Última migration do CRM conhecida pelo assembly: {MigrationId}.", ultimaMigration);
         crmDb.Database.Migrate();
     }
     catch (Exception ex)
     {
-        var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-        logger.LogError(ex, "Falha ao aplicar migrations do schema crm. Verifique a connection string.");
+        logger.LogError(ex, "Falha ao aplicar migrations do schema crm. Última migration conhecida: {MigrationId}.",
+            ultimaMigration);
     }
 }
 
 app.UseCors("FrontendPolicy");
+app.UseExceptionHandler();
+app.UseStatusCodePages(ErrosApi.ResponderStatusAsync);
 app.UseAuthentication();
 app.UseAuthorization();
 app.UsarCompressaoNegocios();

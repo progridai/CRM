@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { api } from './api';
 
 export interface WhatsAppAtalhoConfiguracaoDto {
@@ -18,6 +19,7 @@ export interface WhatsAppConfiguracaoDto {
   seguroPadrao: string;
   abrirAtendimento: boolean;
   filaDisparo?: string;
+  filaPadraoId?: number | null;
   agenteDisparo?: string;
   timeoutSegundos: number;
   credencialConfigurada: boolean;
@@ -35,6 +37,7 @@ export interface AtualizarWhatsAppConfiguracaoPayload {
   seguroPadrao: string;
   abrirAtendimento: boolean;
   filaDisparo?: string;
+  filaPadraoId?: number | null;
   agenteDisparo?: string;
   timeoutSegundos: number;
 }
@@ -178,28 +181,7 @@ export interface WhatsAppDisparoResumoDto {
   concluidoEm?: string;
   operadorNome: string;
   resultadosPorNumero?: WhatsAppResultadoNumeroDto[] | null;
-  diagnostico?: {
-    requisicao: {
-      metodo: string;
-      url: string;
-      cabecalhos: Record<string, string>;
-      curl: string;
-      titulo: string;
-      canal: string;
-      template: string;
-      templateLanguage: string;
-      totalDestinatarios: number;
-      numerosDestinatarios: string[];
-      camposPorDestinatario: string[];
-      abrirAtendimento: boolean;
-      filaDisparo?: string;
-      agenteDisparo?: string;
-    };
-    resposta: {
-      httpStatus?: number;
-      corpo?: string;
-    };
-  };
+  falhasIntegracao?: { traceId?: string }[] | null;
 }
 
 export interface WhatsAppDisparoDestinatarioDto {
@@ -273,84 +255,18 @@ export async function criarDisparoWhatsApp(
   payload: CriarDisparoWhatsAppPayload,
 ): Promise<WhatsAppDisparoResumoDto> {
   try {
-    const { data, status } = await api.post<WhatsAppDisparoResumoDto>('/api/whatsapp/disparos', payload);
-    registrarDiagnostico(data, status);
+    const { data } = await api.post<WhatsAppDisparoResumoDto>('/api/whatsapp/disparos', payload);
     return data;
-  } catch (error: any) {
-    if (error?.response?.data?.publicId) {
-      const resultado = error.response.data as WhatsAppDisparoResumoDto;
-      registrarDiagnostico(resultado, error.response.status);
-      return resultado;
+  } catch (erro) {
+    if (isAxiosError<Partial<WhatsAppDisparoResumoDto> & {
+      disparo?: WhatsAppDisparoResumoDto;
+      detalhes?: WhatsAppDisparoResumoDto['falhasIntegracao'];
+    }>(erro)) {
+      const dados = erro.response?.data;
+      if (dados?.disparo) return { ...dados.disparo, falhasIntegracao: dados.detalhes };
+      if (dados?.publicId) return dados as WhatsAppDisparoResumoDto;
     }
-    throw error;
-  }
-}
-
-function registrarDiagnostico(resultado: WhatsAppDisparoResumoDto, httpCrm: number) {
-  const mensagem = resultado.erro || resultado.mensagemRetorno || 'Sem mensagem retornada.';
-  console.groupCollapsed(
-    `%c[WhatsApp / Sisnetsul] ${resultado.status}`,
-    `color: ${resultado.status === 'aceito_fornecedor' ? '#059669' : '#dc2626'}; font-weight: bold`,
-  );
-  console.table({
-    horario: new Date().toISOString(),
-    disparoId: resultado.publicId,
-    endpointFornecedor: resultado.endpointFornecedor || 'não informado',
-    httpNossoBackend: httpCrm,
-    httpSisnetsul: resultado.httpStatusFornecedor ?? 'sem resposta HTTP',
-    status: resultado.status,
-    campanhaSisnetsul: resultado.campanhaIdExterno ?? 'não criada',
-    mensagemFornecedor: mensagem,
-    destinatarios: resultado.totalDestinatarios,
-    excluidos: resultado.totalExcluidos,
-  });
-
-  if (resultado.diagnostico) {
-    const { requisicao, resposta } = resultado.diagnostico;
-    console.group('REQUEST → Sisnetsul');
-    console.log({
-      metodo: requisicao.metodo,
-      url: requisicao.url,
-      headers: requisicao.cabecalhos,
-      body: {
-        titulo: requisicao.titulo,
-        canal: requisicao.canal,
-        template: requisicao.template,
-        templateLanguage: requisicao.templateLanguage,
-        destinatarios: {
-          total: requisicao.totalDestinatarios,
-          numeros: requisicao.numerosDestinatarios,
-          camposEnviados: requisicao.camposPorDestinatario,
-        },
-        abrirAtendimento: requisicao.abrirAtendimento,
-        filaDisparo: requisicao.filaDisparo,
-        agenteDisparo: requisicao.agenteDisparo,
-      },
-    });
-    console.log('cURL reproduzível (substitua <API_KEY> pela chave):');
-    console.log(requisicao.curl);
-    console.groupEnd();
-
-    console.group('RESPONSE ← Sisnetsul');
-    console.log({
-      httpStatus: resposta.httpStatus ?? 'sem resposta HTTP',
-      body: parseResponseBody(resposta.corpo),
-    });
-    console.groupEnd();
-  } else {
-    console.info('Diagnóstico detalhado indisponível. Reinicie o back-end e tente novamente.');
-  }
-
-  console.info('A chave da API permanece mascarada; o cURL contém os dados do envio para diagnóstico.');
-  console.groupEnd();
-}
-
-function parseResponseBody(body?: string) {
-  if (!body) return null;
-  try {
-    return JSON.parse(body);
-  } catch {
-    return body;
+    throw erro;
   }
 }
 

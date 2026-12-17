@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Voip;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.Controllers;
 
@@ -27,12 +28,8 @@ public sealed class VoipController(VoipServico servico, ILogger<VoipController> 
     [HttpPost("ligar")]
     public async Task<IActionResult> Ligar(LigarVoipRequest request, CancellationToken ct)
     {
-        string? ramal = null;
-        string? destino = null;
         try
         {
-            ramal = ApenasDigitos(request.Ramal, 12);
-            destino = ApenasDigitos(request.Destino, 15);
             return Ok(await servico.LigarAsync(request, UsuarioId, ct));
         }
         catch (VoipFalha ex)
@@ -45,30 +42,9 @@ public sealed class VoipController(VoipServico servico, ILogger<VoipController> 
         }
         catch (Exception ex)
         {
-            var tecnico = VoipTextoSeguro.Cadeia(ex, null);
-            logger.LogError(
-                "Erro interno ao iniciar a ligação VoIP. Tipo={TipoExcecao} Detalhe={DetalheTecnico} Ramal={Ramal} Destino={Destino}{NovaLinha}{StackTrace}",
-                ex.GetType().Name,
-                tecnico,
-                ramal,
-                destino,
-                Environment.NewLine,
-                ex.StackTrace);
-            return StatusCode(500, new
-            {
-                codigo = "erro_interno",
-                message = "Erro interno ao iniciar a ligação.",
-                detalhe = new VoipErroDetalhe(
-                    DateTime.UtcNow,
-                    null,
-                    ramal,
-                    destino,
-                    null,
-                    null,
-                    null,
-                    ex.GetType().Name,
-                    tecnico),
-            });
+            logger.LogError("Erro interno ao iniciar a ligação VoIP. Tipo={TipoExcecao} TraceId={TraceId}",
+                ex.GetType().Name, HttpContext.TraceIdentifier);
+            return Falha(new VoipFalha(500, "erro_interno", "Erro interno ao iniciar a ligação."));
         }
     }
 
@@ -88,24 +64,6 @@ public sealed class VoipController(VoipServico servico, ILogger<VoipController> 
     }
 
     private ObjectResult Falha(VoipFalha ex) =>
-        StatusCode(ex.Status, new { codigo = ex.Codigo, message = ex.Message, detalhe = ex.Detalhe });
-
-    private static string? ApenasDigitos(string? valor, int limite)
-    {
-        if (string.IsNullOrWhiteSpace(valor) || limite <= 0)
-            return null;
-
-        var digitos = new char[limite];
-        var quantidade = 0;
-        foreach (var caractere in valor)
-        {
-            if (!char.IsDigit(caractere))
-                continue;
-            digitos[quantidade++] = caractere;
-            if (quantidade == limite)
-                break;
-        }
-
-        return quantidade == 0 ? null : new string(digitos, 0, quantidade);
-    }
+        IntegracaoHttp.Problema(HttpContext, ex.Status, ex.Message, null, ex.Falha is null ? null : [ex.Falha],
+            new Dictionary<string, object?> { ["codigo"] = ex.Codigo, ["message"] = ex.Message });
 }

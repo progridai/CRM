@@ -1,3 +1,5 @@
+using ProgridPlus.Api.Infraestrutura;
+
 namespace ProgridPlus.Api.Voip;
 
 public sealed record VoipConfiguracaoDto(
@@ -24,20 +26,9 @@ public sealed record VoipHistoricoDto(
     string? CodigoErro,
     string? MensagemErro);
 
-public sealed record VoipErroDetalhe(
-    DateTime HorarioUtc,
-    string? Endpoint,
-    string? Ramal,
-    string? Destino,
-    int? StatusHttpProvedor,
-    long? DuracaoMs,
-    string? RespostaProvedor,
-    string? TipoExcecao,
-    string? DetalheTecnico);
-
-public sealed class VoipFalha(int status, string codigo, string message, VoipErroDetalhe? detalhe = null) : Exception(message)
+public sealed class VoipFalha(int status, string codigo, string message, FalhaIntegracaoHttp? falha = null) : Exception(message)
 {
     public int Status { get; } = status;
     public string Codigo { get; } = codigo;
-    public VoipErroDetalhe? Detalhe { get; } = detalhe;
+    public FalhaIntegracaoHttp? Falha { get; } = falha;
 }

@@ -1,7 +1,9 @@
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { RefreshCw, Send } from 'lucide-react';
-import { enviarSmsFicha, erroSms, listarSmsCliente, obterTelefonesSms, PAGINA_SMS, type SmsLog } from '../../services/comteleService';
+import { enviarSmsFicha, erroSms, resultadoSmsComFalha, listarSmsCliente, obterTelefonesSms, PAGINA_SMS, type SmsLog } from '../../services/comteleService';
 import { botaoSecundarioSms, botaoSms, caixaSms, campoSms, resumoSms } from './smsApresentacao';
 import { SmsHistoricoLista, SmsMensagem } from './SmsComum';
 
@@ -16,12 +18,12 @@ export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
   const [operacao, setOperacao] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState('');
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
   const [historico, setHistorico] = useState<SmsLog[]>([]);
   const [pagina, setPagina] = useState(1);
   const [mais, setMais] = useState(false);
   const [carregando, setCarregando] = useState(true);
-  const [erroHistorico, setErroHistorico] = useState('');
+  const [erroHistorico, setErroHistorico] = useState<ErroRequisicao | null>(null);
 
   useEffect(() => {
     let ativo = true;
@@ -32,7 +34,7 @@ export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
           setFicha(dados);
           setTelefone(dados.telefones[0]?.telefone ?? '');
         },
-        (falha: unknown) => { if (ativo) setErro(erroSms(falha)); },
+        (falha: unknown) => { if (ativo) setErro(detalharErroRequisicao(falha, erroSms(falha))); },
       );
     }
     listarSmsCliente(clienteId).then(
@@ -44,7 +46,7 @@ export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
       },
       (falha: unknown) => {
         if (!ativo) return;
-        setErroHistorico(erroSms(falha));
+        setErroHistorico(detalharErroRequisicao(falha, erroSms(falha)));
         setCarregando(false);
       },
     );
@@ -53,7 +55,7 @@ export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
 
   async function atualizarHistorico(proximaPagina: number) {
     setCarregando(true);
-    setErroHistorico('');
+    setErroHistorico(null);
     try {
       const dados = await listarSmsCliente(clienteId, proximaPagina);
       setHistorico((atuais) => proximaPagina === 1 ? dados
@@ -61,7 +63,7 @@ export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
       setPagina(proximaPagina);
       setMais(dados.length === PAGINA_SMS);
     } catch (falha) {
-      setErroHistorico(erroSms(falha));
+      setErroHistorico(detalharErroRequisicao(falha, erroSms(falha)));
     } finally {
       setCarregando(false);
     }
@@ -73,7 +75,7 @@ export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
     const id = operacao ?? crypto.randomUUID();
     setOperacao(id);
     setEnviando(true);
-    setErro('');
+    setErro(null);
     setResultado('');
     try {
       const disparo = await enviarSmsFicha(negocioId, id, telefone, texto);
@@ -81,7 +83,9 @@ export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
       if (disparo.totalAceitos > 0) setTexto('');
       if (disparo.totalAceitos || disparo.totalErros || disparo.totalNaoEnviados) setOperacao(null);
     } catch (falha) {
-      setErro(erroSms(falha));
+      setErro(detalharErroRequisicao(falha, erroSms(falha)));
+      const disparo = resultadoSmsComFalha(falha);
+      if (disparo) setResultado(resumoSms(disparo));
     } finally {
       await atualizarHistorico(1);
       setEnviando(false);
@@ -93,7 +97,7 @@ export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
       {!envioBloqueado && (
         <section className={caixaSms}>
           <h2 className="mb-3 font-display text-base font-bold">Enviar SMS</h2>
-          {erro && <p role="alert" className="mb-3 text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
+          {erro && <ErroRequisicaoAviso erro={erro} />}
           {!ficha && !erro && <p role="status" className="text-sm text-slate-500">Carregando telefones…</p>}
           {ficha && (
             <form onSubmit={enviar} className="space-y-3">
@@ -123,7 +127,7 @@ export function SmsFicha({ negocioId, clienteId, envioBloqueado = false }: {
           <button type="button" className={botaoSecundarioSms} disabled={carregando || enviando}
             onClick={() => void atualizarHistorico(1)}><RefreshCw className="h-4 w-4" />Atualizar</button>
         </div>
-        {erroHistorico && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{erroHistorico}</p>}
+        {erroHistorico && <ErroRequisicaoAviso erro={erroHistorico} />}
         {carregando && <p role="status" className="text-sm text-slate-500">Carregando histórico…</p>}
         {(historico.length > 0 || (!carregando && !erroHistorico)) && <SmsHistoricoLista registros={historico} />}
         {mais && <button type="button" className={botaoSecundarioSms} disabled={carregando || enviando}

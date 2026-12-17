@@ -1,3 +1,5 @@
+import { ErroRequisicaoAviso } from '../components/Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../components/Erros/erroRequisicao';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, History, MessageSquare, RefreshCw, Send } from 'lucide-react';
 import { Navigate } from 'react-router-dom';
@@ -35,7 +37,7 @@ function SmsPage() {
   const [mais, setMais] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [abrindo, setAbrindo] = useState(false);
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
   const carregarNovo = useCallback(async (escolha?: string, somenteNegocios = false) => {
     cargaAtual.current?.abort();
     const controller = new AbortController();
@@ -58,7 +60,7 @@ function SmsPage() {
       const lista = await listarNegocios(signal, mes);
       if (!signal.aborted) setNegocios(lista);
     } catch (falha) {
-      if (!signal.aborted) setErro(erroSms(falha));
+      if (!signal.aborted) setErro(detalharErroRequisicao(falha, erroSms(falha)));
     } finally {
       if (!signal.aborted) setCarregando(false);
     }
@@ -72,7 +74,7 @@ function SmsPage() {
   function atualizarNovo(escolha = mesEscolhido, somenteNegocios = false) {
     setAba('novo');
     setCarregando(true);
-    setErro('');
+    setErro(null);
     setNegocios([]);
     void carregarNovo(escolha, somenteNegocios);
   }
@@ -90,7 +92,7 @@ function SmsPage() {
   async function carregarHistorico(proximaPagina = 1) {
     setAba('historico');
     setCarregando(true);
-    setErro('');
+    setErro(null);
     try {
       const dados = await listarDisparosSms(proximaPagina);
       setDisparos((atuais) => proximaPagina === 1 ? dados
@@ -98,7 +100,7 @@ function SmsPage() {
       setPagina(proximaPagina);
       setMais(dados.length === PAGINA_SMS);
     } catch (falha) {
-      setErro(erroSms(falha));
+      setErro(detalharErroRequisicao(falha, erroSms(falha)));
     } finally {
       setCarregando(false);
     }
@@ -106,11 +108,11 @@ function SmsPage() {
 
   async function abrirDetalhe(id: string) {
     setAbrindo(true);
-    setErro('');
+    setErro(null);
     try {
       setDetalhe(await obterDisparoSms(id));
     } catch (falha) {
-      setErro(erroSms(falha));
+      setErro(detalharErroRequisicao(falha, erroSms(falha)));
     } finally {
       setAbrindo(false);
     }
@@ -148,7 +150,7 @@ function SmsPage() {
         </button>
       </div>
 
-      {erro && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
+      {erro && <ErroRequisicaoAviso erro={erro} />}
       {carregando && (aba === 'historico' || mesesCobranca === null) && <p role="status" className="text-sm text-slate-500">Carregando…</p>}
       {aba === 'novo' && mesesCobranca !== null && (
         <SelecaoNegociosDisparo selecao={selecao} limite={LIMITE_NEGOCIOS_SMS} onReview={(negocioIds) => setPendentes({ negocioIds, estipulantes: selecao.estipulantesSelecionados })} carregando={carregando} />

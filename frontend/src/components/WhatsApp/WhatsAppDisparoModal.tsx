@@ -146,7 +146,7 @@ const ModalAberto: React.FC<Omit<WhatsAppDisparoModalProps, 'isOpen'>> = ({
                       {motivoBloqueio && (
                         <p className="text-xs text-amber-800 dark:text-amber-200">
                           {motivoBloqueio}
-                          {user?.isAdmin && <> <Link to="/whatsapp/variaveis" className="font-semibold underline">Variáveis dos modelos</Link></>}
+                          {user?.isAdmin && <> <Link to="/integracoes?sisnetsul=modelos" className="font-semibold underline">Variáveis dos modelos</Link></>}
                         </p>
                       )}
                       {modeloSelecionado && (

@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
 using ProgridPlus.Api.Contatos;
+using ProgridPlus.Api.Infraestrutura;
 using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.WhatsApp;
@@ -70,6 +71,11 @@ public sealed partial class WhatsAppServico
         try
         {
             var anterior = await CarregarConfiguracaoAsync(connection, transaction, ct);
+            if (request.FilaPadraoId is { } filaPadraoId &&
+                !await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+                    "SELECT EXISTS (SELECT 1 FROM crm.sisnetsul_fila WHERE id_externo = @filaPadraoId AND ativo)",
+                    new { filaPadraoId }, transaction, cancellationToken: ct)))
+                throw new ArgumentException("Selecione uma fila padrão ativa da Sisnetsul.");
 
             const string atualizarIntegracao = """
                 UPDATE crm.integracao
@@ -89,6 +95,7 @@ public sealed partial class WhatsAppServico
                     seguro_padrao = @SeguroPadrao,
                     abrir_atendimento = @AbrirAtendimento,
                     fila_disparo = @FilaDisparo,
+                    fila_padrao_id = @FilaPadraoId,
                     agente_disparo = @AgenteDisparo,
                     timeout_segundos = @TimeoutSegundos
                 WHERE integracao_id = @IntegracaoId;
@@ -107,6 +114,7 @@ public sealed partial class WhatsAppServico
                 SeguroPadrao = request.SeguroPadrao.Trim(),
                 request.AbrirAtendimento,
                 FilaDisparo = TextoOpcional(request.FilaDisparo),
+                request.FilaPadraoId,
                 AgenteDisparo = TextoOpcional(request.AgenteDisparo),
                 request.TimeoutSegundos,
             };
@@ -127,6 +135,7 @@ public sealed partial class WhatsAppServico
                 parametros.SeguroPadrao,
                 parametros.AbrirAtendimento,
                 parametros.FilaDisparo,
+                parametros.FilaPadraoId,
                 parametros.AgenteDisparo,
                 parametros.TimeoutSegundos,
             });
@@ -141,6 +150,7 @@ public sealed partial class WhatsAppServico
                 anterior.SeguroPadrao,
                 anterior.AbrirAtendimento,
                 anterior.FilaDisparo,
+                anterior.FilaPadraoId,
                 anterior.AgenteDisparo,
                 anterior.TimeoutSegundos,
             });
@@ -238,6 +248,7 @@ public sealed partial class WhatsAppServico
         await connection.OpenAsync(ct);
         await ValidarNegociosVisiveisAsync(connection, idsSolicitados, request, ct);
         var configuracao = await CarregarConfiguracaoAsync(connection, ct);
+        configuracao = await AplicarRoteamentoSisnetsulAsync(connection, configuracao, usuarioId, ct);
         var (template, preparacao) = await PrepararDisparoAsync(
             connection, configuracao, idsSolicitados, request, usuarioNome, paraEnvio: true, ct);
         if (preparacao.Destinatarios.Count == 0)
@@ -275,8 +286,10 @@ public sealed partial class WhatsAppServico
         }
 
         var resumo = await ObterResumoAsync(connection, disparos[0].PublicId, CancellationToken.None);
+        var falhas = respostas.Select(resposta => resposta.Falha).OfType<FalhaIntegracaoHttp>().ToArray();
+        if (falhas.Length > 0) resumo = resumo with { FalhasIntegracao = falhas };
         if (!individualComTelefones)
-            return resumo with { Diagnostico = respostas[0].Diagnostico };
+            return resumo;
 
         var resultados = respostas.Select((resposta, indice) => new WhatsAppResultadoNumeroDto(
             campanhas[indice].Destinatarios[0].Numero, disparos[indice].PublicId, StatusEnvio(resposta),
@@ -314,9 +327,8 @@ public sealed partial class WhatsAppServico
                 preparacao.TotalSelecionados,
                 TotalDestinatarios = preparacao.Destinatarios.Count,
                 TotalExcluidos = preparacao.Excluidos.Count,
-                EndpointFornecedor = new Uri(
-                    new Uri(configuracao.BaseUrl.TrimEnd('/') + "/"),
-                    configuracao.EndpointDisparo.TrimStart('/')).ToString(),
+                EndpointFornecedor = IntegracaoHttp.UrlSegura(
+                    IntegracaoHttp.ResolverUri(configuracao.BaseUrl, configuracao.EndpointDisparo)) ?? "",
             },
             transaction,
             cancellationToken: ct));
@@ -384,13 +396,10 @@ public sealed partial class WhatsAppServico
                 destinatarios,
                 ct);
         }
-        catch (InvalidOperationException ex)
-        {
-            resultado = new SisnetsulDisparoResultado(false, null, ex.Message, false, null, null);
-        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Falha inesperada ao enviar o disparo WhatsApp {DisparoId}.", disparoPublicId);
+            _logger.LogError("Falha inesperada ao enviar o disparo WhatsApp {DisparoId}. Tipo {Tipo}.",
+                disparoPublicId, ex.GetType().Name);
             resultado = new SisnetsulDisparoResultado(
                 false,
                 null,
@@ -907,7 +916,12 @@ public sealed partial class WhatsAppServico
     private static async Task<WhatsAppConfiguracaoInterna> CarregarConfiguracaoAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction? transaction,
-        CancellationToken ct)
+        CancellationToken ct) =>
+        await BuscarConfiguracaoAtivaAsync(connection, transaction, ct)
+        ?? throw new InvalidOperationException("A integração WhatsApp/Sisnetsul não está configurada.");
+
+    internal static async Task<WhatsAppConfiguracaoInterna?> BuscarConfiguracaoAtivaAsync(
+        NpgsqlConnection connection, NpgsqlTransaction? transaction, CancellationToken ct, bool bloquear = false)
     {
         const string query = """
             SELECT
@@ -927,19 +941,20 @@ public sealed partial class WhatsAppServico
                 w.agente_disparo AS AgenteDisparo,
                 w.timeout_segundos AS TimeoutSegundos,
                 i.atualizado_em AS AtualizadoEm,
-                u.nome AS AtualizadoPor
+                u.nome AS AtualizadoPor,
+                w.fila_padrao_id AS FilaPadraoId,
+                EXISTS (SELECT 1 FROM crm.sisnetsul_sincronizacao s WHERE s.canal = w.canal) AS CanalSincronizado
             FROM crm.integracao i
             INNER JOIN crm.integracao_whatsapp_configuracao w ON w.integracao_id = i.id
             LEFT JOIN seguranca.usuario u ON u.id = i.atualizado_por
             WHERE i.codigo = 'sisnetsul_whatsapp'
               AND i.ativo = true
-            LIMIT 1;
+            LIMIT 1
             """;
         return await connection.QuerySingleOrDefaultAsync<WhatsAppConfiguracaoInterna>(new CommandDefinition(
-            query,
+            bloquear ? query + " FOR UPDATE OF i, w" : query,
             transaction: transaction,
-            cancellationToken: ct))
-            ?? throw new InvalidOperationException("A integração WhatsApp/Sisnetsul não está configurada.");
+            cancellationToken: ct));
     }
 
     private WhatsAppConfiguracaoDto ParaDto(WhatsAppConfiguracaoInterna configuracao) => new(
@@ -959,7 +974,8 @@ public sealed partial class WhatsAppServico
         configuracao.TimeoutSegundos,
         !string.IsNullOrWhiteSpace(_configuration["Integracoes:Sisnetsul:ApiKey"]),
         configuracao.AtualizadoEm,
-        configuracao.AtualizadoPor);
+        configuracao.AtualizadoPor,
+        configuracao.FilaPadraoId);
 
     private static void ValidarConfiguracao(AtualizarWhatsAppConfiguracaoRequest request)
     {
@@ -1032,7 +1048,7 @@ public sealed partial class WhatsAppServico
         row.TotalSelecionados,
         row.TotalDestinatarios,
         row.TotalExcluidos,
-        row.EndpointFornecedor,
+        IntegracaoHttp.UrlSegura(Uri.TryCreate(row.EndpointFornecedor, UriKind.Absolute, out var uri) ? uri : null) ?? "",
         row.HttpStatusFornecedor,
         row.CampanhaIdExterno,
         row.MensagemRetorno,

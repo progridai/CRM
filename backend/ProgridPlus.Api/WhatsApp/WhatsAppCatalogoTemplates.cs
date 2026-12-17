@@ -37,7 +37,7 @@ internal static class WhatsAppCatalogoTemplates
             if (row.Disponivel)
                 resultado.Add(ParaDto(row, config, padrao));
         }
-        if (!temPadrao)
+        if (!temPadrao && !config.CanalSincronizado)
             resultado.Insert(0, WhatsAppTemplateMensagem.DaConfiguracao(config));
         return resultado.OrderByDescending(template => template.Padrao).ToList();
     }
@@ -51,7 +51,7 @@ internal static class WhatsAppCatalogoTemplates
             ORDER BY nome, idioma;
             """, config, cancellationToken: ct))).AsList();
         var templates = rows.Select(row => ParaDto(row, config, EhPadrao(row, config))).ToList();
-        if (!templates.Any(template => template.Padrao))
+        if (!config.CanalSincronizado && !templates.Any(template => template.Padrao))
             templates.Insert(0, WhatsAppTemplateMensagem.DaConfiguracao(config));
         return templates;
     }
@@ -68,8 +68,8 @@ internal static class WhatsAppCatalogoTemplates
             cancellationToken: ct));
 
         if (row is null)
-            return templateId.HasValue
-                ? throw new ArgumentException("O modelo de WhatsApp selecionado não foi encontrado.")
+            return templateId.HasValue || config.CanalSincronizado
+                ? throw new ArgumentException("O modelo de WhatsApp selecionado não foi encontrado ou saiu do catálogo.")
                 : WhatsAppTemplateMensagem.DaConfiguracao(config);
 
         ValidarDisponibilidade(config.Canal, row.Canal, row.Disponivel);

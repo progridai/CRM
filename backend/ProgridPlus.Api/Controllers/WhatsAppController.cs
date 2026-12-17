@@ -1,3 +1,4 @@
+using ProgridPlus.Api.Infraestrutura;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Seguranca;
@@ -17,6 +18,16 @@ public sealed class WhatsAppController(
         CancellationToken ct)
     {
         return Ok(await whatsAppServico.ObterAtalhoConfiguracaoAsync(ct));
+    }
+
+    [HttpGet("sisnetsul/acesso-disparo")]
+    public async Task<ActionResult<SisnetsulAcessoDisparoDto>> ObterAcessoDisparo(
+        [FromServices] SisnetsulDiretorioConsulta diretorio, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long operadorId)
+            return Forbid();
+
+        return Ok(await diretorio.ObterAcessoDisparoAsync(operadorId, ct));
     }
 
     [HttpGet("templates")]
@@ -170,7 +181,9 @@ public sealed class WhatsAppController(
                     resultado);
             }
 
-            return StatusCode(StatusCodes.Status502BadGateway, resultado);
+            return IntegracaoHttp.Problema(HttpContext, StatusCodes.Status502BadGateway,
+                "Não foi possível confirmar o envio pelo WhatsApp.", resultado.Erro, resultado.FalhasIntegracao,
+                new Dictionary<string, object?> { ["disparo"] = resultado with { FalhasIntegracao = null } });
         }
         catch (ArgumentException ex)
         {

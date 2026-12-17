@@ -62,7 +62,7 @@ internal static class WhatsAppTemplateCsv
         var meta = doc.RootElement;
         var nome = Texto(meta, "name");
         var idioma = Texto(meta, "language");
-        var status = Texto(meta, "status");
+        var status = Texto(meta, "status") ?? "APPROVED";
         var formato = Texto(meta, "parameter_format");
         var categoria = Texto(meta, "category");
         var idExterno = Texto(meta, "id");
@@ -104,7 +104,7 @@ internal static class WhatsAppTemplateCsv
             rodape, JsonSerializer.Serialize(botoes), variaveis, json, status == "APPROVED", ordem);
     }
 
-    private static bool AdicionarVariaveis(
+    internal static bool AdicionarVariaveis(
         JsonElement componente, string tipo, string? texto, string nome, string formato,
         List<WhatsAppTemplateVariavelDto> variaveis)
     {

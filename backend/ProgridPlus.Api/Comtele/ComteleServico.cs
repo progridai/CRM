@@ -1,3 +1,4 @@
+using ProgridPlus.Api.Infraestrutura;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Dapper;
@@ -205,6 +206,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
             ? segredo.Abrir(config.ChaveProtegida!)
             : throw new ComteleFalha(422, "A chave de API da Comtele ainda não foi configurada.");
 
+        var falhas = new List<FalhaIntegracaoHttp>();
         var criado = await RegistrarAsync(conn, id, origem, usuario, conteudo, lotes, selecao, ct);
         if (criado)
         {
@@ -224,6 +226,7 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
                     : await client.EnviarAsync(baseUri, chave, config.Sender, conteudo,
                         lotes[i].Select(item => item.Telefone!).ToArray(), ct);
                 interrompido |= resultado.Interromper;
+                if (resultado.Falha is not null) falhas.Add(resultado.Falha);
                 await conn.ExecuteAsync(new CommandDefinition(atualizar, new
                 {
                     id, lote, resultado.Status, resultado.HttpStatus, resultado.RequestUniqueId, resultado.Resposta,
@@ -231,8 +234,9 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
             }
         }
 
-        return await BuscarOperacaoAsync(conn, id, origem, usuario, CancellationToken.None)
+        var resumo = await BuscarOperacaoAsync(conn, id, origem, usuario, CancellationToken.None)
             ?? throw new ComteleFalha(409, "Este identificador já foi usado em outro envio.");
+        return falhas.Count == 0 ? resumo : resumo with { Falhas = falhas };
     }
 
     private static async Task<bool> RegistrarAsync(

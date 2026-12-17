@@ -1,3 +1,5 @@
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { KeyRound, Save } from 'lucide-react';
@@ -8,14 +10,14 @@ export function ComteleConfiguracaoForm() {
   const [config, setConfig] = useState<ComteleConfiguracao | null>(null);
   const [chave, setChave] = useState('');
   const [ocupado, setOcupado] = useState(false);
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
   const [salvo, setSalvo] = useState(false);
 
   useEffect(() => {
     let ativo = true;
     obterComtele().then(
       (atual) => { if (ativo) setConfig(atual); },
-      (falha: unknown) => { if (ativo) setErro(erroSms(falha)); },
+      (falha: unknown) => { if (ativo) setErro(detalharErroRequisicao(falha, erroSms(falha))); },
     );
     return () => { ativo = false; };
   }, []);
@@ -24,7 +26,7 @@ export function ComteleConfiguracaoForm() {
     event.preventDefault();
     if (!config || ocupado) return;
     setOcupado(true);
-    setErro('');
+    setErro(null);
     setSalvo(false);
     try {
       const { baseUrl, sender, incluirPrefixo55 } = config;
@@ -32,7 +34,7 @@ export function ComteleConfiguracaoForm() {
       setChave('');
       setSalvo(true);
     } catch (falha) {
-      setErro(erroSms(falha));
+      setErro(detalharErroRequisicao(falha, erroSms(falha)));
     } finally {
       setOcupado(false);
     }
@@ -49,7 +51,7 @@ export function ComteleConfiguracaoForm() {
           {config.chaveConfigurada ? 'Chave configurada' : 'Chave pendente'}
         </span>}
       </div>
-      {erro && <p role="alert" className="mb-3 text-sm text-rose-700 dark:text-rose-300">{erro}</p>}
+      {erro && <ErroRequisicaoAviso erro={erro} />}
       {!config && !erro && <p role="status" className="text-sm text-slate-500">Carregando configuração…</p>}
       {config && (
         <form onSubmit={salvar} className="space-y-4">

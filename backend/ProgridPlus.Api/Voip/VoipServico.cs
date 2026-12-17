@@ -117,10 +117,10 @@ public sealed class VoipServico(
         catch (VoipFalha ex)
         {
             chamada.Status = ex.Codigo == "tempo_esgotado" ? "resultado_incerto" : "erro";
-            chamada.HttpStatus = ex.Detalhe?.StatusHttpProvedor;
+            chamada.HttpStatus = ex.Falha?.StatusHttpExterno;
             // Somente mensagens da aplicação. O detalhe técnico e o corpo do provedor não entram no histórico.
-            chamada.CodigoErro = VoipTextoSeguro.Limpar(ex.Codigo, null);
-            chamada.MensagemErro = VoipTextoSeguro.Limpar(ex.Message, null, 240);
+            chamada.CodigoErro = ex.Codigo;
+            chamada.MensagemErro = ex.Message;
             throw;
         }
         catch (OperationCanceledException)
@@ -129,8 +129,8 @@ public sealed class VoipServico(
         }
         catch (Exception)
         {
-            chamada.CodigoErro = VoipTextoSeguro.Limpar("erro_interno", null);
-            chamada.MensagemErro = VoipTextoSeguro.Limpar("Erro interno ao iniciar a ligação.", null, 240);
+            chamada.CodigoErro = "erro_interno";
+            chamada.MensagemErro = "Erro interno ao iniciar a ligação.";
             throw;
         }
         finally
@@ -157,43 +157,8 @@ public sealed class VoipServico(
             throw new VoipFalha(409, "integracao_inativa", "A integração do Discador VoIP não está ativa ou ainda não tem token.");
 
         var token = segredo.Abrir(atual.TokenCriptografado);
-        try
-        {
-            return await client.DispararAsync(atual.UrlApi, token, ramal, destino, ct);
-        }
-        catch (VoipFalha)
-        {
-            throw;
-        }
-        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
-        {
-            throw new VoipFalha(
-                504,
-                "tempo_esgotado",
-                "A Sisnetsul não respondeu a tempo. Tente novamente.",
-                DetalheTransporte(atual.UrlApi, ramal, destino, ex, token));
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new VoipFalha(
-                502,
-                "provedor_indisponivel",
-                "Não foi possível conectar à API do Discador VoIP.",
-                DetalheTransporte(atual.UrlApi, ramal, destino, ex, token));
-        }
+        return await client.DispararAsync(atual.UrlApi, token, ramal, destino, ct);
     }
-
-    private static VoipErroDetalhe DetalheTransporte(string endpoint, string ramal, string destino, Exception ex, string token) =>
-        new(
-            DateTime.UtcNow,
-            VoipTextoSeguro.Limpar(endpoint, token, 500),
-            ramal,
-            destino,
-            null,
-            null,
-            null,
-            ex.GetType().Name,
-            VoipTextoSeguro.Cadeia(ex, token));
 
     private static VoipConfiguracaoDto Projetar(VoipConfiguracao? atual) => new(
         atual?.UrlApi ?? UrlPadrao,
