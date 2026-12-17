@@ -6,6 +6,7 @@ import type { ContatoDto } from '../services/contatosService';
 import { formatCurrency } from '../utils';
 import { NovoClienteModal } from '../components/Contatos/NovoClienteModal';
 import { TelefoneDoCliente } from '../components/Contatos/TelefoneDoCliente';
+import { WhatsAppEnvioRapidoModal } from '../components/WhatsApp/WhatsAppEnvioRapidoModal';
 import { getWebApoliceClienteUrl } from '../config/webApolice';
 import { useAuth } from '../auth/AuthProvider';
 import { AssertivaFicha } from '../components/Assertiva/AssertivaFicha';
@@ -68,6 +69,7 @@ export const ContatosPage: React.FC = () => {
   const [erro, setErro]             = useState<string | null>(null);
   const [novoClienteAberto, setNovoClienteAberto] = useState(false);
   const [nomeCadastrado, setNomeCadastrado] = useState('');
+  const [envioWhatsApp, setEnvioWhatsApp] = useState<{ contato: ContatoDto; telefone: string } | null>(null);
   const [contatoAssertiva, setContatoAssertiva] = useState<ContatoDto | null>(null);
   const dialogAssertiva = useRef<HTMLDialogElement>(null);
   const mostrarAssertiva = user?.podeUsarAssertiva === true && contatoAssertiva !== null;
@@ -265,6 +267,7 @@ export const ContatosPage: React.FC = () => {
                         rotulo={null}
                         vazio="adicionar"
                         onSaved={carregar}
+                        onEnviarWhatsApp={telefone => setEnvioWhatsApp({ contato: c, telefone })}
                       />
                     </td>
 
@@ -368,6 +371,8 @@ export const ContatosPage: React.FC = () => {
 
       {novoClienteAberto && <NovoClienteModal onClose={() => setNovoClienteAberto(false)}
         onCreated={cliente => { setNomeCadastrado(cliente.nome); void carregar(); }} />}
+      {envioWhatsApp && <WhatsAppEnvioRapidoModal contato={envioWhatsApp.contato}
+        telefoneInicial={envioWhatsApp.telefone} onClose={() => setEnvioWhatsApp(null)} />}
       <dialog ref={dialogAssertiva} aria-labelledby="contato-assertiva-titulo" onClose={() => setContatoAssertiva(null)}
         className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-900/45 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
         {mostrarAssertiva && (

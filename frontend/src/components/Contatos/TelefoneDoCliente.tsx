@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Plus, Settings } from 'lucide-react';
 import { obterContatoPorCliente, type ContatoDto } from '../../services/contatosService';
-import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
+import { AtalhoTelefoneWhatsApp } from '../WhatsApp/AtalhoTelefoneWhatsApp';
 import { GerenciarTelefonesModal } from './GerenciarTelefonesModal';
 
 interface TelefoneDoClienteProps {
@@ -12,6 +12,7 @@ interface TelefoneDoClienteProps {
   rotulo?: string | null;
   vazio?: 'nao-informado' | 'adicionar';
   whatsAppHabilitado?: boolean;
+  onEnviarWhatsApp?: (telefone: string) => void;
 }
 
 export function TelefoneDoCliente({
@@ -22,8 +23,8 @@ export function TelefoneDoCliente({
   rotulo = 'Telefone Principal',
   vazio = 'nao-informado',
   whatsAppHabilitado = true,
+  onEnviarWhatsApp,
 }: TelefoneDoClienteProps) {
-  const { getWhatsAppLink } = useWhatsAppLink();
   const [contato, setContato] = useState<ContatoDto | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState(false);
@@ -83,14 +84,11 @@ export function TelefoneDoCliente({
         {numero ? (
           <>
             {whatsAppHabilitado ? (
-              <a
-                href={getWhatsAppLink(numero)}
-                target="_blank"
-                rel="noopener noreferrer"
+              <AtalhoTelefoneWhatsApp telefone={numero} aoEnviar={onEnviarWhatsApp}
                 className="text-xs font-semibold text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors flex items-center gap-1"
               >
                 {numero}
-              </a>
+              </AtalhoTelefoneWhatsApp>
             ) : (
               <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">{numero}</span>
             )}

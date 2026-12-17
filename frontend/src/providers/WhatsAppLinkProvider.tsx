@@ -28,6 +28,7 @@ export const WhatsAppLinkProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, []);
 
   const value = useMemo(() => ({
+    sisnetsulAtiva: configuracao.ativo,
     getWhatsAppLink: (phone: string, text?: string) => buildWhatsAppLink(phone, text, {
       sisnetsulAtiva: configuracao.ativo,
       canalOrigem: configuracao.canal,

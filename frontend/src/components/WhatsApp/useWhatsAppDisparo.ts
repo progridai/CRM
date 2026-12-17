@@ -13,11 +13,12 @@ interface OpcoesDisparo {
   titulo: string;
   tituloInicial: string;
   selecionarTelefones?: boolean;
+  habilitado?: boolean;
   onClose: () => void;
   onCompleted?: (resultado: WhatsAppDisparoResumoDto) => void;
 }
 
-export function useWhatsAppDisparo({ negocioIds, estipulantes, tipo, titulo, tituloInicial, selecionarTelefones = false, onClose, onCompleted }: OpcoesDisparo) {
+export function useWhatsAppDisparo({ negocioIds, estipulantes, tipo, titulo, tituloInicial, selecionarTelefones = false, habilitado = true, onClose, onCompleted }: OpcoesDisparo) {
   const [templates, setTemplates] = useState<WhatsAppTemplateDto[] | null>(null);
   const [template, setTemplate] = useState<WhatsAppTemplateDto | null>(null);
   const [indicePreview, setIndicePreview] = useState(0);
@@ -36,6 +37,7 @@ export function useWhatsAppDisparo({ negocioIds, estipulantes, tipo, titulo, tit
   const envioEmCurso = useRef(false);
 
   useEffect(() => {
+    if (!habilitado) return;
     const controller = new AbortController();
     listarTemplatesWhatsApp(controller.signal)
       .then((modelos) => {
@@ -50,10 +52,10 @@ export function useWhatsAppDisparo({ negocioIds, estipulantes, tipo, titulo, tit
         }
       });
     return () => controller.abort();
-  }, [tipo]);
+  }, [tipo, habilitado]);
 
   useEffect(() => {
-    if (!template || !negocioIds.length) return;
+    if (!habilitado || !template || !negocioIds.length) return;
     const controller = new AbortController();
     prepararDisparoWhatsApp({
       titulo: tituloInicial, negocioIds, estipulantes, tipo, templateId: template.publicId ?? undefined,
@@ -72,7 +74,7 @@ export function useWhatsAppDisparo({ negocioIds, estipulantes, tipo, titulo, tit
         }
       });
     return () => controller.abort();
-  }, [template, negocioIds, estipulantes, tipo, tituloInicial, selecionarTelefones]);
+  }, [template, negocioIds, estipulantes, tipo, tituloInicial, selecionarTelefones, habilitado]);
 
   const consultaAtual = consulta?.negocioIds === negocioIds && consulta.estipulantes === estipulantes && consulta.template === template ? consulta : null;
   const preview = consultaAtual?.preview;

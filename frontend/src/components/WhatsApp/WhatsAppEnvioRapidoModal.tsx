@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, MessageCircle, Send, X } from 'lucide-react';
 import type { NegocioDto } from '../../services/negociosService';
-import type { WhatsAppDisparoResumoDto, WhatsAppTelefoneDto, WhatsAppTelefoneSelecionado } from '../../services/whatsappService';
+import { obterNegocioWhatsAppDoContato, type WhatsAppDisparoResumoDto, type WhatsAppTelefoneDto,
+  type WhatsAppTelefoneSelecionado } from '../../services/whatsappService';
+import { AVISO_SEM_AGENTE, obterAcessoDisparoSisnetsul, ROTA_ACESSO_DISPARO } from '../../services/sisnetsulService';
+import { detalharErroWhatsApp, type ErroWhatsApp } from './erroWhatsApp';
 import { ErroRequisicaoWhatsApp } from './ErroRequisicaoWhatsApp';
 import { CamposVariaveisWhatsApp, FalhasDisparoWhatsApp, PreviaTextoWhatsApp, ResultadoDisparoWhatsApp, classeCampo } from './WhatsAppCamposMensagem';
 import { useWhatsAppDisparo } from './useWhatsAppDisparo';
@@ -9,39 +12,91 @@ import { bloqueioDestinatarioRapido, telefonesMarcados, tituloEnvioRapido } from
 import { WhatsAppResultadoTelefones, WhatsAppTelefonesRapido } from './WhatsAppTelefonesRapido';
 import { rotuloVariavel } from './whatsappTemplates';
 
-interface Props {
-  negocio: Pick<NegocioDto, 'publicId' | 'referencia' | 'nomeCliente'>;
+type NegocioEnvio = Pick<NegocioDto, 'publicId' | 'referencia' | 'nomeCliente'>;
+type Props = ({
+  negocio: NegocioEnvio;
+  contato?: never;
+} | {
+  negocio?: never;
+  contato: { clientePublicId: string; nome: string };
+}) & {
+  telefoneInicial?: string;
   onClose: () => void;
   onCompleted?: (resultado: WhatsAppDisparoResumoDto) => void;
-}
+};
 
-export function WhatsAppEnvioRapidoModal({ negocio, onClose, onCompleted }: Props) {
+export function WhatsAppEnvioRapidoModal({ negocio, contato, telefoneInicial, onClose, onCompleted }: Props) {
   const [escolha, setEscolha] = useState<WhatsAppTelefoneSelecionado[] | null>(null);
-  const titulo = tituloEnvioRapido(negocio.referencia, negocio.nomeCliente);
-  const negocioIds = useMemo(() => [negocio.publicId], [negocio.publicId]);
+  const [contexto, setContexto] = useState<{ negocio?: NegocioEnvio; aviso?: string; erro?: ErroWhatsApp } | null>(null);
+  const clienteId = contato?.clientePublicId;
+  const nomeCliente = negocio?.nomeCliente ?? contato?.nome;
+  const negocioResolvido = contexto?.negocio;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function prepararContexto() {
+      let rota = ROTA_ACESSO_DISPARO;
+      let acao = 'verificar o vínculo com a Sisnetsul';
+      try {
+        const acesso = await obterAcessoDisparoSisnetsul(signal);
+        if (signal.aborted) return;
+        if (!acesso.ativo || !acesso.agenteVinculado) {
+          setContexto({ aviso: acesso.ativo ? AVISO_SEM_AGENTE : 'A integração Sisnetsul está desabilitada.' });
+          return;
+        }
+        if (negocio) {
+          setContexto({ negocio });
+          return;
+        }
+
+        const aviso = 'Este contato precisa de um negócio visível no CRM para enviar um modelo de WhatsApp.';
+        if (!clienteId) {
+          setContexto({ aviso });
+          return;
+        }
+
+        rota = '/api/whatsapp/contatos/{clienteId}/negocio';
+        acao = 'buscar o negócio do contato';
+        const associado = await obterNegocioWhatsAppDoContato(clienteId, signal);
+        if (!signal.aborted) setContexto(associado
+          ? { negocio: { ...associado, nomeCliente: nomeCliente ?? '' } }
+          : { aviso });
+      } catch (falha) {
+        if (!signal.aborted) setContexto({ erro: detalharErroWhatsApp(falha, acao, rota, 'GET') });
+      }
+    }
+    void prepararContexto();
+    return () => controller.abort();
+  }, [negocio, clienteId, nomeCliente]);
+
+  const titulo = tituloEnvioRapido(negocioResolvido?.referencia, nomeCliente);
+  const negocioIds = useMemo(() => negocioResolvido ? [negocioResolvido.publicId] : [], [negocioResolvido]);
   const {
     templates, template, selecionarTemplate, preview, erroPreparacao, erroEnvio, carregandoPreview,
     variaveis, pendentes, edicoes, setEdicoes, valoresPadrao, valoresDaPrevia, nomeLegado, mensagem,
     editavel, sending, resultado, enviar, fechar,
-  } = useWhatsAppDisparo({ negocioIds, tipo: 'individual', titulo, tituloInicial: titulo, selecionarTelefones: true, onClose, onCompleted });
+  } = useWhatsAppDisparo({ negocioIds, tipo: 'individual', titulo, tituloInicial: titulo, selecionarTelefones: true, habilitado: !!negocioResolvido, onClose, onCompleted });
   const tituloModal = useRef<HTMLHeadingElement>(null);
   const tituloResultado = useRef<HTMLHeadingElement>(null);
-  const preparando = (!templates || carregandoPreview) && !erroPreparacao;
+  const preparando = !!negocioResolvido && (!templates || carregandoPreview) && !erroPreparacao;
   const telefones = preview?.telefones ?? [];
-  const marcados = telefonesMarcados(telefones, escolha);
+  const marcados = telefonesMarcados(telefones, escolha, telefoneInicial);
   const bloqueioDestinatario = preview && (preview.itensExcluidos[0]?.motivo
-    ?? bloqueioDestinatarioRapido(telefones, marcados.length));
+    ?? (telefoneInicial !== undefined && !marcados.length
+      ? 'O número selecionado não está disponível para WhatsApp. Confira os telefones do cliente.'
+      : bloqueioDestinatarioRapido(telefones, marcados.length)));
 
   function marcarTelefone(telefone: WhatsAppTelefoneDto, marcar: boolean) {
     if (!telefone.numero || telefone.motivo) return;
     setEscolha(marcar ? [...marcados, { id: telefone.id, numero: telefone.numero }]
       : marcados.filter(item => item.id !== telefone.id));
   }
-  const aviso = bloqueioDestinatario ?? (pendentes.length
+  const aviso = contexto?.aviso ?? bloqueioDestinatario ?? (pendentes.length
     ? `Preencha ${pendentes.map(rotuloVariavel).join(', ')} para enviar.`
     : templates?.length === 0 ? 'Nenhum modelo de mensagem está disponível.' : undefined);
   const podeEnviar = !!preview && !!template && !erroPreparacao && !aviso && editavel && !sending;
-  const erro = erroPreparacao ?? erroEnvio;
+  const erro = contexto?.erro ?? erroPreparacao ?? erroEnvio;
 
   useEffect(() => {
     (resultado ? tituloResultado : tituloModal).current?.focus({ preventScroll: true });
@@ -61,7 +116,7 @@ export function WhatsAppEnvioRapidoModal({ negocio, onClose, onCompleted }: Prop
             </span>
             <div className="min-w-0">
               <h2 id="whatsapp-rapido-title" ref={tituloModal} tabIndex={-1} className="font-display text-base font-bold text-slate-900 outline-none dark:text-slate-100">Enviar mensagem inicial</h2>
-              <p className="truncate text-xs text-slate-500 dark:text-slate-400">{negocio.nomeCliente}</p>
+              <p className="truncate text-xs text-slate-500 dark:text-slate-400">{nomeCliente}</p>
             </div>
           </div>
           <button type="button" onClick={fechar} disabled={sending} className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Fechar">
@@ -101,7 +156,10 @@ export function WhatsAppEnvioRapidoModal({ negocio, onClose, onCompleted }: Prop
                 </p>
               )}
 
-              {telefones.length > 0 && (
+              {!contexto && <p role="status" className="text-xs text-slate-500">Verificando acesso ao envio…</p>}
+              {telefoneInicial !== undefined ? (
+                <p className="text-xs text-slate-700 dark:text-slate-300">Telefone selecionado: <strong>{telefoneInicial}</strong></p>
+              ) : telefones.length > 0 && (
                 <WhatsAppTelefonesRapido telefones={telefones} marcados={marcados} onChange={marcarTelefone} disabled={sending} />
               )}
 
