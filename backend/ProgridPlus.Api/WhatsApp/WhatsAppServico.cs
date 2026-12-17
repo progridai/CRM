@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
 using ProgridPlus.Api.Contatos;
+using ProgridPlus.Api.Infraestrutura;
 using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.WhatsApp;
@@ -285,8 +286,10 @@ public sealed partial class WhatsAppServico
         }
 
         var resumo = await ObterResumoAsync(connection, disparos[0].PublicId, CancellationToken.None);
+        var falhas = respostas.Select(resposta => resposta.Falha).OfType<FalhaIntegracaoHttp>().ToArray();
+        if (falhas.Length > 0) resumo = resumo with { FalhasIntegracao = falhas };
         if (!individualComTelefones)
-            return resumo with { Diagnostico = respostas[0].Diagnostico };
+            return resumo;
 
         var resultados = respostas.Select((resposta, indice) => new WhatsAppResultadoNumeroDto(
             campanhas[indice].Destinatarios[0].Numero, disparos[indice].PublicId, StatusEnvio(resposta),
@@ -324,9 +327,8 @@ public sealed partial class WhatsAppServico
                 preparacao.TotalSelecionados,
                 TotalDestinatarios = preparacao.Destinatarios.Count,
                 TotalExcluidos = preparacao.Excluidos.Count,
-                EndpointFornecedor = new Uri(
-                    new Uri(configuracao.BaseUrl.TrimEnd('/') + "/"),
-                    configuracao.EndpointDisparo.TrimStart('/')).ToString(),
+                EndpointFornecedor = IntegracaoHttp.UrlSegura(
+                    IntegracaoHttp.ResolverUri(configuracao.BaseUrl, configuracao.EndpointDisparo)) ?? "",
             },
             transaction,
             cancellationToken: ct));
@@ -394,13 +396,10 @@ public sealed partial class WhatsAppServico
                 destinatarios,
                 ct);
         }
-        catch (InvalidOperationException ex)
-        {
-            resultado = new SisnetsulDisparoResultado(false, null, ex.Message, false, null, null);
-        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Falha inesperada ao enviar o disparo WhatsApp {DisparoId}.", disparoPublicId);
+            _logger.LogError("Falha inesperada ao enviar o disparo WhatsApp {DisparoId}. Tipo {Tipo}.",
+                disparoPublicId, ex.GetType().Name);
             resultado = new SisnetsulDisparoResultado(
                 false,
                 null,
@@ -1049,7 +1048,7 @@ public sealed partial class WhatsAppServico
         row.TotalSelecionados,
         row.TotalDestinatarios,
         row.TotalExcluidos,
-        row.EndpointFornecedor,
+        IntegracaoHttp.UrlSegura(Uri.TryCreate(row.EndpointFornecedor, UriKind.Absolute, out var uri) ? uri : null) ?? "",
         row.HttpStatusFornecedor,
         row.CampanhaIdExterno,
         row.MensagemRetorno,

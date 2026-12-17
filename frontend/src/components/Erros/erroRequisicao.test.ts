@@ -51,3 +51,34 @@ test('mantém a rota e distingue ausência de resposta de erro com status HTTP',
   assert.equal(erro.codigo, 'ERR_NETWORK');
   assert.equal(erro.endpoint, '/api/exemplo');
 });
+
+test('formata o diagnóstico de integração de um 422 sem transportar cabeçalhos nem a query', () => {
+  const falha = Object.assign(new AxiosError('Falha 422', 'ERR_BAD_REQUEST'), {
+    response: {
+      status: 422,
+      data: {
+        title: 'Não foi possível sincronizar com a Sisnetsul.',
+        traceId: 'TRACE:0001',
+        detalhes: [{
+          integracao: 'Sisnetsul',
+          operacao: 'Consultar templates',
+          metodo: 'POST',
+          urlExterna: 'https://sisnetsul.example.test/central/integracao/templates?token=ocultar-url',
+          statusHttpExterno: 200,
+          tempoMs: 83,
+          corpoEnviado: { canal: '550000000000', headers: { Authorization: 'ocultar-cabecalho' } },
+          trechoResposta: '{"status": "APPROVED", "x-api-key": "ocultar-resposta"}',
+          tipo: 'ContratoJson',
+          tipoExcecao: 'RespostaIntegracaoException',
+          caminhoJson: '$.templates[0].corpo.texto',
+        }],
+      },
+    },
+  });
+  const erro = detalharErroRequisicao(falha, 'Falha.', '/api/whatsapp/sisnetsul/sincronizar', 'POST');
+  assert.equal(erro.status, 422);
+  assert.equal(erro.traceId, 'TRACE:0001');
+  assert.match(erro.detalhesIntegracao ?? '', /\n {2}"tempoMs": 83/);
+  assert.match(erro.detalhesIntegracao ?? '', /templates\[0\]\.corpo\.texto/);
+  assert.doesNotMatch(erro.detalhesIntegracao ?? '', /ocultar|authorization|x-api-key|headers/i);
+});

@@ -18,14 +18,14 @@ public sealed class SisnetsulSincronizador(
                 "SELECT pg_try_advisory_xact_lock(16261216, 1)", transaction: tx, cancellationToken: ct)))
         {
             if (horarioAgendadoUtc is not null) return null;
-            throw new InvalidOperationException("Já existe uma sincronização com a Sisnetsul em andamento.");
+            throw new SisnetsulSincronizacaoBloqueada("Já existe uma sincronização com a Sisnetsul em andamento.");
         }
 
         var config = await WhatsAppServico.BuscarConfiguracaoAtivaAsync(conn, tx, ct, bloquear: true);
         if (config is null)
         {
             if (horarioAgendadoUtc is not null) return null;
-            throw new InvalidOperationException("Habilite a integração Sisnetsul antes de sincronizar.");
+            throw new SisnetsulSincronizacaoBloqueada("Habilite a integração Sisnetsul antes de sincronizar.");
         }
 
         var ultima = await SisnetsulCatalogoStore.UltimaAsync(conn, config.Canal, tx, ct);
@@ -73,6 +73,8 @@ public sealed class SisnetsulSincronizador(
     }
 }
 
+internal sealed class SisnetsulSincronizacaoBloqueada(string mensagem) : InvalidOperationException(mensagem);
+
 public sealed class SisnetsulSincronizacaoWorker(
     IServiceScopeFactory scopes, ILogger<SisnetsulSincronizacaoWorker> logger) : BackgroundService
 {
@@ -103,9 +105,13 @@ public sealed class SisnetsulSincronizacaoWorker(
             {
                 return;
             }
-            catch (InvalidOperationException ex)
+            catch (SisnetsulSincronizacaoBloqueada ex)
             {
                 logger.LogWarning("Sincronização noturna Sisnetsul não concluída: {Motivo}", ex.Message);
+            }
+            catch (ProgridPlus.Api.Infraestrutura.FalhaIntegracaoHttpException)
+            {
+                // O cliente HTTP já registrou cada chamada com seu diagnóstico sanitizado.
             }
             catch (Exception ex)
             {

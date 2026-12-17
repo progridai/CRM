@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.WhatsApp;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.Controllers;
 
@@ -21,17 +22,25 @@ public sealed class SisnetsulController(ILogger<SisnetsulController> logger) : C
         {
             return Ok(await sincronizador.SincronizarAsync(null, ct));
         }
-        catch (InvalidOperationException ex)
+        catch (FalhaIntegracaoHttpException ex)
         {
-            logger.LogWarning("Sincronização manual Sisnetsul não concluída: {Motivo}", ex.Message);
-            return UnprocessableEntity(new { message = ex.Message });
+            return FalhaSincronizacao(ex.Message, ex.Detalhes);
+        }
+        catch (SisnetsulSincronizacaoBloqueada ex)
+        {
+            logger.LogWarning("Sincronização manual Sisnetsul recusada. TraceId {TraceId}.", HttpContext.TraceIdentifier);
+            return FalhaSincronizacao(ex.Message, null);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             logger.LogError("Sincronização manual Sisnetsul falhou ({Tipo}).", ex.GetType().Name);
-            return StatusCode(500, new { message = "Não foi possível salvar a sincronização com a Sisnetsul." });
+            return IntegracaoHttp.Problema(HttpContext, 500,
+                "Não foi possível salvar a sincronização com a Sisnetsul.", null, null);
         }
     }
+
+    internal ObjectResult FalhaSincronizacao(string mensagem, IReadOnlyList<FalhaIntegracaoHttp>? detalhes) =>
+        IntegracaoHttp.Problema(HttpContext, 422, "Não foi possível sincronizar com a Sisnetsul.", mensagem, detalhes);
 
     [HttpGet("operadores/{operadorId:long}")]
     public async Task<IActionResult> ObterVinculo(

@@ -1,3 +1,4 @@
+using ProgridPlus.Api.Infraestrutura;
 using System.Text.Json;
 
 namespace ProgridPlus.Api.WhatsApp;
@@ -5,30 +6,31 @@ namespace ProgridPlus.Api.WhatsApp;
 internal static class SisnetsulCatalogoParser
 {
     internal static IReadOnlyList<SisnetsulAgente> Agentes(JsonElement json) =>
-        LerLista(json, "success", "usuarios", item =>
-            new SisnetsulAgente(Id(item), Obrigatorio(item, "nome"), Strings(item, "filas")), a => a.Id);
+        LerLista(json, null, ["usuarios", "users"], (item, caminho) =>
+            new SisnetsulAgente(Id(item, caminho), Obrigatorio(item, caminho + ".nome", "nome", "name"),
+                Strings(item, "filas", caminho)), a => a.Id);
 
     internal static IReadOnlyList<SisnetsulFila> Filas(JsonElement json) =>
-        LerLista(json, "success", "filas", item =>
-            new SisnetsulFila(Id(item), Obrigatorio(item, "nome"), Strings(item, "canais"),
-                Campo(item, "padrao").ValueKind == JsonValueKind.True), f => f.Id);
+        LerLista(json, null, ["filas", "queues"], (item, caminho) =>
+            new SisnetsulFila(Id(item, caminho), Obrigatorio(item, caminho + ".nome", "nome", "name"),
+                Strings(item, "canais", caminho), Booleano(Campo(item, "padrao")) == true), f => f.Id);
 
-    internal static IReadOnlyList<SisnetsulTemplate> Templates(JsonElement json, string canal)
-    {
-        if (Texto(json, "canal") != canal) throw new JsonException();
-        return LerLista(json, "sucesso", "templates", item => Template(item, canal),
-            t => (t.Modelo.Nome, t.Modelo.Idioma));
-    }
+    internal static IReadOnlyList<SisnetsulTemplate> Templates(JsonElement json, string canal) =>
+        LerLista(json, canal, ["templates", "modelos", "message_templates", "messageTemplates"], (item, caminho) =>
+            Template(item, canal, caminho), t => (t.Modelo.Nome, t.Modelo.Idioma));
 
-    private static SisnetsulTemplate Template(JsonElement item, string canal)
+    private static SisnetsulTemplate Template(JsonElement item, string canal, string caminho)
     {
-        var nome = Obrigatorio(item, "name", 160);
-        var idioma = Obrigatorio(item, "idioma", 20);
-        var status = Obrigatorio(item, "status", 32).ToUpperInvariant();
-        var categoria = Texto(item, "categoria")?.ToUpperInvariant();
-        var id = Campo(item, "id");
-        var externo = id.ValueKind == JsonValueKind.Number ? id.GetRawText() : Texto(item, "id");
-        if (categoria?.Length > 32 || externo?.Length > 100) throw new JsonException();
+        var nome = Obrigatorio(item, caminho + ".name", "name", "nome");
+        var idioma = Obrigatorio(item, caminho + ".idioma", "idioma", "language");
+        var status = Obrigatorio(item, caminho + ".status", "status").ToUpperInvariant();
+        var categoria = (Texto(item, "categoria") ?? Texto(item, "category"))?.ToUpperInvariant();
+        var externo = TextoOuNumero(Campo(item, "id"));
+        if (nome.Length > 160) throw Invalido(caminho + ".name", "Nome do modelo excede o limite.");
+        if (idioma.Length > 20) throw Invalido(caminho + ".idioma", "Idioma excede o limite.");
+        if (status.Length > 32) throw Invalido(caminho + ".status", "Status excede o limite.");
+        if (categoria?.Length > 32) throw Invalido(caminho + ".categoria", "Categoria excede o limite.");
+        if (externo?.Length > 100) throw Invalido(caminho + ".id", "Identificador excede o limite.");
 
         var componentes = Campo(item, "componentes");
         if (componentes.ValueKind != JsonValueKind.Array) componentes = Campo(item, "components");
@@ -41,8 +43,11 @@ internal static class SisnetsulCatalogoParser
         var corpo = Campo(item, "corpo");
         var corpoMeta = Componente("BODY");
         var cabecalhoMeta = Componente("HEADER");
-        var texto = Texto(corpo, "texto") ?? Texto(corpoMeta, "text") ?? Texto(corpoMeta, "texto");
-        if (string.IsNullOrWhiteSpace(texto)) throw new JsonException();
+        var body = Campo(item, "body");
+        var texto = Texto(item, "corpo") ?? Texto(corpo, "texto") ?? Texto(corpo, "text")
+            ?? Texto(item, "body") ?? Texto(body, "text") ?? Texto(body, "texto")
+            ?? Texto(corpoMeta, "text") ?? Texto(corpoMeta, "texto");
+        if (string.IsNullOrWhiteSpace(texto)) throw Invalido(caminho + ".corpo.texto", "Texto do modelo ausente.");
         var inicio = Texto(item, "cabecalho") ?? Texto(cabecalho, "texto") ?? Texto(cabecalhoMeta, "text");
         var rodape = Texto(corpo, "rodape") ?? Texto(item, "rodape")
             ?? Texto(Campo(item, "rodape"), "texto") ?? Texto(Componente("FOOTER"), "text");
@@ -103,41 +108,103 @@ internal static class SisnetsulCatalogoParser
             .Select(v => Texto(v, "exemplo") ?? Texto(v, "example")).FirstOrDefault(v => v is not null);
     }
 
-    private static IReadOnlyList<T> LerLista<T, TChave>(JsonElement json, string sucesso, string campo,
-        Func<JsonElement, T> converter, Func<T, TChave> chave)
+    private static IReadOnlyList<T> LerLista<T, TChave>(JsonElement json, string? canal,
+        string[] campos, Func<JsonElement, string, T> converter, Func<T, TChave> chave)
     {
-        var itens = Campo(json, campo);
-        var total = Campo(json, "total");
-        if (Campo(json, sucesso).ValueKind != JsonValueKind.True || itens.ValueKind != JsonValueKind.Array ||
-            (total.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
-             && (total.ValueKind != JsonValueKind.Number || !total.TryGetInt32(out var quantidade)
-                 || quantidade != itens.GetArrayLength())))
-            throw new JsonException();
+        var caminho = "$";
+        var caminhoTotal = "$.total";
+        JsonElement total = default;
+        var envelopes = campos.Concat(["data", "dados", "items", "results", "result", "records", "rows"]).ToArray();
+        for (var nivel = 0; json.ValueKind == JsonValueKind.Object && nivel < 3; nivel++)
+        {
+            foreach (var flag in new[] { "success", "sucesso" })
+            {
+                var valor = Campo(json, flag);
+                if (valor.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null) continue;
+                if (Booleano(valor) == false)
+                    throw new RespostaIntegracaoException("RespostaNegativa",
+                        "A Sisnetsul informou que a consulta não foi concluída.", caminho + "." + flag);
+                if (Booleano(valor) is null)
+                    throw Invalido(caminho + "." + flag, "Indicador de sucesso inválido.");
+            }
 
-        var resultado = itens.EnumerateArray().Select(converter).ToArray();
-        if (resultado.DistinctBy(chave).Count() != resultado.Length) throw new JsonException();
+            var canalRetornado = Campo(json, "canal");
+            if (canal is not null && canalRetornado.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null)
+                && TextoOuNumero(canalRetornado) != canal)
+                throw Invalido(caminho + ".canal", "O canal da resposta diverge do canal solicitado.");
+
+            var totalNesteNivel = Campo(json, "total");
+            if (totalNesteNivel.ValueKind is not (JsonValueKind.Undefined or JsonValueKind.Null))
+            {
+                total = totalNesteNivel;
+                caminhoTotal = caminho + ".total";
+            }
+
+            var envelope = envelopes.FirstOrDefault(nome =>
+                Campo(json, nome).ValueKind is JsonValueKind.Array or JsonValueKind.Object);
+            if (envelope is null)
+                throw Invalido(caminho + "." + campos[0], "Lista de resultados ausente.");
+            json = Campo(json, envelope);
+            caminho += "." + envelope;
+        }
+
+        if (json.ValueKind != JsonValueKind.Array) throw Invalido(caminho, "Esperava uma lista de resultados.");
+        if (total.ValueKind != JsonValueKind.Undefined && Numero(total) != json.GetArrayLength())
+            throw Invalido(caminhoTotal, "O total informado não coincide com a lista retornada.");
+
+        var resultado = json.EnumerateArray().Select((item, indice) => converter(item, $"{caminho}[{indice}]")).ToArray();
+        if (resultado.DistinctBy(chave).Count() != resultado.Length)
+            throw Invalido(caminho, "A lista contém identificadores repetidos.");
         return resultado;
     }
 
-    private static long Id(JsonElement item) => Campo(item, "id") is { ValueKind: JsonValueKind.Number } id
-        && id.TryGetInt64(out var valor) && valor > 0 ? valor : throw new JsonException();
+    private static long Id(JsonElement item, string caminho) =>
+        Numero(Campo(item, "id")) is > 0 and var id ? id : throw Invalido(caminho + ".id", "Identificador inválido.");
 
-    private static string[] Strings(JsonElement item, string campo)
+    private static long? Numero(JsonElement item) => long.TryParse(TextoOuNumero(item),
+        System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var numero) ? numero : null;
+
+    internal static bool? Booleano(JsonElement item) => item.ValueKind switch
+    {
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.String when bool.TryParse(item.GetString(), out var valor) => valor,
+        _ => null,
+    };
+
+    private static string? TextoOuNumero(JsonElement item) => item.ValueKind switch
+    {
+        JsonValueKind.String => item.GetString()?.Trim(),
+        JsonValueKind.Number => item.GetRawText(),
+        _ => null,
+    };
+
+    private static string[] Strings(JsonElement item, string campo, string caminho)
     {
         var valores = Campo(item, campo);
         if (valores.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return [];
-        if (valores.ValueKind != JsonValueKind.Array) throw new JsonException();
+        if (valores.ValueKind != JsonValueKind.Array) throw Invalido(caminho + "." + campo, "Esperava uma lista.");
         return valores.EnumerateArray().Where(v => v.ValueKind != JsonValueKind.Null)
-            .Select(v => v.ValueKind == JsonValueKind.String ? v.GetString()!.Trim() : throw new JsonException())
+            .Select(v => TextoOuNumero(v) ?? throw Invalido(caminho + "." + campo, "Valor da lista inválido."))
             .Where(v => v.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
     }
 
-    private static string Obrigatorio(JsonElement item, string chave, int limite = int.MaxValue) =>
-        Texto(item, chave)?.Trim() is { Length: > 0 } texto && texto.Length <= limite ? texto : throw new JsonException();
+    private static string Obrigatorio(JsonElement item, string caminho, params string[] campos) =>
+        campos.Select(campo => Texto(item, campo)?.Trim()).FirstOrDefault(texto => !string.IsNullOrEmpty(texto))
+        ?? throw Invalido(caminho, "Campo obrigatório ausente ou inválido.");
 
-    private static string? Texto(JsonElement item, string chave) =>
+    private static RespostaIntegracaoException Invalido(string caminho, string mensagem) =>
+        new("ContratoJson", mensagem, caminho);
+
+    internal static string? Texto(JsonElement item, string chave) =>
         Campo(item, chave) is { ValueKind: JsonValueKind.String } valor ? valor.GetString() : null;
 
-    private static JsonElement Campo(JsonElement item, string chave) =>
-        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(chave, out var valor) ? valor : default;
+    internal static JsonElement Campo(JsonElement item, string chave)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return default;
+        if (item.TryGetProperty(chave, out var valor)) return valor;
+        foreach (var campo in item.EnumerateObject())
+            if (campo.Name.Equals(chave, StringComparison.OrdinalIgnoreCase)) return campo.Value;
+        return default;
+    }
 }

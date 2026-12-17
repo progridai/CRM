@@ -1,3 +1,5 @@
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { formatarDetalhesIntegracao } from '../Erros/erroRequisicao';
 import type { Dispatch, Ref, SetStateAction } from 'react';
 import { AlertCircle, CheckCircle2, XCircle } from 'lucide-react';
 import type { WhatsAppDisparoResumoDto, WhatsAppTemplateVariavelDto } from '../../services/whatsappService';
@@ -84,9 +86,27 @@ export function ResultadoDisparoWhatsApp({ resultado, tituloRef }: {
         <div>
           <h3 ref={tituloRef} tabIndex={-1} className="font-bold text-slate-900 outline-none dark:text-slate-100">{accepted ? 'Campanha aceita pela Sisnetsul' : uncertain ? 'Envio sem confirmação' : 'Envio rejeitado pela Sisnetsul'}</h3>
           <p className="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">{resultado.mensagemRetorno || resultado.erro || 'Consulte o histórico para mais detalhes.'}</p>
+          <FalhasDisparoWhatsApp resultado={resultado} />
           {resultado.campanhaIdExterno && <p className="mt-2 text-[11px] font-semibold text-slate-500">Campanha externa #{resultado.campanhaIdExterno}</p>}
         </div>
       </div>
     </div>
   );
+}
+
+
+export function FalhasDisparoWhatsApp({ resultado }: { resultado: WhatsAppDisparoResumoDto }) {
+  const detalhesIntegracao = formatarDetalhesIntegracao(resultado.falhasIntegracao);
+  if (!detalhesIntegracao) return null;
+
+  return <ErroRequisicaoAviso erro={{
+    mensagem: 'Consultar falhas da integração Sisnetsul',
+    endpoint: '/api/whatsapp/disparos',
+    metodo: 'POST',
+    status: resultado.status === 'aceito_fornecedor' ? 201 : 502,
+    traceId: resultado.falhasIntegracao?.[0]?.traceId,
+    horario: resultado.concluidoEm ?? resultado.criadoEm,
+    mensagemBackend: resultado.erro,
+    detalhesIntegracao,
+  }} />;
 }

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using ProgridPlus.Api.Infraestrutura;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
@@ -19,7 +21,7 @@ public sealed class SisnetsulSincronizacaoTests
     {
         using var handler = new SisnetsulFicticia();
         using var http = new HttpClient(handler);
-        var client = new SisnetsulCatalogoClient(http, ConfigFicticia());
+        var client = new SisnetsulCatalogoClient(http, ConfigFicticia(), NullLogger<SisnetsulCatalogoClient>.Instance);
         var catalogo = await client.ConsultarAsync(Config, CancellationToken.None);
 
         Assert.Contains(("POST", "/central/integracao/templates"), handler.Pedidos);
@@ -40,21 +42,24 @@ public sealed class SisnetsulSincronizacaoTests
     {
         using var handler = new SisnetsulFicticia(falharFilas: true);
         using var http = new HttpClient(handler);
-        var client = new SisnetsulCatalogoClient(http, ConfigFicticia());
-        var erro = await Assert.ThrowsAsync<InvalidOperationException>(
+        var client = new SisnetsulCatalogoClient(http, ConfigFicticia(), NullLogger<SisnetsulCatalogoClient>.Instance);
+        var erro = await Assert.ThrowsAsync<FalhaIntegracaoHttpException>(
             () => client.ConsultarAsync(Config, CancellationToken.None));
-        Assert.Contains("integracao/filas", erro.Message);
+        var detalhe = Assert.Single(erro.Detalhes);
+        Assert.Contains("/Central/integracao/filas", detalhe.UrlExterna);
+        Assert.Equal("RespostaNegativa", detalhe.Tipo);
+        Assert.Equal("$.success", detalhe.CaminhoJson);
     }
 
     [Fact]
     public void ProibeListaIncompletaEDuplicadaEAceitaNulosNosCamposOpcionais()
     {
         using var incompleta = JsonDocument.Parse("""{"success":true,"total":2,"usuarios":[{"id":1,"nome":"Ana"}]}""");
-        Assert.Throws<JsonException>(() => SisnetsulCatalogoParser.Agentes(incompleta.RootElement));
+        Assert.Throws<RespostaIntegracaoException>(() => SisnetsulCatalogoParser.Agentes(incompleta.RootElement));
         using var duplicada = JsonDocument.Parse("""
             {"success":true,"usuarios":[{"id":1,"nome":"Ana"},{"id":1,"nome":"Outra"}]}
             """);
-        Assert.Throws<JsonException>(() => SisnetsulCatalogoParser.Agentes(duplicada.RootElement));
+        Assert.Throws<RespostaIntegracaoException>(() => SisnetsulCatalogoParser.Agentes(duplicada.RootElement));
         using var nulos = JsonDocument.Parse("""{"success":true,"filas":[{"id":1,"nome":"Fila","canais":null,"padrao":null}]}""");
         var fila = Assert.Single(SisnetsulCatalogoParser.Filas(nulos.RootElement));
         Assert.Empty(fila.Canais);

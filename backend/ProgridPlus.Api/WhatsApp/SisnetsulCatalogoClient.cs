@@ -1,51 +1,40 @@
-using System.Net.Http.Json;
-using System.Text.Json;
+using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.WhatsApp;
 
-public sealed class SisnetsulCatalogoClient(HttpClient httpClient, IConfiguration configuration)
+public sealed class SisnetsulCatalogoClient(HttpClient httpClient, IConfiguration configuration,
+    ILogger<SisnetsulCatalogoClient> logger, IHttpContextAccessor? contexto = null)
 {
     internal async Task<SisnetsulCatalogoRemoto> ConsultarAsync(WhatsAppConfiguracaoInterna config, CancellationToken ct)
     {
         var credencial = configuration["Integracoes:Sisnetsul:ApiKey"]?.Trim();
-        if (string.IsNullOrWhiteSpace(credencial))
-            throw new InvalidOperationException("Configure a credencial da Sisnetsul antes de sincronizar.");
-        if (!Uri.TryCreate(config.BaseUrl.TrimEnd('/') + "/", UriKind.Absolute, out var baseUri)
-            || baseUri.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException("Configure um endereço HTTPS válido para a Sisnetsul.");
+        var traceId = IntegracaoHttp.TraceId(contexto);
+        var canal = config.Canal.Trim();
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(config.TimeoutSegundos));
+        var templates = IntegracaoHttp.ExecutarAsync(httpClient, logger, "Sisnetsul", "Consultar templates", HttpMethod.Post,
+            config.BaseUrl, "/central/integracao/templates", credencial, new { canal }, config.TimeoutSegundos, traceId,
+            json => SisnetsulCatalogoParser.Templates(json, canal), ct);
+        var agentes = IntegracaoHttp.ExecutarAsync(httpClient, logger, "Sisnetsul", "Consultar usuários", HttpMethod.Get,
+            config.BaseUrl, "/Central/integracao/usuarios", credencial, null, config.TimeoutSegundos, traceId,
+            SisnetsulCatalogoParser.Agentes, ct);
+        var filas = IntegracaoHttp.ExecutarAsync(httpClient, logger, "Sisnetsul", "Consultar filas", HttpMethod.Get,
+            config.BaseUrl, "/Central/integracao/filas", credencial, null, config.TimeoutSegundos, traceId,
+            SisnetsulCatalogoParser.Filas, ct);
 
-        async Task<T> LerAsync<T>(string rota, HttpMethod metodo, Func<JsonElement, T> ler)
+        Task[] chamadas = [templates, agentes, filas];
+        try
         {
-            using var pedido = new HttpRequestMessage(metodo, new Uri(baseUri, rota));
-            pedido.Headers.Add("X-API-Key", credencial);
-            if (metodo == HttpMethod.Post)
-                pedido.Content = JsonContent.Create(new { canal = config.Canal });
-
-            try
-            {
-                using var resposta = await httpClient.SendAsync(pedido, timeout.Token);
-                if (!resposta.IsSuccessStatusCode)
-                    throw new InvalidOperationException($"A Sisnetsul recusou {rota} (HTTP {(int)resposta.StatusCode}).");
-                using var json = JsonDocument.Parse(await resposta.Content.ReadAsStreamAsync(timeout.Token));
-                return ler(json.RootElement);
-            }
-            catch (Exception ex) when ((ex is JsonException or ArgumentException or HttpRequestException or OperationCanceledException)
-                && !ct.IsCancellationRequested)
-            {
-                // A resposta externa e a exceção original podem conter informações sensíveis.
-                throw new InvalidOperationException($"Não foi possível sincronizar {rota} com a Sisnetsul.");
-            }
+            await Task.WhenAll(chamadas);
+        }
+        catch (FalhaIntegracaoHttpException)
+        {
+            ct.ThrowIfCancellationRequested();
+            var falhas = chamadas.SelectMany(tarefa => tarefa.Exception?.InnerExceptions.AsEnumerable() ?? [])
+                .OfType<FalhaIntegracaoHttpException>().SelectMany(falha => falha.Detalhes).ToArray();
+            throw new FalhaIntegracaoHttpException(falhas);
         }
 
-        var templates = LerAsync("central/integracao/templates", HttpMethod.Post,
-            json => SisnetsulCatalogoParser.Templates(json, config.Canal));
-        var agentes = LerAsync("Central/integracao/usuarios", HttpMethod.Get, SisnetsulCatalogoParser.Agentes);
-        var filas = LerAsync("Central/integracao/filas", HttpMethod.Get, SisnetsulCatalogoParser.Filas);
-        await Task.WhenAll(templates, agentes, filas);
-        return new(await templates, await agentes, await filas);
+        return new((await templates).Conteudo, (await agentes).Conteudo, (await filas).Conteudo);
     }
 }
 
