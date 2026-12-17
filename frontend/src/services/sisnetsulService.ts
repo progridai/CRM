@@ -1,4 +1,3 @@
-import { isAxiosError } from 'axios';
 import { api } from './api';
 
 export interface SisnetsulAgente {
@@ -40,28 +39,23 @@ interface SisnetsulVinculo {
   filaId: number | null;
 }
 
-const base = '/api/whatsapp/sisnetsul';
+export const ROTA_SISNETSUL = '/api/whatsapp/sisnetsul';
 
 export async function obterDiretorioSisnetsul(signal?: AbortSignal) {
-  const { data } = await api.get<SisnetsulDiretorio>(base, { signal });
+  const { data } = await api.get<SisnetsulDiretorio>(ROTA_SISNETSUL, { signal });
   return data;
 }
 
 export async function sincronizarSisnetsul() {
-  const { data } = await api.post<SisnetsulSincronizacao>(`${base}/sincronizar`);
+  const { data } = await api.post<SisnetsulSincronizacao>(`${ROTA_SISNETSUL}/sincronizar`);
   return data;
 }
 
 export async function obterVinculoSisnetsul(operadorId: number, signal: AbortSignal) {
-  const { data } = await api.get<{ vinculo: SisnetsulVinculo | null }>(`${base}/operadores/${operadorId}`, { signal });
+  const { data } = await api.get<{ vinculo: SisnetsulVinculo | null }>(`${ROTA_SISNETSUL}/operadores/${operadorId}`, { signal });
   return data.vinculo;
 }
 
 export async function salvarVinculoSisnetsul(operadorId: number, agenteId: number | null, filaId: number | null) {
-  await api.put(`${base}/operadores/${operadorId}`, { agenteId, filaId });
-}
-
-export function erroSisnetsul(erro: unknown) {
-  return isAxiosError<{ message?: string }>(erro) && erro.response?.data?.message
-    || 'Não foi possível acessar a integração Sisnetsul.';
+  await api.put(`${ROTA_SISNETSUL}/operadores/${operadorId}`, { agenteId, filaId });
 }

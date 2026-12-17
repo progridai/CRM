@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, KeyRound, Loader2, MessageCircle, PlugZap, RefreshCw, Save, Server } from 'lucide-react';
-import { erroSisnetsul, obterDiretorioSisnetsul, sincronizarSisnetsul, type SisnetsulDiretorio } from '../services/sisnetsulService';
+import { CheckCircle2, KeyRound, Loader2, MessageCircle, PlugZap, RefreshCw, Save, Server } from 'lucide-react';
+import { obterDiretorioSisnetsul, ROTA_SISNETSUL, sincronizarSisnetsul, type SisnetsulDiretorio } from '../services/sisnetsulService';
 import { useAuth } from '../auth/AuthProvider';
 import { ComteleConfiguracaoForm } from '../components/Sms/ComteleConfiguracaoForm';
 import { AssertivaConfiguracaoForm } from '../components/Assertiva/AssertivaConfiguracaoForm';
@@ -12,8 +12,10 @@ import {
   type WhatsAppConfiguracaoDto,
 } from '../services/whatsappService';
 
-const getErrorMessage = (error: any) =>
-  error?.response?.data?.message ?? 'Não foi possível carregar as configurações da integração.';
+import { ErroRequisicaoAviso } from '../components/Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../components/Erros/erroRequisicao';
+
+const ROTA_CONFIGURACAO = '/api/integracoes/whatsapp';
 
 export const IntegracoesPage: React.FC = () => {
   const { user } = useAuth();
@@ -59,21 +61,23 @@ export const IntegracoesPage: React.FC = () => {
 const WhatsAppConfiguracaoForm: React.FC = () => {
   const [diretorio, setDiretorio] = useState<SisnetsulDiretorio | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
-  const [erroSync, setErroSync] = useState('');
+  const [erroSync, setErroSync] = useState<ErroRequisicao | null>(null);
   const [config, setConfig] = useState<WhatsAppConfiguracaoDto | null>(null);
   const [form, setForm] = useState<AtualizarWhatsAppConfiguracaoPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErroRequisicao | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const carregar = async () => {
     setLoading(true);
     setError(null);
+    let rota: string = ROTA_SISNETSUL;
     try {
       const catalogo = await obterDiretorioSisnetsul();
       setDiretorio(catalogo);
       if (!catalogo.ativo) return;
+      rota = ROTA_CONFIGURACAO;
       const data = await obterConfiguracaoWhatsApp();
       setConfig(data);
       setForm({
@@ -91,7 +95,7 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
         timeoutSegundos: data.timeoutSegundos,
       });
     } catch (requestError) {
-      setError(getErrorMessage(requestError));
+      setError(detalharErroRequisicao(requestError, 'Não foi possível carregar as configurações da integração.', rota, 'GET'));
     } finally {
       setLoading(false);
     }
@@ -106,13 +110,17 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
   async function sincronizar() {
     if (!diretorio?.ativo || sincronizando) return;
     setSincronizando(true);
-    setErroSync('');
+    setErroSync(null);
+    let metodo: ErroRequisicao['metodo'] = 'POST';
     try {
       const resultado = await sincronizarSisnetsul();
       setDiretorio(atual => atual && { ...atual, ultimaSincronizacao: resultado });
+      metodo = 'GET';
       setDiretorio(await obterDiretorioSisnetsul());
     } catch (falha) {
-      setErroSync(erroSisnetsul(falha));
+      setErroSync(detalharErroRequisicao(falha,
+        metodo === 'POST' ? 'Não foi possível sincronizar com a Sisnetsul.' : 'Não foi possível atualizar o catálogo da Sisnetsul.',
+        metodo === 'POST' ? `${ROTA_SISNETSUL}/sincronizar` : ROTA_SISNETSUL, metodo));
     } finally {
       setSincronizando(false);
     }
@@ -129,7 +137,7 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
       setConfig(data);
       setSuccess('Configuração atualizada. Os próximos disparos já usarão esses dados.');
     } catch (requestError) {
-      setError(getErrorMessage(requestError));
+      setError(detalharErroRequisicao(requestError, 'Não foi possível salvar as configurações da integração.', ROTA_CONFIGURACAO, 'PUT'));
     } finally {
       setSaving(false);
     }
@@ -143,7 +151,7 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {error && <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-300"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
+      {error && <ErroRequisicaoAviso erro={error} />}
       {success && <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4 shrink-0" />{success}</div>}
 
       {diretorio?.ativo === false && <p className="text-sm text-slate-500">Integração Sisnetsul desabilitada.</p>}
@@ -162,7 +170,7 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
               {sincronizando ? 'Sincronizando…' : 'Sincronizar com Sisnetsul'}
             </button>
           </div>
-          {erroSync && <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">{erroSync}</p>}
+          {erroSync && <ErroRequisicaoAviso erro={erroSync} />}
           {ultimaSincronizacao && (
             <ul aria-live="polite" className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
               {(['templates', 'agentes', 'filas'] as const).map(grupo => {

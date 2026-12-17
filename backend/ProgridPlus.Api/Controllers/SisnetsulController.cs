@@ -7,14 +7,15 @@ namespace ProgridPlus.Api.Controllers;
 [ApiController]
 [Route("api/whatsapp/sisnetsul")]
 [Authorize(Policy = "Administrador")]
-public sealed class SisnetsulController(WhatsAppServico whatsapp, SisnetsulSincronizador sincronizador,
+public sealed class SisnetsulController(WhatsAppServico whatsapp,
     ILogger<SisnetsulController> logger) : ControllerBase
 {
     [HttpGet]
     public Task<SisnetsulDiretorio> ObterDiretorio(CancellationToken ct) => whatsapp.ObterDiretorioSisnetsulAsync(ct);
 
     [HttpPost("sincronizar")]
-    public async Task<IActionResult> Sincronizar(CancellationToken ct)
+    public async Task<IActionResult> Sincronizar(
+        [FromServices] SisnetsulSincronizador sincronizador, CancellationToken ct)
     {
         try
         {

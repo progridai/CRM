@@ -19,6 +19,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 builder.Services.AddControllers();
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ErrosApi>();
 builder.Services.AdicionarCompressaoNegocios();
 builder.Services.AddEndpointsApiExplorer();
 
@@ -217,6 +219,8 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseCors("FrontendPolicy");
+app.UseExceptionHandler();
+app.UseStatusCodePages(ErrosApi.ResponderStatusAsync);
 app.UseAuthentication();
 app.UseAuthorization();
 app.UsarCompressaoNegocios();

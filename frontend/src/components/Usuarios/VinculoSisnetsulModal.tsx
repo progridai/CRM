@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { UsuarioDto } from '../../services/usuariosService';
 import {
-  erroSisnetsul, obterVinculoSisnetsul, salvarVinculoSisnetsul, type SisnetsulDiretorio,
+  obterVinculoSisnetsul, ROTA_SISNETSUL, salvarVinculoSisnetsul, type SisnetsulDiretorio,
 } from '../../services/sisnetsulService';
+
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
 
 const campo = 'mt-1 block h-10 w-full rounded-lg border border-slate-200 bg-white px-3 dark:border-slate-700 dark:bg-slate-950';
 
@@ -16,7 +19,8 @@ export function VinculoSisnetsulModal({ operador, diretorio, fechar }: {
   const [nomeSalvo, setNomeSalvo] = useState('');
   const [carregado, setCarregado] = useState(false);
   const [salvando, setSalvando] = useState(false);
-  const [erro, setErro] = useState('');
+  const [erro, setErro] = useState<ErroRequisicao | null>(null);
+  const rota = `${ROTA_SISNETSUL}/operadores/${operador.usuarioId}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -27,10 +31,11 @@ export function VinculoSisnetsulModal({ operador, diretorio, fechar }: {
       setNomeSalvo(vinculo?.agenteNome ?? '');
       setCarregado(true);
     }).catch(falha => {
-      if (!controller.signal.aborted) setErro(erroSisnetsul(falha));
+      if (!controller.signal.aborted)
+        setErro(detalharErroRequisicao(falha, 'Não foi possível carregar o vínculo Sisnet.', rota, 'GET'));
     });
     return () => controller.abort();
-  }, [operador.usuarioId]);
+  }, [operador.usuarioId, rota]);
 
   const agente = diretorio.agentes.find(item => item.id === agenteId);
   const filas = diretorio.filas.filter(item => agente?.filas.includes(item.nome));
@@ -40,13 +45,13 @@ export function VinculoSisnetsulModal({ operador, diretorio, fechar }: {
   async function salvar(event: React.FormEvent) {
     event.preventDefault();
     if (!carregado || salvando || agenteInativo || filaInvalida) return;
-    setErro('');
+    setErro(null);
     setSalvando(true);
     try {
       await salvarVinculoSisnetsul(operador.usuarioId, agenteId, filaId);
       fechar();
     } catch (falha) {
-      setErro(erroSisnetsul(falha));
+      setErro(detalharErroRequisicao(falha, 'Não foi possível salvar o vínculo Sisnet.', rota, 'PUT'));
     } finally {
       setSalvando(false);
     }
@@ -61,7 +66,7 @@ export function VinculoSisnetsulModal({ operador, diretorio, fechar }: {
           <h2 id="vinculo-sisnetsul" className="font-semibold">Vínculo com Sisnet</h2>
           <p className="text-slate-500">{operador.nome}</p>
         </div>
-        {erro && <p role="alert" className="text-rose-700 dark:text-rose-300">{erro}</p>}
+        {erro && <ErroRequisicaoAviso erro={erro} />}
         {!carregado && !erro && <p role="status">Carregando vínculo…</p>}
         {carregado && (
           <>

@@ -5,7 +5,6 @@ import {
   Clock,
   TrendingUp,
   Loader2,
-  AlertCircle,
   RefreshCw,
   ArrowUpRight,
   ExternalLink,
@@ -14,7 +13,9 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { VinculoSisnetsulModal } from '../components/Usuarios/VinculoSisnetsulModal';
-import { obterDiretorioSisnetsul, erroSisnetsul, type SisnetsulDiretorio } from '../services/sisnetsulService';
+import { obterDiretorioSisnetsul, ROTA_SISNETSUL, type SisnetsulDiretorio } from '../services/sisnetsulService';
+import { ErroRequisicaoAviso } from '../components/Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../components/Erros/erroRequisicao';
 import { listarUsuarios } from '../services/usuariosService';
 import type { UsuarioDto, UsuarioResumoDto } from '../services/usuariosService';
 import { formatCurrency } from '../utils';
@@ -52,14 +53,17 @@ export const UsuariosPage: React.FC = () => {
   const admin = user?.isAdmin === true;
   const [diretorioSisnetsul, setDiretorioSisnetsul] = useState<SisnetsulDiretorio | null>(null);
   const [operadorSisnetsul, setOperadorSisnetsul] = useState<UsuarioDto | null>(null);
-  const [erroSisnet, setErroSisnet] = useState('');
+  const [erroSisnet, setErroSisnet] = useState<ErroRequisicao | null>(null);
 
   useEffect(() => {
     if (!admin) return;
     const controller = new AbortController();
     obterDiretorioSisnetsul(controller.signal)
       .then(dados => { if (!controller.signal.aborted) setDiretorioSisnetsul(dados); })
-      .catch(falha => { if (!controller.signal.aborted) setErroSisnet(erroSisnetsul(falha)); });
+      .catch(falha => {
+        if (!controller.signal.aborted)
+          setErroSisnet(detalharErroRequisicao(falha, 'Não foi possível acessar a integração Sisnetsul.', ROTA_SISNETSUL, 'GET'));
+      });
     return () => controller.abort();
   }, [admin]);
   const [busca, setBusca]           = useState('');
@@ -67,7 +71,7 @@ export const UsuariosPage: React.FC = () => {
   const [usuarios, setUsuarios]     = useState<UsuarioDto[]>([]);
   const [total, setTotal]           = useState(0);
   const [carregando, setCarregando] = useState(false);
-  const [erro, setErro]             = useState<string | null>(null);
+  const [erro, setErro]             = useState<ErroRequisicao | null>(null);
   const [resumo, setResumo] = useState<UsuarioResumoDto>({
     posicoesEmAberto: 0,
     posicoesRecuperadas: 0,
@@ -97,11 +101,8 @@ export const UsuariosPage: React.FC = () => {
         posicoesRecuperadas: 0,
         recuperadoNoMes: 0,
       });
-    } catch (err: any) {
-      setErro(
-        err?.response?.data?.message ??
-          'Falha ao carregar usuários. Verifique a conexão com a API.'
-      );
+    } catch (falha) {
+      setErro(detalharErroRequisicao(falha, 'Não foi possível carregar os usuários.', '/api/users', 'GET'));
     } finally {
       setCarregando(false);
     }
@@ -111,7 +112,7 @@ export const UsuariosPage: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-6 max-w-6xl mx-auto">
-      {admin && erroSisnet && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{erroSisnet}</p>}
+      {admin && erroSisnet && <ErroRequisicaoAviso erro={erroSisnet} />}
       {admin && diretorioSisnetsul?.ativo && operadorSisnetsul && (
         <VinculoSisnetsulModal key={operadorSisnetsul.usuarioId} operador={operadorSisnetsul}
           diretorio={diretorioSisnetsul} fechar={() => setOperadorSisnetsul(null)} />
@@ -222,11 +223,8 @@ export const UsuariosPage: React.FC = () => {
 
       {/* ── Erro ── */}
       {erro && (
-        <div className="flex items-start gap-3 rounded-xl bg-rose-50 border border-rose-200 dark:border-rose-800 p-4">
-          <AlertCircle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
-          <div className="flex-1">
-            <p className="text-sm font-medium text-rose-800 dark:text-rose-300">{erro}</p>
-          </div>
+        <div className="space-y-2">
+          <ErroRequisicaoAviso erro={erro} />
           <button
             onClick={carregar}
             className="flex items-center gap-1 text-xs font-medium text-rose-600 hover:text-rose-800 transition-colors cursor-pointer"
