@@ -251,12 +251,6 @@ export async function prepararDisparoWhatsApp(
   return data;
 }
 
-export async function obterNegocioWhatsAppDoContato(clienteId: string, signal: AbortSignal) {
-  const { data, status } = await api.get<{ publicId: string; referencia?: string }>(
-    `/api/whatsapp/contatos/${encodeURIComponent(clienteId)}/negocio`, { signal });
-  return status === 204 ? null : data;
-}
-
 export async function criarDisparoWhatsApp(
   payload: CriarDisparoWhatsAppPayload,
 ): Promise<WhatsAppDisparoResumoDto> {

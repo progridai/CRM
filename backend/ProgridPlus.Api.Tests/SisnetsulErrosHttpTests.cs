@@ -224,31 +224,6 @@ public sealed class SisnetsulErrosHttpTests
         Assert.Equal(agenteAtivo ? new WhatsAppServico.AgenteParaVinculo("Agente Exemplo", filaValida) : null, agente);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task BuscaNegocioVisivelMaisRecenteDoContato(bool existeNegocio)
-    {
-        using var tabela = new DataTable();
-        tabela.Columns.Add("PublicId", typeof(Guid));
-        tabela.Columns.Add("Referencia", typeof(string));
-        var clienteId = Guid.NewGuid();
-        var negocioId = Guid.NewGuid();
-        if (existeNegocio) tabela.Rows.Add(negocioId, "DEMO");
-        await using var conexao = new ConexaoDeTeste(tabela, (sql, parametros) =>
-        {
-            Assert.Contains("cl.public_id = @clientePublicId AND n.ativo AND n.deleted_at IS NULL", sql);
-            Assert.Contains("AND NOT " + ProgridPlus.Api.Negocios.NegociosConsulta.NegocioOcultoSql, sql);
-            Assert.Contains("ORDER BY n.created_at DESC, n.id DESC", sql);
-            Assert.Contains("LIMIT 1", sql);
-            Assert.Equal(clienteId, parametros["clientePublicId"].Value);
-        });
-
-        var negocio = await WhatsAppServico.ConsultarNegocioDoContatoAsync(conexao, clienteId, default);
-
-        Assert.Equal(existeNegocio ? new WhatsAppNegocioContatoDto(negocioId, "DEMO") : null, negocio);
-    }
-
     private sealed class ConexaoDeTeste(DataTable tabela, Action<string, DbParameterCollection>? validar = null)
         : DbConnection
     {

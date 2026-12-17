@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronDown, ChevronLeft, Trash2 } from 'lucide-react';
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
 import type { QuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
-import { AtalhoTelefoneWhatsApp } from '../WhatsApp/AtalhoTelefoneWhatsApp';
+import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
 import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
@@ -19,7 +19,7 @@ interface KanbanBoardProps {
   onGerenciarEtiqueta: (negocio: NegocioDto) => void;
   onDropCard: (negocioPublicIds: string[], novaEtapaCodigo: string) => void;
   onOpenQuickActivitiesManager: () => void;
-  onOpenWhatsApp: (negocio: NegocioDto, telefone?: string) => void;
+  onOpenWhatsApp: (negocio: NegocioDto) => void;
   onAtividadeRegistrada?: () => void;
   sortMode: NegociosSort;
 }
@@ -121,6 +121,7 @@ function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: 
 }
 
 export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+  const { getWhatsAppLink } = useWhatsAppLink();
   const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[] | null>(null);
@@ -522,15 +523,20 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                 {primeiro.nomeCliente}
                               </h3>
                               {primeiro.telefonePrincipal && !primeiro.oculto ? (
-                                <AtalhoTelefoneWhatsApp telefone={primeiro.telefonePrincipal}
-                                  aoEnviar={telefone => onOpenWhatsApp(primeiro, telefone)}
+                                <a
+                                  href={getWhatsAppLink(primeiro.telefonePrincipal)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(event) => event.stopPropagation()}
                                   className="group/phone mt-0.5 inline-flex max-w-full items-center gap-1.5 rounded px-1 py-0.5 -ml-1 text-[11px] font-medium tracking-tight text-slate-500 transition-all hover:bg-emerald-50/80 hover:text-emerald-600 dark:text-slate-400 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400"
+                                  title="Conversar no WhatsApp"
+                                  aria-label={`Conversar com ${primeiro.nomeCliente} no WhatsApp pelo número ${primeiro.telefonePrincipal}`}
                                 >
                                   <span className="truncate">{primeiro.telefonePrincipal}</span>
                                   <span className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#25D366] text-white opacity-0 shadow-2xs transition-all duration-150 group-hover/phone:scale-110 group-hover/phone:bg-[#20bd5a] group-hover/phone:opacity-100 group-focus-visible/phone:opacity-100">
                                     <MessageCircle className="h-2.5 w-2.5 fill-white/30 text-white" strokeWidth={2.4} />
                                   </span>
-                                </AtalhoTelefoneWhatsApp>
+                                </a>
                               ) : (
                                 <div className="mt-0.5 truncate text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400">
                                   {primeiro.telefonePrincipal || 'Telefone não informado'}

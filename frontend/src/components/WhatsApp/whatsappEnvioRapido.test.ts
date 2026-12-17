@@ -37,13 +37,3 @@ test('envio rápido exige ao menos um número marcado e explica quando não há 
   assert.match(bloqueioDestinatarioRapido([principal], 0) ?? '', /Marque pelo menos um número/);
   assert.match(bloqueioDestinatarioRapido([principal], 11) ?? '', /até 10 números/);
 });
-
-test('o atalho seleciona somente o telefone clicado depois de normalizar DDI e DDD', () => {
-  assert.deepEqual(telefonesMarcados([principal, outro], null, '(55) 90000-0002'), [{ id: 2, numero: outro.numero }]);
-  assert.deepEqual(telefonesMarcados([principal, outro], null, '+55 55 90000-0002'), [{ id: 2, numero: outro.numero }]);
-});
-
-test('o atalho não substitui um número ausente ou impedido de receber pelo principal', () => {
-  assert.deepEqual(telefonesMarcados([principal], null, outro.numero), []);
-  assert.deepEqual(telefonesMarcados([principal, { ...outro, motivo: 'Indisponível' }], null, outro.numero), []);
-});

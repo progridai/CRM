@@ -30,15 +30,6 @@ public sealed class WhatsAppController(
         return Ok(await diretorio.ObterAcessoDisparoAsync(operadorId, ct));
     }
 
-    [HttpGet("contatos/{clientePublicId:guid}/negocio")]
-    public async Task<ActionResult<WhatsAppNegocioContatoDto>> ObterNegocioDoContato(Guid clientePublicId, CancellationToken ct)
-    {
-        var negocio = await whatsAppServico.ObterNegocioDoContatoAsync(clientePublicId, ct);
-        if (negocio is null) return NoContent();
-
-        return Ok(negocio);
-    }
-
     [HttpGet("templates")]
     public async Task<ActionResult<IReadOnlyList<WhatsAppTemplateDto>>> ListarTemplates(CancellationToken ct)
     {

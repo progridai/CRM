@@ -2,8 +2,6 @@ using ProgridPlus.Api.Infraestrutura;
 
 namespace ProgridPlus.Api.WhatsApp;
 
-public sealed record WhatsAppNegocioContatoDto(Guid PublicId, string? Referencia);
-
 public sealed record WhatsAppAtalhoConfiguracaoDto(
     bool Ativo,
     string Canal);

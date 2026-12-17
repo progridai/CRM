@@ -49,7 +49,7 @@ export const NegociosPage: React.FC = () => {
   const [negocioAbertoId, setNegocioAbertoId] = useState<string | null>(null);
   const [carteiraCliente, setCarteiraCliente] = useState<{ alvoId: string; itens: NegocioDto[] }>();
   const [quickActivitiesOpen, setQuickActivitiesOpen] = useState(false);
-  const [envioWhatsApp, setEnvioWhatsApp] = useState<{ negocio: NegocioDto; telefone?: string } | null>(null);
+  const [negocioWhatsApp, setNegocioWhatsApp] = useState<NegocioDto | null>(null);
   const [filtrosEscolhidos, setFiltrosEscolhidos] = useState<Partial<NegociosFilters>>({});
   const filters = resolverFiltrosNegocios(catalogoMeses ?? [], filtrosEscolhidos);
   const mesEscolhido = catalogoMeses ? filters.mesCobranca : null;
@@ -273,7 +273,7 @@ export const NegociosPage: React.FC = () => {
           onDropCard={handleDropCards}
           atalhos={atalhos}
           onOpenQuickActivitiesManager={() => setQuickActivitiesOpen(true)}
-          onOpenWhatsApp={(negocio, telefone) => setEnvioWhatsApp({ negocio, telefone })}
+          onOpenWhatsApp={setNegocioWhatsApp}
           onAtividadeRegistrada={carregarDados}
           sortMode={ordenacaoDaVista}
         />
@@ -332,12 +332,11 @@ export const NegociosPage: React.FC = () => {
         onClose={() => setQuickActivitiesOpen(false)} 
       />
 
-      {envioWhatsApp && (
+      {negocioWhatsApp && (
         <WhatsAppEnvioRapidoModal
-          key={envioWhatsApp.negocio.publicId}
-          negocio={envioWhatsApp.negocio}
-          telefoneInicial={envioWhatsApp.telefone}
-          onClose={() => setEnvioWhatsApp(null)}
+          key={negocioWhatsApp.publicId}
+          negocio={negocioWhatsApp}
+          onClose={() => setNegocioWhatsApp(null)}
           onCompleted={() => void carregarDados()}
         />
       )}

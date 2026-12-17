@@ -1,30 +1,11 @@
 using System.Data.Common;
 using Dapper;
 using Npgsql;
-using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.WhatsApp;
 
 public sealed partial class WhatsAppServico
 {
-    public async Task<WhatsAppNegocioContatoDto?> ObterNegocioDoContatoAsync(Guid clientePublicId, CancellationToken ct)
-    {
-        await using var conn = new NpgsqlConnection(_connectionString);
-        return await ConsultarNegocioDoContatoAsync(conn, clientePublicId, ct);
-    }
-
-    internal static Task<WhatsAppNegocioContatoDto?> ConsultarNegocioDoContatoAsync(
-        DbConnection conn, Guid clientePublicId, CancellationToken ct) =>
-        conn.QuerySingleOrDefaultAsync<WhatsAppNegocioContatoDto>(new CommandDefinition($"""
-            SELECT n.public_id AS PublicId, n.referencia AS Referencia
-            FROM crm.negocio n
-            JOIN cadastro.cliente cl ON cl.id = n.cliente_id
-            WHERE cl.public_id = @clientePublicId AND n.ativo AND n.deleted_at IS NULL
-              AND NOT {NegociosConsulta.NegocioOcultoSql}
-            ORDER BY n.created_at DESC, n.id DESC
-            LIMIT 1
-            """, new { clientePublicId }, cancellationToken: ct));
-
     public async Task<SisnetsulVinculo?> ObterVinculoSisnetsulAsync(long operadorId, CancellationToken ct)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
