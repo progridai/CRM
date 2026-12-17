@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   listarOperadoresSisnetsul, ROTA_OPERADORES_SISNETSUL, salvarVinculoSisnetsul,
   type SisnetsulDiretorio, type SisnetsulFila, type SisnetsulOperador,
@@ -13,7 +13,6 @@ export function SisnetsulOperadores({ diretorio, filaPadrao }: { diretorio: Sisn
   const [operadores, setOperadores] = useState<SisnetsulOperador[] | null>(null);
   const [somenteSemVinculo, setSomenteSemVinculo] = useState(false);
   const [erro, setErro] = useState<ErroRequisicao | null>(null);
-  const [aviso, setAviso] = useState('');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -27,12 +26,11 @@ export function SisnetsulOperadores({ diretorio, filaPadrao }: { diretorio: Sisn
   }, []);
 
   const agentesAtivos = new Set(diretorio.agentes.map(agente => agente.id));
-  const exibidos = operadores?.filter(item =>
-    !somenteSemVinculo || item.agenteId === null || !agentesAtivos.has(item.agenteId));
+  const temVinculoAtivo = (item: SisnetsulOperador) => item.agenteId !== null && agentesAtivos.has(item.agenteId);
+  const temExibidos = operadores?.some(item => !somenteSemVinculo || !temVinculoAtivo(item));
 
   function registrarSalvo(operador: SisnetsulOperador) {
     setOperadores(anteriores => anteriores?.map(item => item.usuarioId === operador.usuarioId ? operador : item) ?? null);
-    setAviso(`Vínculo atualizado para ${operador.nome || operador.login}.`);
   }
 
   return (
@@ -43,20 +41,22 @@ export function SisnetsulOperadores({ diretorio, filaPadrao }: { diretorio: Sisn
         <input type="checkbox" checked={somenteSemVinculo} onChange={evento => setSomenteSemVinculo(evento.target.checked)} />
         Somente sem vínculo
       </label>
-      {aviso && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-300">{aviso}</p>}
       {erro && <ErroRequisicaoAviso erro={erro} />}
       {!operadores && !erro && <p role="status" className="text-sm text-slate-500">Carregando usuários…</p>}
-      {exibidos?.length === 0 && <p className="text-sm text-slate-500">Nenhum usuário encontrado.</p>}
-      {!!exibidos?.length && (
-        <div className="overflow-x-auto">
+      {operadores && !temExibidos && <p className="text-sm text-slate-500">Nenhum usuário encontrado.</p>}
+      {operadores && (
+        <div className="overflow-x-auto" hidden={!temExibidos}>
           <table className="w-full min-w-[630px] table-fixed text-left text-sm">
             <thead className="bg-slate-50 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              <tr>{['Usuário do Progrid+', 'Agente Sisnetsul', 'Fila do disparo', 'Ação'].map(titulo =>
-                <th key={titulo} scope="col" className={titulo === 'Ação' ? 'w-24 p-2' : 'p-2'}>{titulo}</th>)}</tr>
+              <tr>{['Usuário do Progrid+', 'Agente Sisnetsul', 'Fila do disparo', 'Status'].map(titulo =>
+                <th key={titulo} scope="col" className={titulo === 'Status' ? 'w-24 p-2' : 'p-2'}>{titulo}</th>)}</tr>
             </thead>
-            {exibidos.map(operador => <LinhaOperador key={operador.usuarioId}
-              operador={operador} diretorio={diretorio} filaPadrao={filaPadrao}
-              vinculoAtivo={operador.agenteId !== null && agentesAtivos.has(operador.agenteId)} aoSalvar={registrarSalvo} />)}
+            {operadores.map(operador => {
+              const vinculoAtivo = temVinculoAtivo(operador);
+              return <LinhaOperador key={operador.usuarioId}
+                operador={operador} diretorio={diretorio} filaPadrao={filaPadrao}
+                vinculoAtivo={vinculoAtivo} oculto={somenteSemVinculo && vinculoAtivo} aoSalvar={registrarSalvo} />;
+            })}
           </table>
         </div>
       )}
@@ -64,48 +64,59 @@ export function SisnetsulOperadores({ diretorio, filaPadrao }: { diretorio: Sisn
   );
 }
 
-function LinhaOperador({ operador, diretorio, filaPadrao, vinculoAtivo, aoSalvar }: {
+function LinhaOperador({ operador, diretorio, filaPadrao, vinculoAtivo, oculto, aoSalvar }: {
   operador: SisnetsulOperador;
   diretorio: SisnetsulDiretorio;
   filaPadrao?: SisnetsulFila;
   vinculoAtivo: boolean;
+  oculto: boolean;
   aoSalvar: (operador: SisnetsulOperador) => void;
 }) {
-  const [agenteId, setAgenteId] = useState(operador.agenteId);
-  const [filaId, setFilaId] = useState(operador.filaId);
-  const [salvando, setSalvando] = useState(false);
+  const [pendente, setPendente] = useState<Pick<SisnetsulOperador, 'agenteId' | 'filaId'> | null>(null);
+  const [salvo, setSalvo] = useState(false);
   const [erro, setErro] = useState<ErroRequisicao | null>(null);
+  const requisicaoEmCurso = useRef(false);
+  const { agenteId, filaId } = pendente ?? operador;
   const agente = diretorio.agentes.find(item => item.id === agenteId);
   const filas = filasDoAgente(diretorio.filas, agente);
   const filaValida = filaId === null || filas.some(fila => fila.id === filaId);
-  const alterado = agenteId !== operador.agenteId || filaId !== operador.filaId;
   const nome = operador.nome || operador.login;
+
+  useEffect(() => {
+    if (!salvo) return;
+    const timer = window.setTimeout(() => setSalvo(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [salvo]);
 
   function trocarAgente(valor: string) {
     const id = valor ? Number(valor) : null;
-    setAgenteId(id);
     const novoAgente = diretorio.agentes.find(item => item.id === id);
-    if (!filasDoAgente(diretorio.filas, novoAgente).some(fila => fila.id === filaId)) setFilaId(null);
-    setErro(null);
+    const novaFila = filasDoAgente(diretorio.filas, novoAgente).some(fila => fila.id === filaId) ? filaId : null;
+    void salvar(id, novaFila);
   }
 
-  async function salvar() {
-    if (salvando || !alterado || !filaValida || (agenteId !== null && !agente)) return;
-    setSalvando(true);
+  async function salvar(novoAgenteId: number | null, novaFilaId: number | null) {
+    if (requisicaoEmCurso.current || (novoAgenteId === operador.agenteId && novaFilaId === operador.filaId)) return;
+    const novoAgente = diretorio.agentes.find(item => item.id === novoAgenteId);
+    requisicaoEmCurso.current = true;
+    setPendente({ agenteId: novoAgenteId, filaId: novaFilaId });
+    setSalvo(false);
     setErro(null);
     try {
-      await salvarVinculoSisnetsul(operador.usuarioId, agenteId, filaId);
-      aoSalvar({ ...operador, agenteId, agenteNome: agente?.nome ?? null, filaId });
+      await salvarVinculoSisnetsul(operador.usuarioId, novoAgenteId, novaFilaId);
+      aoSalvar({ ...operador, agenteId: novoAgenteId, agenteNome: novoAgente?.nome ?? null, filaId: novaFilaId });
+      setSalvo(true);
     } catch (falha) {
       setErro(detalharErroRequisicao(falha, 'Não foi possível salvar o vínculo com a Sisnetsul.',
         `${ROTA_OPERADORES_SISNETSUL}/${operador.usuarioId}`, 'PUT'));
     } finally {
-      setSalvando(false);
+      setPendente(null);
+      requisicaoEmCurso.current = false;
     }
   }
 
   return (
-    <tbody className="border-b border-slate-100 dark:border-slate-800">
+    <tbody hidden={oculto} className="border-b border-slate-100 dark:border-slate-800">
       <tr>
         <th scope="row" className="p-2 align-middle">
           <span className="block break-words font-semibold">{nome}</span>
@@ -116,7 +127,7 @@ function LinhaOperador({ operador, diretorio, filaPadrao, vinculoAtivo, aoSalvar
         </th>
         <td className="p-2">
           <select aria-label={`Agente Sisnetsul de ${nome}`} className={classeSelect}
-            value={agenteId ?? ''} disabled={salvando} onChange={evento => trocarAgente(evento.target.value)}>
+            value={agenteId ?? ''} disabled={!!pendente} onChange={evento => trocarAgente(evento.target.value)}>
             <option value="">Sem agente</option>
             {!agente && agenteId !== null && <option value={agenteId} disabled>{operador.agenteNome || 'Agente'} (indisponível)</option>}
             {diretorio.agentes.map(item => <option key={item.id} value={item.id}>{item.nome}</option>)}
@@ -124,21 +135,17 @@ function LinhaOperador({ operador, diretorio, filaPadrao, vinculoAtivo, aoSalvar
         </td>
         <td className="p-2">
           <select aria-label={`Fila de ${nome}`} className={classeSelect}
-            value={filaId ?? ''} disabled={salvando || !agente} onChange={evento => {
-              setFilaId(evento.target.value ? Number(evento.target.value) : null);
-              setErro(null);
-            }}>
+            value={filaId ?? ''} disabled={!!pendente || !agente}
+            onChange={evento => void salvar(agenteId, evento.target.value ? Number(evento.target.value) : null)}>
             <option value="">{filaPadrao ? `${filaPadrao.nome} (padrão)` : 'Sem fila padrão configurada'}</option>
             {!filaValida && <option value={filaId ?? ''} disabled>Fila salva indisponível</option>}
             {filas.map(fila => <option key={fila.id} value={fila.id}>{fila.nome}</option>)}
           </select>
         </td>
         <td className="p-2">
-          <button type="button" aria-label={`Salvar vínculo de ${nome}`} onClick={() => void salvar()}
-            disabled={salvando || !alterado || !filaValida || (agenteId !== null && !agente)}
-            className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
-            {salvando ? 'Salvando…' : 'Salvar'}
-          </button>
+          <span role="status" className={salvo ? 'text-xs text-emerald-700 dark:text-emerald-300' : 'text-xs text-slate-500'}>
+            {pendente ? 'Salvando…' : salvo ? 'Salvo ✓' : ''}
+          </span>
         </td>
       </tr>
       {erro && <tr><td colSpan={4} className="px-2 pb-2"><ErroRequisicaoAviso erro={erro} /></td></tr>}
