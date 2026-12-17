@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Dapper;
 using Npgsql;
 
@@ -36,15 +37,10 @@ public sealed partial class WhatsAppServico
         }
         else
         {
-            var agente = await conn.QuerySingleOrDefaultAsync<SisnetsulAgente>(new CommandDefinition("""
-                SELECT id_externo AS Id, nome AS Nome, filas AS Filas
-                FROM crm.sisnetsul_agente WHERE id_externo = @AgenteId AND ativo
-                """, new { pedido.AgenteId }, tx, cancellationToken: ct))
+            var agente = await ConsultarAgenteParaVinculoAsync(conn, tx, pedido.AgenteId.Value, pedido.FilaId, ct)
                 ?? throw new ArgumentException("Selecione um agente ativo da Sisnetsul.");
 
-            if (pedido.FilaId is { } filaId && !await conn.ExecuteScalarAsync<bool>(new CommandDefinition("""
-                SELECT EXISTS (SELECT 1 FROM crm.sisnetsul_fila WHERE id_externo = @filaId AND ativo AND nome = ANY(@Filas))
-                """, new { filaId, agente.Filas }, tx, cancellationToken: ct)))
+            if (!agente.FilaValida)
                 throw new ArgumentException("Selecione uma fila ativa que pertença ao agente Sisnetsul vinculado.");
 
             await conn.ExecuteAsync(new CommandDefinition("""
@@ -52,11 +48,24 @@ public sealed partial class WhatsAppServico
                 VALUES (@operadorId, @Id, @Nome, @FilaId)
                 ON CONFLICT (operador_id) DO UPDATE SET agente_id = excluded.agente_id,
                     agente_nome = excluded.agente_nome, fila_id = excluded.fila_id
-                """, new { operadorId, agente.Id, agente.Nome, pedido.FilaId }, tx, cancellationToken: ct));
+                """, new { operadorId, Id = pedido.AgenteId.Value, agente.Nome, pedido.FilaId }, tx, cancellationToken: ct));
         }
 
         await tx.CommitAsync(ct);
     }
+
+    internal static Task<AgenteParaVinculo?> ConsultarAgenteParaVinculoAsync(
+        DbConnection conn, DbTransaction? tx, long agenteId, long? filaId, CancellationToken ct) =>
+        conn.QuerySingleOrDefaultAsync<AgenteParaVinculo>(new CommandDefinition("""
+            SELECT a.nome AS Nome, (@filaId IS NULL OR EXISTS (
+                SELECT 1 FROM crm.sisnetsul_fila f
+                WHERE f.id_externo = @filaId AND f.ativo AND f.nome = ANY(a.filas)
+            )) AS FilaValida
+            FROM crm.sisnetsul_agente a
+            WHERE a.id_externo = @agenteId AND a.ativo
+            """, new { agenteId, filaId }, tx, cancellationToken: ct));
+
+    internal sealed record AgenteParaVinculo(string Nome, bool FilaValida);
 
     private static async Task<WhatsAppConfiguracaoInterna> AplicarRoteamentoSisnetsulAsync(
         NpgsqlConnection conn, WhatsAppConfiguracaoInterna config, long operadorId, CancellationToken ct)

@@ -197,6 +197,33 @@ public sealed class SisnetsulErrosHttpTests
         Assert.Equal(new SisnetsulAcessoDisparoDto(ativo, vinculado), acesso);
     }
 
+    [Theory]
+    [InlineData(null, true, true)]
+    [InlineData(12L, true, true)]
+    [InlineData(12L, true, false)]
+    [InlineData(null, false, false)]
+    public async Task MaterializaAgenteDoVinculoSemProjetarArrayDeFilas(long? filaId, bool agenteAtivo, bool filaValida)
+    {
+        using var tabela = new DataTable();
+        tabela.Columns.Add("Nome", typeof(string));
+        tabela.Columns.Add("FilaValida", typeof(bool));
+        if (agenteAtivo) tabela.Rows.Add("Agente Exemplo", filaValida);
+        await using var conexao = new ConexaoDeTeste(tabela, (sql, parametros) =>
+        {
+            Assert.Contains("f.ativo AND f.nome = ANY(a.filas)", sql);
+            Assert.Contains("@filaId IS NULL OR EXISTS", sql);
+            Assert.Contains("a.id_externo = @agenteId AND a.ativo", sql);
+            Assert.DoesNotContain("AS Filas", sql);
+            Assert.Equal(9L, parametros["agenteId"].Value);
+            Assert.Equal((object?)filaId ?? DBNull.Value, parametros["filaId"].Value);
+            Assert.Equal(DbType.Int64, parametros["filaId"].DbType);
+        });
+
+        var agente = await WhatsAppServico.ConsultarAgenteParaVinculoAsync(conexao, null, 9, filaId, default);
+
+        Assert.Equal(agenteAtivo ? new WhatsAppServico.AgenteParaVinculo("Agente Exemplo", filaValida) : null, agente);
+    }
+
     private sealed class ConexaoDeTeste(DataTable tabela, Action<string, DbParameterCollection>? validar = null)
         : DbConnection
     {
