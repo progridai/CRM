@@ -218,6 +218,35 @@ public class NegociosController : ControllerBase
         }
     }
 
+    [HttpPatch("{publicId:guid}/ocultar")]
+    [Authorize(Policy = "Administrador")]
+    public async Task<IActionResult> Ocultar(Guid publicId, [FromBody] OcultarNegocioCommand cmd, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioLogadoId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        try
+        {
+            return await _comando.OcultarAsync(publicId, cmd, usuarioLogadoId, ct)
+                ? NoContent() : NotFound(new { message = "Negócio não encontrado." });
+        }
+        catch (ArgumentException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message });
+        }
+    }
+
+    [HttpPatch("{publicId:guid}/reexibir")]
+    [Authorize(Policy = "Administrador")]
+    public async Task<IActionResult> Reexibir(Guid publicId, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioLogadoId)
+            return StatusCode(500, new { message = "Contexto de usuário não disponível." });
+
+        return await _comando.ReexibirAsync(publicId, usuarioLogadoId, ct)
+            ? NoContent() : NotFound(new { message = "Negócio não encontrado." });
+    }
+
     [HttpPatch("{publicId:guid}/notas")]
     public async Task<IActionResult> AlterarNotas(
         [FromRoute] Guid publicId,

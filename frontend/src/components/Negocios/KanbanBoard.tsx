@@ -11,7 +11,7 @@ import type { NegociosSort } from '../../types';
 import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 import { agruparAtividades } from './agrupamentoAtividades';
 import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
-import { detalhesRespostaSisnetsul, linkConversaSisnetsul } from './alertasSisnetsul';
+import { alertaMaisRecenteDoGrupo, compararRespostasSisnetsul, detalhesRespostaSisnetsul, linkConversaSisnetsul } from './alertasSisnetsul';
 import type { SisnetsulAlerta } from '../../services/sisnetsulAlertasService';
 
 interface KanbanBoardProps {
@@ -154,6 +154,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
     primeiroMesRecente = ano * 12 + mes - 1 - 2;
   }
 
+  const alertasParaOrdenar = sortMode === 'respostas-desc' ? alertasPorNegocio : null;
   const colunas = useMemo(() => {
     const porEtapa = new Map<string, { clientes: Map<string, NegocioDto[]>; totalValor: number; quantidade: number }>();
     for (const negocio of negocios) {
@@ -176,6 +177,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
         chave: `${codigo}|${cliente}`,
         grupo: grupo.sort((a, b) => a.competenciaAno - b.competenciaAno || a.competenciaMes - b.competenciaMes),
         totalGrupo: grupo.reduce((total, item) => total + item.valor, 0),
+        alertaParaOrdenacao: alertasParaOrdenar ? alertaMaisRecenteDoGrupo(grupo, alertasParaOrdenar) : undefined,
         competenciasAntigas: ordenarPorCompetencias ? resumirCompetenciasAntigas(grupo, primeiroMesRecente) : null,
       }));
       grupos.sort((a, b) => {
@@ -186,11 +188,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
           if (porCompetencias) return porCompetencias;
         }
         const porQuantidade = sortMode === 'parcelas-desc' ? b.grupo.length - a.grupo.length : 0;
-        return porQuantidade || direcao * compararNomes(a.grupo[0].nomeCliente, b.grupo[0].nomeCliente);
+        const porResposta = compararRespostasSisnetsul(a.alertaParaOrdenacao, b.alertaParaOrdenacao);
+        return porResposta || porQuantidade || direcao * compararNomes(a.grupo[0].nomeCliente, b.grupo[0].nomeCliente);
       });
       return [codigo, { grupos, totalValor: coluna.totalValor, quantidade: coluna.quantidade }] as const;
     }));
-  }, [negocios, etapas, sortMode, primeiroMesRecente]);
+  }, [negocios, etapas, sortMode, primeiroMesRecente, alertasParaOrdenar]);
 
   const atividadesAgrupadas = useMemo(() => groupAtividades ? agruparAtividades(groupAtividades) : null, [groupAtividades]);
   useEffect(() => () => consultaAtividades.current?.abort(), []);
@@ -411,14 +414,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                       Nenhum negócio
                     </span>
                   </div>
-                ) : grupos.slice(0, limite).map(({ chave, grupo, totalGrupo }) => {
+                ) : grupos.slice(0, limite).map(({ chave, grupo, totalGrupo, alertaParaOrdenacao }) => {
                       const totalAtividades = grupo.reduce((acc, n) => acc + (n.atividadesCount || 0), 0);
                       const primeiro = grupo[0];
-                      const alerta = grupo.reduce<SisnetsulAlerta | undefined>((maisRecente, negocio) => {
-                        const pendente = alertasPorNegocio.get(negocio.publicId);
-                        return pendente && (!maisRecente || new Date(pendente.ocorridoEm) > new Date(maisRecente.ocorridoEm))
-                          ? pendente : maisRecente;
-                      }, undefined);
+                      const alerta = alertasParaOrdenar ? alertaParaOrdenacao : alertaMaisRecenteDoGrupo(grupo, alertasPorNegocio);
                       const telefonePrincipal = primeiro.telefonePrincipal;
                       const telefoneDoCartao = alerta && alerta.numero !== normalizarTelefoneWhatsApp(telefonePrincipal ?? '')
                         ? alerta.numero.slice(2) : telefonePrincipal;
@@ -563,7 +562,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                     {primeiro.telefonePrincipal || 'Telefone não informado'}
                                   </div>
                                 )}
-                                {alerta && (
+                                {alerta && !primeiro.oculto && (
                                   <a href={conversaAlerta} target="_blank" rel="noopener noreferrer"
                                     onClick={marcarAlertaVisto}
                                     onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}

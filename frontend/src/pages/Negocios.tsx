@@ -81,7 +81,7 @@ export const NegociosPage: React.FC = () => {
   const negociosCliente = selectedNegocio
     ? itensCliente.filter(negocio => Boolean(negocio.oculto) === Boolean(selectedNegocio.oculto))
     : SEM_NEGOCIOS;
-  const ordenacaoDoKanban = sortMode === 'parcelas-desc' || sortMode === 'competencias-antigas-desc';
+  const ordenacaoDoKanban = sortMode === 'parcelas-desc' || sortMode === 'competencias-antigas-desc' || sortMode === 'respostas-desc';
   const ordenacaoDaVista = viewMode === 'list' && ordenacaoDoKanban ? 'name-asc' : sortMode;
   const chaveVisualizacao = JSON.stringify([filtrosAplicados, ordenacaoDaVista]);
 
@@ -319,6 +319,7 @@ export const NegociosPage: React.FC = () => {
           isOpen
           negocio={selectedNegocio}
           negociosCliente={negociosCliente}
+          negociosAtivosCliente={itensCliente}
           mesCobrancaDaTela={filtrosAplicados.mesCobranca}
           etapas={etapas}
           onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); }}

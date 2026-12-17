@@ -35,6 +35,32 @@ export interface Versao {
 export const historicoVersoes: Versao[] = [
   {
     data: '2026-12-17',
+    titulo: 'Negócios ocultos e respostas em destaque',
+    itens: [
+      {
+        categoria: 'novidade',
+        titulo: 'Oculte negócios pela ficha',
+        texto: 'Administradores podem abrir Dados Operacionais na ficha do negócio e clicar em Visibilidade → Ocultar. Antes de confirmar, confira o período de cobrança, o valor do negócio e o total dos negócios ativos do cliente. Você pode ocultar só esse negócio ou todos os negócios ativos do cliente. Informar o motivo é opcional. Os negócios ocultos saem do Kanban principal e dos Indicadores e ficam bloqueados para envios de WhatsApp e SMS. A ação fica registrada no histórico, e os negócios continuam ocultos mesmo após novas importações. Para restaurá-los, use o filtro Ocultos e clique em Reexibir.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-17/ocultar-visibilidade.png',
+            legenda: 'Na ficha do negócio, abra Dados Operacionais e clique em Visibilidade → Ocultar.',
+          },
+          {
+            src: '/versoes/2026-12-17/ocultar-modal.png',
+            legenda: 'Confira o período de cobrança e os valores antes de ocultar um negócio ou todos os negócios ativos do cliente.',
+          },
+        ],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Veja primeiro quem respondeu no WhatsApp',
+        texto: 'No Kanban de Negócios, abra Ordenar e escolha “Responderam primeiro”. Em cada coluna, os cartões com respostas pendentes no WhatsApp ficam no topo, da resposta mais recente à mais antiga.',
+      },
+    ],
+  },
+  {
+    data: '2026-12-17',
     titulo: 'Alertas de resposta do WhatsApp',
     itens: [
       {

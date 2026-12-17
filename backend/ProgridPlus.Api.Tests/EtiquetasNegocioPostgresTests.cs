@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,6 +20,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using ProgridPlus.Api.Controllers;
 using ProgridPlus.Api.Data;
+using ProgridPlus.Api.Data.Migrations;
 using ProgridPlus.Api.Negocios;
 using ProgridPlus.Api.Seguranca;
 using ProgridPlus.Api.WhatsApp;
@@ -67,10 +69,11 @@ public sealed class EtiquetasNegocioPostgresTests
                 INSERT INTO crm.__efmigrationshistory
                 SELECT id, '10.0.12' FROM unnest(@anteriores::text[]) AS anterior(id);
                 """, new { anteriores });
-            await contexto.Database.MigrateAsync();
+            await contexto.Database.MigrateAsync("20261209130000_AdicionarExclusaoLogicaAtividade");
             var aplicadas = await contexto.Database.GetAppliedMigrationsAsync();
             Assert.Contains(migration, aplicadas);
             Assert.Contains(novosPadroes, aplicadas);
+            await ExecutarOperacoesAsync(db, new AdicionarOcultacaoManualNegocio().UpOperations);
             await using var app = await IniciarAsync(opcoes.ConnectionString);
             using var anonimo = app.GetTestClient();
             using var semAcesso = CriarCliente(app, "sem-acesso");
@@ -135,6 +138,7 @@ public sealed class EtiquetasNegocioPostgresTests
             }, historico);
             Assert.Equal(3, await db.ExecuteScalarAsync<int>("SELECT count(*) FROM crm.negocio_historico;"));
 
+            await ExecutarOperacoesAsync(db, new AdicionarOcultacaoManualNegocio().DownOperations);
             await contexto.Database.MigrateAsync(configuracaoIndicadores);
             Assert.DoesNotContain(novosPadroes, await contexto.Database.GetAppliedMigrationsAsync());
             await db.ExecuteAsync("""
@@ -142,7 +146,7 @@ public sealed class EtiquetasNegocioPostgresTests
                 SET nome = 'Quér cancelar', nome_normalizado = 'QUER CANCELAR', cor = 'verde'
                 WHERE public_id = @PublicId
                 """, new { querCancelar.PublicId });
-            await contexto.Database.MigrateAsync();
+            await contexto.Database.MigrateAsync("20261209130000_AdicionarExclusaoLogicaAtividade");
             Assert.Contains(novosPadroes, await contexto.Database.GetAppliedMigrationsAsync());
             var reprocessadas = await ListarCatalogo(usuario);
             Assert.Equal(8, reprocessadas.Length);
@@ -183,6 +187,29 @@ public sealed class EtiquetasNegocioPostgresTests
         await db.ExecuteAsync(SchemaInicialSql);
         try
         {
+            const string anterior = "20261217160000_ProcessarWebhookSisnetsul";
+            const string ocultacaoManual = "20261217170000_AdicionarOcultacaoManualNegocio";
+            var contextoOpcoes = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseNpgsql(opcoes.ConnectionString, pg => pg.MigrationsHistoryTable("__efmigrationshistory", "crm")).Options;
+            await using var contexto = new CrmDbContext(contextoOpcoes);
+            var anteriores = contexto.Database.GetMigrations().TakeWhile(id => id != ocultacaoManual).ToArray();
+            Assert.Equal(anterior, anteriores[^1]);
+            await db.ExecuteAsync("""
+                CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
+                INSERT INTO crm.__efmigrationshistory
+                SELECT id, '10.0.12' FROM unnest(@anteriores::text[]) AS anterior(id);
+                """, new { anteriores });
+
+            var migrador = contexto.GetService<IMigrator>();
+            await migrador.MigrateAsync(ocultacaoManual);
+            Assert.Contains(ocultacaoManual, await contexto.Database.GetAppliedMigrationsAsync());
+            await migrador.MigrateAsync(anterior);
+            Assert.DoesNotContain(ocultacaoManual, await contexto.Database.GetAppliedMigrationsAsync());
+            Assert.False(await db.ExecuteScalarAsync<bool>("""
+                SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'crm' AND table_name = 'negocio' AND column_name = 'ocultado_manualmente');
+                """));
+            await migrador.MigrateAsync(ocultacaoManual);
             await db.ExecuteAsync("""
                 ALTER TABLE crm.atividade ADD COLUMN deleted_at timestamptz;
                 CREATE TABLE crm.etiqueta_negocio (id bigint, public_id uuid, nome text, cor text);
@@ -380,6 +407,104 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(new[] { "2027-01", "2026-12", "2026-11" },
                 catalogo.GetProperty("meses").EnumerateArray().Select(m => m.GetString()));
             Assert.Equal("2027-01", catalogo.GetProperty("maisRecente").GetString());
+
+            using var admin = CriarCliente(app, "admin");
+            var rotaRetorno = $"{rota}/{retorno.PublicId}";
+            await db.ExecuteAsync("""
+                INSERT INTO core.pessoa (id, nome) VALUES (2, 'Outro cliente fictício');
+                INSERT INTO cadastro.cliente VALUES (2, gen_random_uuid(), 2);
+                INSERT INTO crm.negocio (id, cliente_id, referencia) VALUES (12, 2, 'outro-cliente');
+                """);
+
+            async Task Ocultar(string rotaNegocio, bool todos = false, string? motivo = null)
+            {
+                using var resposta = await admin.PatchAsJsonAsync(rotaNegocio + "/ocultar", new OcultarNegocioCommand(todos, motivo));
+                Assert.Equal(HttpStatusCode.NoContent, resposta.StatusCode);
+            }
+
+            async Task Reexibir(string rotaNegocio)
+            {
+                using var resposta = await admin.PatchAsync(rotaNegocio + "/reexibir", null);
+                Assert.Equal(HttpStatusCode.NoContent, resposta.StatusCode);
+            }
+
+            await Ocultar(rotaRetorno, motivo: "  Revisão administrativa  ");
+            var ocultado = Assert.Single((await Buscar("?recorte=ocultos"))!, n => n.OcultadoManualmente);
+            Assert.Equal(retorno.PublicId, ocultado.PublicId);
+            Assert.Equal("Revisão administrativa", ocultado.MotivoOcultacao);
+            Assert.Equal(2L, ocultado.OcultadoPor);
+            Assert.Equal("Admin Teste", ocultado.NomeOcultadoPor);
+            Assert.NotNull(ocultado.OcultadoEm);
+            Assert.Equal(retorno.MesesCobranca, ocultado.MesesCobranca);
+            Assert.DoesNotContain((await Buscar())!, n => n.PublicId == retorno.PublicId);
+            Assert.Contains((await Buscar("?incluirOcultos=true"))!, n => n.PublicId == retorno.PublicId && n.Oculto);
+            Assert.Empty((await Buscar("?mesCobranca=2027-01"))!);
+            Assert.True(Assert.Single((await Buscar("?mesCobranca=2027-01&incluirOcultos=true"))!).Oculto);
+            var carteiraOcultada = (await usuario.GetFromJsonAsync<NegocioListaDto[]>(rotaRetorno + "/carteira-cliente"))!;
+            Assert.Equal(9, carteiraOcultada.Length);
+            Assert.Contains(carteiraOcultada, n => n.PublicId == retorno.PublicId && n.Oculto);
+
+            await ConferirRecusa(await usuario.PostAsJsonAsync(previaWhatsApp, pedidoIndividual), NegociosConsulta.MotivoNegocioOculto);
+            await ConferirRecusa(await usuario.PostAsJsonAsync(envioWhatsApp, pedidoIndividual), NegociosConsulta.MotivoNegocioOculto);
+            await ConferirRecusa(await usuario.PostAsJsonAsync(previaWhatsApp, pedidoMassa), NegociosConsulta.MotivoSelecaoComOcultos);
+            await ConferirRecusa(await usuario.PostAsJsonAsync(envioWhatsApp, pedidoMassa), NegociosConsulta.MotivoSelecaoComOcultos);
+            await ConferirRecusa(await usuario.GetAsync(fichaSms + "/telefones"), NegociosConsulta.MotivoNegocioOculto);
+            await ConferirRecusa(await usuario.PostAsJsonAsync(fichaSms + "/enviar",
+                new SmsFichaRequest(Guid.NewGuid(), "5551990000001", "Mensagem de teste")), NegociosConsulta.MotivoNegocioOculto);
+            await ConferirRecusa(await usuario.PostAsJsonAsync(previaSms, new SmsSelecaoRequest([retorno.PublicId])),
+                NegociosConsulta.MotivoSelecaoComOcultos);
+            await ConferirRecusa(await usuario.PostAsJsonAsync(envioSms,
+                new SmsMassaRequest(Guid.NewGuid(), [retorno.PublicId], "Mensagem de teste", previaAnterior.Revisao)), NegociosConsulta.MotivoSelecaoComOcultos);
+
+            // A reimportação encerra o vínculo anterior, atualiza a posição e cria um novo vínculo no mesmo negócio.
+            await db.ExecuteAsync("""
+                INSERT INTO crm.importacao_operacao VALUES (8,2027,2,'SUCESSO');
+                UPDATE crm.importacao_negocio SET encerrado_por_operacao_id = 8 WHERE negocio_id = 3 AND importacao_operacao_id = 7;
+                UPDATE crm.negocio SET data_fim_cobranca = '2027-02-28', updated_at = now()
+                WHERE id = 3 AND data_fim_cobranca IS DISTINCT FROM DATE '2027-02-28';
+                INSERT INTO crm.importacao_negocio VALUES (3,8,NULL);
+                """);
+            Assert.Empty((await Buscar("?mesCobranca=2027-02"))!);
+            Assert.True(Assert.Single((await Buscar("?recorte=ocultos"))!, n => n.PublicId == retorno.PublicId).OcultadoManualmente);
+
+            await Ocultar(rotaRetorno, todos: true);
+            var ocultadosDoCliente = (await Buscar("?recorte=ocultos"))!.Where(n => n.OcultadoManualmente).ToArray();
+            Assert.Equal(9, ocultadosDoCliente.Length);
+            Assert.All(ocultadosDoCliente, n => Assert.Equal(retorno.ClientePublicId, n.ClientePublicId));
+            Assert.DoesNotContain((await Buscar("?recorte=sem-mes"))!, n => n.ClientePublicId == retorno.ClientePublicId);
+            Assert.Equal("outro-cliente", Assert.Single((await Buscar())!).Referencia);
+            Assert.Equal(0L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.negocio WHERE id IN (7,8,12) AND ocultado_manualmente"));
+
+            await Reexibir(rotaRetorno);
+            await Reexibir(rotaRetorno);
+            var reexibido = Assert.Single((await Buscar("?mesCobranca=2027-02"))!);
+            Assert.Equal(retorno.PublicId, reexibido.PublicId);
+            Assert.Equal(retorno.Valor, reexibido.Valor);
+            Assert.Equal(new DateOnly(2027, 2, 28), reexibido.DataFimCobranca);
+            Assert.False(reexibido.Oculto);
+            Assert.False(reexibido.OcultadoManualmente);
+            Assert.Null(reexibido.OcultadoEm);
+            Assert.Null(reexibido.OcultadoPor);
+            Assert.Null(reexibido.MotivoOcultacao);
+            Assert.Equal(8, (await Buscar("?recorte=ocultos"))!.Count(n => n.OcultadoManualmente));
+
+            var semCarga = Assert.Single(ocultadosDoCliente, n => n.Referencia == "retirado-no-limpar");
+            await Reexibir($"{rota}/{semCarga.PublicId}");
+            Assert.False(Assert.Single((await Buscar("?recorte=ocultos"))!, n => n.PublicId == semCarga.PublicId).OcultadoManualmente);
+
+            var eventos = (await usuario.GetFromJsonAsync<HistoricoDto[]>(rotaRetorno + "/historico"))!;
+            var eventoOcultado = Assert.Single(eventos, evento => evento.TipoEvento == "negocio_ocultado");
+            Assert.Equal(ocultado.OcultadoEm, eventoOcultado.OcorridoEm);
+            Assert.Equal("Admin Teste", eventoOcultado.NomeUsuario);
+            Assert.Contains("Revisão administrativa", eventoOcultado.Descricao);
+            var eventoReexibido = Assert.Single(eventos, evento => evento.TipoEvento == "negocio_reexibido");
+            Assert.Equal("Admin Teste", eventoReexibido.NomeUsuario);
+            Assert.True(eventoReexibido.OcorridoEm >= eventoOcultado.OcorridoEm);
+
+            var erroRollback = await Assert.ThrowsAsync<PostgresException>(() => migrador.MigrateAsync(anterior));
+            Assert.Contains("A reversão perderia o registro de ocultações manuais", erroRollback.MessageText);
+            Assert.Contains(ocultacaoManual, await contexto.Database.GetAppliedMigrationsAsync());
+            Assert.Contains((await Buscar("?recorte=ocultos"))!, n => n.OcultadoManualmente);
         }
         finally
         {
@@ -422,6 +547,11 @@ public sealed class EtiquetasNegocioPostgresTests
             await migrador.MigrateAsync(migration);
             await migrador.MigrateAsync(anterior);
             await migrador.MigrateAsync(migration);
+            await db.ExecuteAsync("""
+                ALTER TABLE crm.negocio ADD COLUMN ocultado_manualmente boolean NOT NULL DEFAULT false,
+                    ADD COLUMN ocultado_em timestamptz, ADD COLUMN ocultado_por bigint,
+                    ADD COLUMN motivo_ocultacao varchar(500);
+                """);
 
             await using var app = await IniciarAsync(opcoes.ConnectionString);
             using var criador = CriarCliente(app, "usuario");
@@ -514,6 +644,7 @@ public sealed class EtiquetasNegocioPostgresTests
         await db.ExecuteAsync(SchemaInicialSql);
         try
         {
+            await ExecutarOperacoesAsync(db, new AdicionarOcultacaoManualNegocio().UpOperations);
             await db.ExecuteAsync("""
                 ALTER TABLE crm.atividade ADD COLUMN deleted_at timestamptz;
                 ALTER TABLE crm.negocio ADD COLUMN etiqueta_id bigint;
@@ -585,6 +716,31 @@ public sealed class EtiquetasNegocioPostgresTests
         {
             await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
         }
+    }
+
+    [Theory]
+    [InlineData("ocultar")]
+    [InlineData("reexibir")]
+    public async Task OcultacaoManualExigeAdministrador(string acao)
+    {
+        await using var app = await IniciarAsync("Host=localhost;Database=crm_teste");
+        using var usuario = CriarCliente(app, "usuario");
+        var rota = $"/api/negocios/{Guid.NewGuid()}/{acao}";
+        using var resposta = await usuario.PatchAsJsonAsync(rota, new OcultarNegocioCommand());
+        Assert.Equal(HttpStatusCode.Forbidden, resposta.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(501)]
+    [InlineData(0)]
+    public async Task OcultacaoManualRejeitaMotivoInvalido(int tamanho)
+    {
+        await using var app = await IniciarAsync("Host=localhost;Database=crm_teste");
+        using var admin = CriarCliente(app, "admin");
+        var motivo = tamanho == 0 ? "Motivo\0inválido" : new string('x', tamanho);
+        using var resposta = await admin.PatchAsJsonAsync($"/api/negocios/{Guid.NewGuid()}/ocultar",
+            new OcultarNegocioCommand(Motivo: motivo));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resposta.StatusCode);
     }
 
     [Theory]
@@ -707,6 +863,15 @@ public sealed class EtiquetasNegocioPostgresTests
 
     private static async Task<EtiquetaNegocioDto[]> ListarCatalogo(HttpClient client) =>
         (await client.GetFromJsonAsync<EtiquetaNegocioDto[]>(Catalogo))!;
+
+    private static async Task ExecutarOperacoesAsync(NpgsqlConnection db, IReadOnlyList<MigrationOperation> operacoes)
+    {
+        // SQL executado diretamente pela fixture precisa da mesma transação que o migrador EF fornece.
+        await using var transacao = await db.BeginTransactionAsync();
+        foreach (var operacao in operacoes)
+            await db.ExecuteAsync(Assert.IsType<SqlOperation>(operacao).Sql, transaction: transacao);
+        await transacao.CommitAsync();
+    }
 
     private static async Task<NegocioListaDto[]> ListarNegocios(HttpClient client) =>
         (await client.GetFromJsonAsync<NegocioListaDto[]>("/api/negocios"))!;

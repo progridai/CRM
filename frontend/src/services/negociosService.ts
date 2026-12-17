@@ -45,6 +45,11 @@ export interface NegocioDto {
   competenciaAno: number;
   mesesCobranca: string[];
   oculto?: boolean;
+  ocultadoManualmente?: boolean;
+  ocultadoEm?: string | null;
+  ocultadoPor?: number | null;
+  nomeOcultadoPor?: string | null;
+  motivoOcultacao?: string | null;
   origem?: string;
   notas?: string;
   dataVencimento?: string;
@@ -142,6 +147,14 @@ export async function alterarOrigem(negocioPublicId: string, origem: string): Pr
 
 export async function alterarValor(negocioPublicId: string, valor: number): Promise<void> {
   await api.patch(`/api/negocios/${negocioPublicId}/valor`, { valor });
+}
+
+export async function ocultarNegocio(publicId: string, todosDoCliente: boolean, motivo: string | null): Promise<void> {
+  await api.patch(`/api/negocios/${encodeURIComponent(publicId)}/ocultar`, { todosDoCliente, motivo });
+}
+
+export async function reexibirNegocio(publicId: string): Promise<void> {
+  await api.patch(`/api/negocios/${encodeURIComponent(publicId)}/reexibir`);
 }
 
 export async function alterarNotas(negocioPublicId: string, notas: string | null): Promise<void> {

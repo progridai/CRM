@@ -49,7 +49,7 @@ public sealed class IndicadoresPostgresTests
                 CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
                 INSERT INTO crm.__efmigrationshistory SELECT id, '10.0.12' FROM unnest(@anteriores::text[]) AS anterior(id);
                 """, new { anteriores });
-            await contexto.Database.MigrateAsync();
+            await contexto.Database.MigrateAsync("20261209130000_AdicionarExclusaoLogicaAtividade");
             Assert.Contains(migration, await contexto.Database.GetAppliedMigrationsAsync());
             await db.ExecuteAsync("""
                 INSERT INTO crm.atividade (negocio_id, usuario_id, ocorrido_em, tipo, titulo, deleted_at, excluida_por, motivo_exclusao)
@@ -77,6 +77,8 @@ public sealed class IndicadoresPostgresTests
                 INSERT INTO crm.negocio (id, valor, origem, operador_id, etapa_id, referencia, created_at, updated_at)
                 VALUES (9, 999, 'Empresa Oculta', 1, 1, 'REF-OCULTA', '2025-10-02 15:00Z', '2025-10-03 15:00Z');
                 INSERT INTO crm.importacao_negocio VALUES (9,2,4);
+                INSERT INTO crm.negocio (id, valor, origem, operador_id, etapa_id, created_at, ocultado_manualmente)
+                VALUES (10, 999, 'Empresa Manualmente Oculta', 1, 1, '2025-10-02 15:00Z', true);
                 INSERT INTO crm.atividade (negocio_id, usuario_id, tipo, titulo, descricao, ocorrido_em)
                 VALUES (9,1,'ligacao','Atividade oculta',NULL,'2025-10-03 15:00Z');
                 """);
@@ -329,6 +331,7 @@ public sealed class IndicadoresPostgresTests
         INSERT INTO crm.etiqueta_negocio (nome, nome_normalizado, cor)
         VALUES ('Boleto enviado', 'boleto enviado', 'indigo');
         CREATE TABLE crm.negocio (
+            ocultado_manualmente boolean NOT NULL DEFAULT false,
             id bigint PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(), valor numeric, origem text,
             operador_id bigint, competencia_int int DEFAULT 202510, etapa_id bigint, data_fim_cobranca date,
             cliente_id bigint DEFAULT 1, referencia text DEFAULT 'REF-EXEMPLO',

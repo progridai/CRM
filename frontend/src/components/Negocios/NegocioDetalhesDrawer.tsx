@@ -8,7 +8,7 @@ import { DealHistoryTimeline } from './DealHistoryTimeline';
 import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
 import { NegociosDoCliente } from './NegociosDoCliente';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
-import { formatCurrency, formatarData } from '../../utils';
+import { formatCurrency, formatarData, formatarDataHoraSaoPaulo } from '../../utils';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { useAuth } from '../../auth/AuthProvider';
 import { SmsFicha } from '../Sms/SmsFicha';
@@ -19,10 +19,13 @@ import { ValorDoNegocio } from './ValorDoNegocio';
 import { OrigemDoNegocio } from './OrigemDoNegocio';
 import { ObservacoesDoNegocio } from './ObservacoesDoNegocio';
 import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
+import { ControleOcultacaoNegocio } from './ControleOcultacaoNegocio';
+import { acaoOcultacaoNegocio, avisoNegocioOculto } from './ocultacaoNegocio';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
   negociosCliente: NegocioDto[];
+  negociosAtivosCliente: NegocioDto[];
   mesCobrancaDaTela: string;
   etapas: EtapaDto[];
   isOpen: boolean;
@@ -78,6 +81,7 @@ function AbaPill({
 export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   negocio,
   negociosCliente,
+  negociosAtivosCliente,
   mesCobrancaDaTela,
   etapas,
   isOpen,
@@ -247,6 +251,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   if (!isOpen || !negocio) return null;
 
+  const acaoOcultacao = acaoOcultacaoNegocio(user?.isAdmin === true, negocio.ocultadoManualmente);
+  const avisoOcultacao = avisoNegocioOculto(negocio);
+
   const etapasPorCodigo = new Map(etapas.map(etapa => [etapa.codigo, etapa]));
   const etapaAtual = etapasPorCodigo.get(negocio.etapaCodigo);
   const meses = [...negocio.mesesCobranca].sort().reverse();
@@ -312,10 +319,17 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
               )}
             </div>
 
-            {negocio.oculto && (
-              <p role="status" className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-                Este negócio está oculto porque está fora de qualquer carga ativa. O envio de WhatsApp e SMS está bloqueado.
-              </p>
+            {avisoOcultacao && (
+              <div role="status" className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
+                <p>{avisoOcultacao}</p>
+                {negocio.ocultadoManualmente && (
+                  <>
+                    {negocio.nomeOcultadoPor && <p>Ocultado por {negocio.nomeOcultadoPor}.</p>}
+                    {negocio.ocultadoEm && <p>Em {formatarDataHoraSaoPaulo(negocio.ocultadoEm)}.</p>}
+                    {negocio.motivoOcultacao && <p className="wrap-anywhere whitespace-pre-wrap">Motivo: {negocio.motivoOcultacao}</p>}
+                  </>
+                )}
+              </div>
             )}
 
             <div className="flex w-full flex-col items-start gap-2">
@@ -474,7 +488,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 <div className="flex flex-col">
                   <span className="text-[11px] text-slate-500 dark:text-slate-400">Meses de cobrança</span>
                   <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                    {negocio.oculto ? 'Sem cargas ativas' : negocio.mesesCobranca.map(formatarPeriodo).join(', ') || 'Sem vínculos com cargas'}
+                    {negocio.mesesCobranca.map(formatarPeriodo).join(', ') ||
+                      (negocio.oculto ? 'Sem cargas ativas' : 'Sem vínculos com cargas')}
                   </span>
                 </div>
 
@@ -485,19 +500,11 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-3">
-                  <div className="flex flex-col">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
-                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                      {negocio.dataVencimento ? formatarData(negocio.dataVencimento) : '—'}
-                    </span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data fim da cobrança</span>
-                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                      {negocio.dataFimCobranca ? formatarData(negocio.dataFimCobranca) : '—'}
-                    </span>
-                  </div>
+                <div className="flex flex-col">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
+                  <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                    {negocio.dataVencimento ? formatarData(negocio.dataVencimento) : '—'}
+                  </span>
                 </div>
 
                 <ResponsavelAtualNegocio
@@ -506,6 +513,22 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   podeAlterar={user?.isAdmin === true}
                   onAtualizado={recarregarNegocioEHistorico}
                 />
+
+                <div className="flex flex-col">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Data fim da cobrança</span>
+                  <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                    {negocio.dataFimCobranca ? formatarData(negocio.dataFimCobranca) : '—'}
+                  </span>
+                </div>
+
+                {acaoOcultacao && (
+                  <ControleOcultacaoNegocio
+                    negocio={negocio}
+                    negociosAtivos={negociosAtivosCliente}
+                    acao={acaoOcultacao}
+                    onAtualizado={recarregarNegocioEHistorico}
+                  />
+                )}
 
                 <OrigemDoNegocio
                   key={`origem-${negocio.publicId}`}
