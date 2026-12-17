@@ -29,9 +29,11 @@ const gravarRamal = (usuarioId: string | undefined, ramal: string) => {
 export function DiscadorVoipChamada({
   negocio,
   usuarioId,
+  onLigacaoIniciada,
 }: {
   negocio: NegocioDto;
   usuarioId?: string;
+  onLigacaoIniciada?: () => void;
 }) {
   const principal = negocio.telefonePrincipal?.trim() ?? '';
   const [ramal, setRamal] = useState(() => lerRamal(usuarioId));
@@ -85,10 +87,12 @@ export function DiscadorVoipChamada({
       setMensagem(resposta.mensagem);
     } catch (error) {
       setErro(detalharErroRequisicao(error, erroVoip(error, 'Não foi possível iniciar a ligação.'), '/api/voip/ligar', 'POST'));
+      return;
     } finally {
       setOcupado(false);
       setTentativas((total) => total + 1);
     }
+    onLigacaoIniciada?.();
   }
 
   return (

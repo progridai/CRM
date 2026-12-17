@@ -3,6 +3,7 @@ using Dapper;
 using Npgsql;
 using ProgridPlus.Api.Negocios;
 using ProgridPlus.Api.Seguranca;
+using ProgridPlus.Api.Voip;
 
 namespace ProgridPlus.Api.Indicadores;
 
@@ -72,11 +73,15 @@ public sealed class IndicadoresServico(IConfiguration configuration)
 
     private const string ContatosSql = """
         WITH eventos AS (
-            SELECT a.negocio_id, a.usuario_id, a.ocorrido_em, a.tipo AS canal, false AS integracao
+            SELECT a.negocio_id, a.usuario_id, a.ocorrido_em, a.tipo AS canal,
+                   (a.tipo = 'ligacao' AND a.titulo = @TituloAtividadeVoip) AS integracao
             FROM crm.atividade a
             WHERE a.deleted_at IS NULL AND a.tipo IN ('ligacao', 'whatsapp')
               AND (a.tipo <> 'whatsapp' OR a.titulo <> 'Mensagem inicial enviada'
                 OR COALESCE(a.descricao, '') NOT LIKE 'Mensagem inicial aceita pela Sisnetsul%')
+              AND (a.tipo <> 'ligacao' OR NOT EXISTS (
+                  SELECT 1 FROM crm.voip_chamada v WHERE v.id = a.public_id AND v.status = 'aceito'
+              ))
               AND a.ocorrido_em >= COALESCE(@Desde, '-infinity'::timestamptz) AND a.ocorrido_em < @Ate
             UNION ALL
             SELECT r.negocio_id, d.usuario_id, COALESCE(d.concluido_em, r.criado_em), 'whatsapp', true
@@ -117,6 +122,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
             Escopo = escopo,
             Desde = periodo.Inicio is { } inicio ? IndicadoresCalculo.InicioUtc(inicio) : (DateTime?)null,
             Ate = IndicadoresCalculo.InicioUtc(periodo.Corte.AddDays(1)),
+            TituloAtividadeVoip = VoipServico.TituloAtividade,
         };
 
         await using var db = Conectar();

@@ -17,6 +17,7 @@ using ProgridPlus.Api.Controllers;
 using ProgridPlus.Api.Data;
 using ProgridPlus.Api.Indicadores;
 using ProgridPlus.Api.Seguranca;
+using ProgridPlus.Api.Voip;
 using Xunit;
 
 namespace ProgridPlus.Api.Tests;
@@ -56,7 +57,10 @@ public sealed class IndicadoresPostgresTests
                 SELECT negocio_id, usuario_id, ocorrido_em + interval '4 hours', tipo, 'Atividade excluída',
                        ocorrido_em + interval '1 day', usuario_id, 'Duplicada'
                 FROM crm.atividade WHERE tipo = 'ligacao' LIMIT 1;
-                """);
+                INSERT INTO crm.atividade (public_id, negocio_id, usuario_id, ocorrido_em, tipo, titulo)
+                SELECT id, negocio_id, usuario_id, criado_em, 'ligacao', @Titulo
+                FROM crm.voip_chamada WHERE status = 'aceito';
+                """, new { Titulo = VoipServico.TituloAtividade });
 
 
             await using var app = await IniciarApp(opcoes.ConnectionString);
@@ -377,14 +381,18 @@ public sealed class IndicadoresPostgresTests
             (3, 'mudanca_etapa', 1, 2, '2025-10-06 12:00Z'),
             (4, 'criado', NULL, 1, '2025-10-02 15:00Z'),
             (4, 'mudanca_etapa', 1, 3, '2025-10-03 15:00Z');
-        CREATE TABLE crm.atividade (negocio_id bigint, usuario_id bigint, ocorrido_em timestamptz, tipo text, titulo text, descricao text);
+        CREATE TABLE crm.atividade (
+            public_id uuid DEFAULT gen_random_uuid(), negocio_id bigint, usuario_id bigint, ocorrido_em timestamptz,
+            tipo text, titulo text, descricao text
+        );
         INSERT INTO crm.atividade (negocio_id, usuario_id, ocorrido_em, tipo, titulo, descricao) VALUES
             (2, 1, '2025-10-02 13:00Z', 'ligacao', 'Ligação teste', NULL),
             (4, 2, '2025-10-02 13:01Z', 'whatsapp', 'Mensagem inicial enviada', 'Mensagem inicial aceita pela Sisnetsul.'),
             (2, 1, '2025-10-03 13:00Z', 'pagamento', 'Pagamento teste', NULL);
 
-        CREATE TABLE crm.voip_chamada (negocio_id bigint, usuario_id bigint, criado_em timestamptz, status text);
-        INSERT INTO crm.voip_chamada VALUES (2, 1, '2025-10-02 13:01Z', 'aceito'), (2, 1, '2025-10-02 16:00Z', 'erro');
+        CREATE TABLE crm.voip_chamada (id uuid DEFAULT gen_random_uuid(), negocio_id bigint, usuario_id bigint, criado_em timestamptz, status text);
+        INSERT INTO crm.voip_chamada (negocio_id, usuario_id, criado_em, status)
+        VALUES (2, 1, '2025-10-02 13:01Z', 'aceito'), (2, 1, '2025-10-02 16:00Z', 'erro');
         CREATE TABLE crm.whatsapp_template (id bigint PRIMARY KEY);
         CREATE TABLE crm.integracao_whatsapp_configuracao (integracao_id bigint PRIMARY KEY);
         CREATE TABLE crm.whatsapp_disparo (id bigint, usuario_id bigint, concluido_em timestamptz);

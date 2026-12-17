@@ -140,6 +140,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   const [novaAtividadeTitulo, setNovaAtividadeTitulo] = useState('');
   const [novaAtividadeDescricao, setNovaAtividadeDescricao] = useState('');
   const [salvandoAtividade, setSalvandoAtividade] = useState(false);
+  const [revisaoAtividades, setRevisaoAtividades] = useState(0);
+  const consultaAtividades = useRef(0);
 
   const [historico, setHistorico] = useState<any[]>([]);
   const [loadingHistorico, setLoadingHistorico] = useState(false);
@@ -151,15 +153,16 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const loadAtividades = async () => {
     if (!negocio) return;
+    const consulta = ++consultaAtividades.current;
     setLoadingAtividades(true);
     try {
       const { listarAtividades } = await import('../../services/negociosService');
       const data = await listarAtividades([negocio.publicId]);
-      setAtividades(data);
+      if (consulta === consultaAtividades.current) setAtividades(data);
     } catch (err) {
       console.error(err);
     } finally {
-      setLoadingAtividades(false);
+      if (consulta === consultaAtividades.current) setLoadingAtividades(false);
     }
   };
 
@@ -200,7 +203,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
     if (isOpen && activeTab === 'atividades' && negocio) {
       loadAtividades();
     }
-  }, [isOpen, activeTab, negocio?.publicId]);
+  }, [isOpen, activeTab, negocio?.publicId, revisaoAtividades]);
 
   const etiquetaPublicId = negocio?.etiqueta?.publicId;
 
@@ -413,7 +416,15 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
           )}
 
           {activeTab === 'voip' && (
-            <DiscadorVoipChamada key={negocio.publicId} negocio={negocio} usuarioId={user?.id} />
+            <DiscadorVoipChamada
+              key={negocio.publicId}
+              negocio={negocio}
+              usuarioId={user?.id}
+              onLigacaoIniciada={() => {
+                setRevisaoAtividades((revisao) => revisao + 1);
+                onAtividadeRegistrada?.();
+              }}
+            />
           )}
 
           {activeTab === 'negocios' && (
