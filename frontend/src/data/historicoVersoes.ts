@@ -35,6 +35,45 @@ export interface Versao {
 export const historicoVersoes: Versao[] = [
   {
     data: '2026-12-17',
+    titulo: 'Alertas de resposta do WhatsApp',
+    itens: [
+      {
+        categoria: 'novidade',
+        titulo: 'Veja quem respondeu no Kanban',
+        texto: 'Quando um cliente responde pelo WhatsApp da Sisnetsul, aparece um sino laranja ao lado do ícone do WhatsApp no cartão. Passe o mouse sobre o sino para ver a data e a hora da resposta, o agente, a fila e um aviso se a resposta veio de um disparo do CRM. Clicar no sino ou no número de telefone abre a conversa na Sisnetsul e faz o sino sumir. A resposta fica registrada no histórico do negócio.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-17/alertas-sininho-card.png',
+            legenda: 'O sino laranja ao lado do ícone do WhatsApp indica uma resposta pendente.',
+          },
+        ],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Abra as respostas pendentes pelo sino no topo',
+        texto: 'O sino no topo da tela mostra quantas respostas estão pendentes. Clique nele para ver a lista e escolha uma resposta para abrir o negócio.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-17/alertas-sininho-topo.png',
+            legenda: 'Abra o sino no topo da tela para ver a lista de respostas pendentes.',
+          },
+        ],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Filtre os negócios que receberam resposta',
+        texto: 'Na barra de Negócios, clique em “Responderam” para ver só os negócios com respostas pendentes.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-17/alertas-botao-responderam.png',
+            legenda: 'O botão “Responderam” fica na barra de Negócios.',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    data: '2026-12-17',
     itens: [
       {
         categoria: 'melhoria',
