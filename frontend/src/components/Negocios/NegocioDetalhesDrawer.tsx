@@ -25,7 +25,7 @@ import { acaoOcultacaoNegocio, avisoNegocioOculto } from './ocultacaoNegocio';
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
   negociosCliente: NegocioDto[];
-  totalNegociosAtivosCliente: number;
+  negociosAtivosCliente: NegocioDto[];
   mesCobrancaDaTela: string;
   etapas: EtapaDto[];
   isOpen: boolean;
@@ -81,7 +81,7 @@ function AbaPill({
 export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   negocio,
   negociosCliente,
-  totalNegociosAtivosCliente,
+  negociosAtivosCliente,
   mesCobrancaDaTela,
   etapas,
   isOpen,
@@ -334,14 +334,6 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
             <div className="flex w-full flex-col items-start gap-2">
               <div aria-label="Ações do cliente" className="flex flex-wrap items-center justify-start gap-2">
-                {acaoOcultacao && (
-                  <ControleOcultacaoNegocio
-                    negocio={negocio}
-                    totalAtivos={totalNegociosAtivosCliente}
-                    acao={acaoOcultacao}
-                    onAtualizado={recarregarNegocioEHistorico}
-                  />
-                )}
                 {negocio.clientePublicId && (
                   <a
                     href={getWebApoliceClienteUrl(negocio.clientePublicId)}
@@ -508,19 +500,11 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-3">
-                  <div className="flex flex-col">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
-                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                      {negocio.dataVencimento ? formatarData(negocio.dataVencimento) : '—'}
-                    </span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data fim da cobrança</span>
-                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                      {negocio.dataFimCobranca ? formatarData(negocio.dataFimCobranca) : '—'}
-                    </span>
-                  </div>
+                <div className="flex flex-col">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
+                  <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                    {negocio.dataVencimento ? formatarData(negocio.dataVencimento) : '—'}
+                  </span>
                 </div>
 
                 <ResponsavelAtualNegocio
@@ -529,6 +513,22 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   podeAlterar={user?.isAdmin === true}
                   onAtualizado={recarregarNegocioEHistorico}
                 />
+
+                <div className="flex flex-col">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Data fim da cobrança</span>
+                  <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                    {negocio.dataFimCobranca ? formatarData(negocio.dataFimCobranca) : '—'}
+                  </span>
+                </div>
+
+                {acaoOcultacao && (
+                  <ControleOcultacaoNegocio
+                    negocio={negocio}
+                    negociosAtivos={negociosAtivosCliente}
+                    acao={acaoOcultacao}
+                    onAtualizado={recarregarNegocioEHistorico}
+                  />
+                )}
 
                 <OrigemDoNegocio
                   key={`origem-${negocio.publicId}`}

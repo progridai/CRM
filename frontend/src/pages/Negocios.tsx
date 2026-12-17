@@ -319,7 +319,7 @@ export const NegociosPage: React.FC = () => {
           isOpen
           negocio={selectedNegocio}
           negociosCliente={negociosCliente}
-          totalNegociosAtivosCliente={itensCliente.length}
+          negociosAtivosCliente={itensCliente}
           mesCobrancaDaTela={filtrosAplicados.mesCobranca}
           etapas={etapas}
           onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); }}

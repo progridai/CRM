@@ -1,17 +1,18 @@
 import { isAxiosError } from 'axios';
+import { Eye, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { ocultarNegocio, reexibirNegocio, type NegocioDto } from '../../services/negociosService';
-import { opcoesParaOcultar } from './ocultacaoNegocio';
+import { opcoesParaOcultar, resumirNegociosParaOcultar } from './ocultacaoNegocio';
 
 interface Props {
   negocio: NegocioDto;
-  totalAtivos: number;
+  negociosAtivos: NegocioDto[];
   acao: 'Ocultar' | 'Reexibir';
   onAtualizado: () => Promise<void>;
 }
 
-export function ControleOcultacaoNegocio({ negocio, totalAtivos, acao, onAtualizado }: Props) {
+export function ControleOcultacaoNegocio({ negocio, negociosAtivos, acao, onAtualizado }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const enviando = useRef(false);
   const tituloId = useId();
@@ -22,7 +23,7 @@ export function ControleOcultacaoNegocio({ negocio, totalAtivos, acao, onAtualiz
   const [salvando, setSalvando] = useState(false);
   const ocultando = acao === 'Ocultar';
   const limiteExcedido = [...motivo.trim()].length > 500;
-  const outrosAtivos = totalAtivos - 1;
+  const resumo = aberto && ocultando ? resumirNegociosParaOcultar(negocio, negociosAtivos) : null;
 
   useEffect(() => {
     if (!aberto) return;
@@ -70,16 +71,29 @@ export function ControleOcultacaoNegocio({ negocio, totalAtivos, acao, onAtualiz
   }
 
   const classeConfirmacao = 'rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50';
+  const IconeAcao = ocultando ? Trash2 : Eye;
 
   return (
     <>
-      <button
-        type="button"
-        onClick={abrir}
-        className="inline-flex h-8 items-center rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-      >
-        {acao}
-      </button>
+      <div className="flex min-w-0 flex-col">
+        <span className="text-[11px] text-slate-500 dark:text-slate-400">Visibilidade</span>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs">
+          {!ocultando && <span className="font-medium text-slate-800 dark:text-slate-200">Ocultado</span>}
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={abrir}
+            className={`inline-flex min-h-6 cursor-pointer items-center gap-1.5 rounded px-1 font-medium text-slate-500 transition-colors focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 ${
+              ocultando
+                ? 'hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-950/50 dark:hover:text-rose-300'
+                : 'hover:bg-slate-200 hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-slate-100'
+            }`}
+          >
+            <IconeAcao aria-hidden="true" className="size-3.5 shrink-0" />
+            {acao}
+          </button>
+        </div>
+      </div>
       {aberto && createPortal(
         <dialog
           ref={dialog}
@@ -98,12 +112,27 @@ export function ControleOcultacaoNegocio({ negocio, totalAtivos, acao, onAtualiz
                 ? 'Os negócios escolhidos ficarão em Ocultos, com o envio de WhatsApp e SMS bloqueado. A ação ficará registrada no histórico.'
                 : 'A ocultação manual deste negócio será removida. Se ele também estiver oculto por ter saído de uma carga, continuará em Ocultos.'}
             </p>
-            {ocultando && outrosAtivos > 0 && (
-              <p className="text-xs font-medium">
-                {outrosAtivos === 1
-                  ? 'Este cliente tem mais 1 negócio ativo.'
-                  : `Este cliente tem mais ${outrosAtivos} negócios ativos.`}
-              </p>
+            {resumo && (
+              <dl className="max-h-40 space-y-2 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs dark:border-slate-700 dark:bg-slate-800/60">
+                <div>
+                  <dt className="font-semibold">Este negócio</dt>
+                  <dd className="mt-0.5 text-slate-600 dark:text-slate-300">{resumo.este}</dd>
+                </div>
+                {resumo.grupo && (
+                  <>
+                    <div>
+                      <dt className="font-semibold">
+                        {resumo.grupo.quantidade === 2 ? 'Outro negócio ativo deste cliente' : 'Outros negócios ativos deste cliente'}
+                      </dt>
+                      <dd className="mt-0.5 text-slate-600 dark:text-slate-300">{resumo.grupo.periodosOutros}</dd>
+                    </div>
+                    <div className="border-t border-slate-200 pt-2 dark:border-slate-700">
+                      <dt className="font-semibold">Total dos {resumo.grupo.quantidade} negócios ativos deste cliente</dt>
+                      <dd className="mt-0.5 text-slate-600 dark:text-slate-300">{resumo.grupo.valorTotal}</dd>
+                    </div>
+                  </>
+                )}
+              </dl>
             )}
             {ocultando && (
               <div>
@@ -127,7 +156,7 @@ export function ControleOcultacaoNegocio({ negocio, totalAtivos, acao, onAtualiz
                 className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-indigo-500 dark:border-slate-700">
                 Cancelar
               </button>
-              {ocultando ? opcoesParaOcultar(totalAtivos).map(opcao => (
+              {ocultando ? opcoesParaOcultar(resumo?.grupo?.quantidade ?? 1).map(opcao => (
                 <button
                   key={opcao.rotulo}
                   type="submit"

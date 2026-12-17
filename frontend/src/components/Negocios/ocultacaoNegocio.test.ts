@@ -4,7 +4,54 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { NegocioDto } from '../../services/negociosService';
 import { computeIndicators, filterNegocios, resolverFiltrosNegocios } from './negociosIndicators.ts';
-import { acaoOcultacaoNegocio, avisoNegocioOculto, opcoesParaOcultar } from './ocultacaoNegocio.ts';
+import { acaoOcultacaoNegocio, avisoNegocioOculto, opcoesParaOcultar, resumirNegociosParaOcultar } from './ocultacaoNegocio.ts';
+
+const negocioDeDezembro: NegocioDto = {
+  publicId: 'dezembro',
+  clientePublicId: 'cliente-ficticio',
+  nomeCliente: 'Cliente fictício',
+  valor: 60.28,
+  mesesCobranca: ['2026-12'],
+  competenciaAno: 2026,
+  competenciaMes: 10,
+  dataFimCobranca: null,
+  etapaCodigo: 'nova_posicao',
+  atividadesCount: 0,
+};
+
+test('resume valor e cobrança do negócio e soma toda a carteira ativa, inclusive fora do mês atual', () => {
+  const novembro = {
+    ...negocioDeDezembro,
+    publicId: 'novembro',
+    mesesCobranca: ['2026-11'],
+    oculto: true,
+  };
+  assert.deepEqual(resumirNegociosParaOcultar(negocioDeDezembro, [novembro, negocioDeDezembro]), {
+    este: 'R$\u00a060,28 · Cobrança 12/2026',
+    grupo: { periodosOutros: 'Cobrança 11/2026', valorTotal: 'R$\u00a0120,56', quantidade: 2 },
+  });
+});
+
+test('mostra competência quando falta mês de cobrança e dispensa total para um negócio só', () => {
+  const semCobranca = { ...negocioDeDezembro, mesesCobranca: [] };
+  assert.deepEqual(resumirNegociosParaOcultar(semCobranca, [semCobranca]), {
+    este: 'R$\u00a060,28 · Competência 10/2026 (sem mês de cobrança)',
+    grupo: null,
+  });
+});
+
+test('distingue cobranças de competências no resumo e lista meses repetidos uma vez', () => {
+  const outros = [
+    { ...negocioDeDezembro, publicId: 'varios', valor: 10, mesesCobranca: ['2026-12', '2026-11'] },
+    { ...negocioDeDezembro, publicId: 'novembro', valor: 15, mesesCobranca: ['2026-11'] },
+    { ...negocioDeDezembro, publicId: 'sem-mes', valor: 20, mesesCobranca: [] },
+  ];
+  assert.deepEqual(resumirNegociosParaOcultar(negocioDeDezembro, [negocioDeDezembro, ...outros]).grupo, {
+    periodosOutros: 'Cobrança 11/2026, 12/2026 · Competência 10/2026 (sem mês de cobrança)',
+    valorTotal: 'R$\u00a0105,28',
+    quantidade: 4,
+  });
+});
 
 test('só administrador pode ocultar ou reexibir pela ficha', () => {
   assert.equal(acaoOcultacaoNegocio(false, false), null);
