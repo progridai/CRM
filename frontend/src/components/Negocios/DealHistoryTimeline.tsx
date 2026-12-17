@@ -50,6 +50,10 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
         return 'Observações alteradas';
       case 'etiqueta_alterada':
         return 'Etiqueta alterada';
+      case 'whatsapp_resposta':
+        return 'Cliente respondeu no WhatsApp';
+      case 'whatsapp_encerramento':
+        return 'Conversa encerrada na Sisnetsul';
       case 'encerrado':
         return 'Negócio encerrado';
       default:

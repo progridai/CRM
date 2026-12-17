@@ -103,3 +103,10 @@ test('filtra por uma ou mais etapas e mantém os resumos no mesmo recorte', () =
   assert.equal(computeIndicators(filtrados).waitingPaymentCount, 1);
   assert.deepEqual(recorte({ etapas: ['quitado'] }), []);
 });
+
+test('Responderam filtra somente alertas pendentes no recorte atual', () => {
+  const filtros = resolverFiltrosNegocios(catalogoMeses, { responderam: true, mesCobranca: '2027-01' });
+  assert.deepEqual(filterNegocios(negocios, filtros, new Set(['anterior', 'recente'])).map(item => item.publicId), ['recente']);
+  assert.deepEqual(filterNegocios(negocios, filtros, new Set(['anterior'])), []);
+  assert.deepEqual(filterNegocios(negocios, { ...filtros, responderam: false }, new Set()).map(item => item.publicId), ['recente']);
+});

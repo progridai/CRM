@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using ProgridPlus.Api.Controllers;
 using ProgridPlus.Api.Data;
 using ProgridPlus.Api.Data.Migrations;
+using ProgridPlus.Api.WhatsApp;
 using Xunit;
 
 namespace ProgridPlus.Api.Tests;
@@ -125,9 +126,47 @@ public sealed class SisnetsulWebhookTests : IDisposable
             .Set<SisnetsulWebhookEvento>().ToListAsync());
     }
 
+    [Fact]
+    public void MigrationDeProcessamentoGeraSqlSomenteNoSchemaCrm()
+    {
+        const string anterior = "20261217120000_CriarSisnetsulWebhookEvento";
+        const string atual = "20261217160000_ProcessarWebhookSisnetsul";
+        var options = new DbContextOptionsBuilder<CrmDbContext>()
+            .UseNpgsql("Host=localhost;Database=crm_teste")
+            .Options;
+        using var db = new CrmDbContext(options);
+        var migrador = db.GetService<IMigrator>();
+        var subida = migrador.GenerateScript(anterior, atual);
+        var descida = migrador.GenerateScript(atual, anterior);
+
+        Assert.Contains("CREATE TABLE crm.whatsapp_resposta_alerta", subida);
+        Assert.Contains("UNIQUE (webhook_evento_id, negocio_id)", subida);
+        Assert.Contains("ALTER TABLE crm.sisnetsul_webhook_evento ADD COLUMN chave_evento", subida);
+        Assert.Contains("'whatsapp_resposta', 'whatsapp_encerramento'", subida);
+        Assert.Contains("DROP TABLE crm.whatsapp_resposta_alerta", descida);
+        Assert.DoesNotContain("core.", subida + descida);
+        Assert.DoesNotContain("seguranca.", subida + descida);
+    }
+
+    [Fact]
+    public async Task EntregaContinuaOkQuandoProcessamentoFalhaAposSalvarBruto()
+    {
+        Environment.SetEnvironmentVariable(VariavelToken, Token);
+        await using var app = await IniciarApi(falhaProcessamento: true);
+        using var client = app.GetTestClient();
+        using var response = await client.PostAsync($"{Rota}?token={Token}", new StringContent("{}"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await using var scope = app.Services.CreateAsyncScope();
+        var evento = await scope.ServiceProvider.GetRequiredService<CrmDbContext>()
+            .Set<SisnetsulWebhookEvento>().SingleAsync();
+        Assert.False(evento.Processado);
+        Assert.Equal("{}", evento.Payload);
+    }
+
     public void Dispose() => Environment.SetEnvironmentVariable(VariavelToken, _tokenAnterior);
 
-    private static async Task<WebApplication> IniciarApi()
+    private static async Task<WebApplication> IniciarApi(bool falhaProcessamento = false)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -135,6 +174,11 @@ public sealed class SisnetsulWebhookTests : IDisposable
         builder.Services.AddControllers().AddApplicationPart(typeof(SisnetsulWebhookController).Assembly);
         var banco = Guid.NewGuid().ToString();
         builder.Services.AddDbContext<CrmDbContext>(options => options.UseInMemoryDatabase(banco));
+        if (falhaProcessamento)
+        {
+            builder.Configuration["ConnectionStrings:DefaultConnection"] = "";
+            builder.Services.AddSingleton<SisnetsulProcessadorWebhook>();
+        }
         builder.Services.AddAuthentication();
         builder.Services.AddAuthorization(options => options.FallbackPolicy =
             new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());

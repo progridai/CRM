@@ -12,6 +12,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -29,6 +31,9 @@ public sealed class EtiquetasNegocioPostgresTests
     internal const string VariavelSocket = "CRM_ETIQUETAS_TEST_PG_SOCKET";
     private const int Porta = 55494;
     private const string Catalogo = "/api/etiquetas-negocio";
+    private const string HostHomologacao = "bravito-crm-backend-dev.lchoyg.easypanel.host";
+    private const string HostProducao = "api-progridmais.bravida.com.br";
+    private const string SimulacaoSisnetsul = "/api/integracoes/sisnetsul/webhook/simular";
 
     [EtiquetasPostgresLocalFact]
     public async Task MigraEExercitaCatalogoVinculosHistoricoEPermissoesPelaApi()
@@ -56,6 +61,8 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Contains(migration, contexto.Database.GetMigrations());
             var anteriores = contexto.Database.GetMigrations().TakeWhile(id => id != migration).ToArray();
             await db.ExecuteAsync("""
+                CREATE TABLE crm.whatsapp_template (id bigint PRIMARY KEY);
+                CREATE TABLE crm.integracao_whatsapp_configuracao (integracao_id bigint PRIMARY KEY);
                 CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
                 INSERT INTO crm.__efmigrationshistory
                 SELECT id, '10.0.12' FROM unnest(@anteriores::text[]) AS anterior(id);
@@ -580,6 +587,118 @@ public sealed class EtiquetasNegocioPostgresTests
         }
     }
 
+    [Theory]
+    [InlineData(HostHomologacao, "admin", HttpStatusCode.BadRequest)]
+    [InlineData(HostProducao, "admin", HttpStatusCode.NotFound)]
+    [InlineData("outro.example.test", "admin", HttpStatusCode.NotFound)]
+    [InlineData(HostHomologacao, "usuario", HttpStatusCode.Forbidden)]
+    [InlineData(HostHomologacao, null, HttpStatusCode.Unauthorized)]
+    public async Task SimulacaoSisnetsulExigeHostDeHomologacaoEAdministradorEmProduction(
+        string host, string? perfil, HttpStatusCode esperado)
+    {
+        await using var app = await IniciarAsync("Host=localhost;Database=crm_teste");
+        using var client = perfil is null ? app.GetTestClient() : CriarCliente(app, perfil);
+        client.DefaultRequestHeaders.Host = host;
+        client.DefaultRequestHeaders.Add("X-Forwarded-Host", HostHomologacao);
+        // O tipo de evento inválido prova que host e autorização passaram sem acessar um banco.
+        using var resposta = await client.PostAsJsonAsync(SimulacaoSisnetsul,
+            new SimularEventoSisnetsul("invalido", "51984740807", "551140002908", "Agente Teste", "Cobrança", "teste-1"));
+        Assert.Equal(esperado, resposta.StatusCode);
+        if (esperado == HttpStatusCode.BadRequest)
+            Assert.Contains("Dados inválidos para simular um evento da Sisnetsul.", await resposta.Content.ReadAsStringAsync());
+    }
+
+    [EtiquetasPostgresLocalFact]
+    public async Task WebhookSisnetsulProcessaCadaEntregaUmaVezEControlaAlertasPorOperador()
+    {
+        var socket = Environment.GetEnvironmentVariable(VariavelSocket)!;
+        Assert.StartsWith("/tmp/crm-etiquetas-pg.", socket);
+        Assert.True(File.Exists(Path.Combine(socket, $".s.PGSQL.{Porta}")));
+        var opcoes = new NpgsqlConnectionStringBuilder
+        {
+            Host = socket, Port = Porta, Database = "etiquetas_negocio_test", Username = Environment.UserName,
+        };
+        await using var db = new NpgsqlConnection(opcoes.ConnectionString);
+        await db.OpenAsync();
+        await db.ExecuteAsync(SchemaInicialSql);
+        try
+        {
+            await db.ExecuteAsync("""
+                ALTER TABLE core.pessoa_contato ADD COLUMN valor_normalizado text;
+                INSERT INTO core.pessoa_contato VALUES (1, 1, 'CELULAR', true, true, '(51) 8474-0807', '5184740807');
+                CREATE TABLE crm.sisnetsul_operador (operador_id bigint, agente_nome text);
+                INSERT INTO crm.sisnetsul_operador VALUES (1, 'Agente Teste');
+                CREATE TABLE crm.whatsapp_disparo (id bigint, criado_em timestamptz);
+                CREATE TABLE crm.whatsapp_disparo_destinatario (disparo_id bigint, numero text, status text);
+                INSERT INTO crm.whatsapp_disparo VALUES (1, '2026-12-17 17:00+00'), (2, '2026-12-17 17:10+00');
+                INSERT INTO crm.whatsapp_disparo_destinatario VALUES
+                    (1, '555184740807', 'aceito_fornecedor'), (2, '5551984740807', 'rejeitado');
+                """);
+
+            var contextoOpcoes = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseNpgsql(opcoes.ConnectionString, pg => pg.MigrationsHistoryTable("__efmigrationshistory", "crm")).Options;
+            await using var contexto = new CrmDbContext(contextoOpcoes);
+            const string anterior = "20261217090000_RepararEstruturaSisnetsul";
+            var sql = contexto.GetService<IMigrator>().GenerateScript(anterior, "20261217160000_ProcessarWebhookSisnetsul");
+            await db.ExecuteAsync("""
+                CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
+                """);
+            await db.ExecuteAsync(sql);
+
+            var config = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = opcoes.ConnectionString }).Build();
+            var processador = new SisnetsulProcessadorWebhook(config, NullLogger<SisnetsulProcessadorWebhook>.Instance);
+            var alertas = new SisnetsulAlertas(config);
+            var ct = CancellationToken.None;
+            const string eventoAtendimento = """
+                {"id":"atendimento-1","data":"2026-12-17T17:40:26Z","evento":"atendimento","dados":
+                    {"fila":"Cobrança","canal":"551140002908","agente":"agente TESTE","numero":"5551984740807","protocolo":"73535"}}
+                """;
+            var original = await Gravar(eventoAtendimento);
+            var repetido = await Gravar(eventoAtendimento);
+            var teste = await Gravar("""{"teste":true}""");
+            var externo = await Gravar(eventoAtendimento.Replace("atendimento-1", "externo").Replace("5551984740807", "5511984740807"));
+            var encerramento = await Gravar(eventoAtendimento.Replace("\"evento\":\"atendimento\"", "\"evento\":\"encerramento\""));
+            Assert.Equal(5, (await processador.ListarPendentesAsync(0, ct)).Length);
+            await Task.WhenAll(processador.ProcessarAsync(original, ct), processador.ProcessarAsync(repetido, ct));
+            foreach (var id in new[] { original, teste, externo, encerramento })
+                await processador.ProcessarAsync(id, ct);
+            Assert.Empty(await processador.ListarPendentesAsync(0, ct));
+            Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT count(*)::int FROM crm.negocio_historico WHERE tipo_evento = 'whatsapp_resposta';"));
+            Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT count(*)::int FROM crm.negocio_historico WHERE tipo_evento = 'whatsapp_encerramento';"));
+            var descricao = await db.QueryFirstAsync<string>("SELECT descricao FROM crm.negocio_historico WHERE tipo_evento = 'whatsapp_resposta';");
+            Assert.Contains("Protocolo: 73535", descricao);
+            Assert.Contains("resposta ao disparo de 17/12 14:00", descricao);
+            var item = Assert.Single(await alertas.ListarAsync(1, false, false, ct));
+            Assert.Empty(await alertas.ListarAsync(3, false, false, ct));
+            Assert.Single(await alertas.ListarAsync(2, true, false, ct));
+            Assert.Equal(2, (await alertas.ListarAsync(3, false, true, ct)).Count);
+
+            await alertas.MarcarVistoAsync(item.Id, 3, ct);
+            await alertas.MarcarVistoAsync(item.Id, 2, ct);
+            Assert.Empty(await alertas.ListarAsync(2, true, false, ct));
+            Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT count(*)::int FROM crm.whatsapp_resposta_alerta WHERE visto_em IS NOT NULL AND visto_por = 3;"));
+            await processador.ProcessarAsync(await Gravar(eventoAtendimento.Replace("atendimento-1", "atendimento-2")), ct);
+            Assert.Single(await alertas.ListarAsync(1, false, false, ct));
+
+            await using var app = await IniciarAsync(opcoes.ConnectionString);
+            using var admin = CriarCliente(app, "admin");
+            admin.DefaultRequestHeaders.Host = HostHomologacao;
+            using var simulada = await admin.PostAsJsonAsync(SimulacaoSisnetsul,
+                new SimularEventoSisnetsul("atendimento", "51984740807", "551140002908", "Agente Teste", "Cobrança", "teste-1"));
+            Assert.Equal(HttpStatusCode.OK, simulada.StatusCode);
+            Assert.Equal(2, (await alertas.ListarAsync(1, false, false, ct)).Count);
+
+            Task<long> Gravar(string payload) => db.QuerySingleAsync<long>(
+                "INSERT INTO crm.sisnetsul_webhook_evento (payload) VALUES (CAST(@payload AS jsonb)) RETURNING id;",
+                new { payload });
+        }
+        finally
+        {
+            await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
+        }
+    }
+
     private sealed class BloquearRede : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
@@ -601,15 +720,19 @@ public sealed class EtiquetasNegocioPostgresTests
 
     private static async Task<WebApplication> IniciarAsync(string conexao)
     {
-        var builder = WebApplication.CreateBuilder();
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
         builder.Configuration["ConnectionStrings:DefaultConnection"] = conexao;
+        builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<EtiquetasNegocioServico>();
         builder.Services.AddScoped<NegociosConsulta>();
         builder.Services.AddScoped<NegocioComando>();
         builder.Services.AddScoped<ComteleServico>();
         builder.Services.AddScoped<ComteleSegredo>();
         builder.Services.AddScoped<WhatsAppServico>();
+        builder.Services.AddSingleton<SisnetsulAlertas>();
+        builder.Services.AddSingleton<SisnetsulProcessadorWebhook>();
+        builder.Services.AddDbContext<CrmDbContext>(opcoes => opcoes.UseNpgsql(conexao));
         builder.Services.AddHttpClient<ComteleClient>().ConfigurePrimaryHttpMessageHandler(() => new BloquearRede());
         builder.Services.AddHttpClient<SisnetsulWhatsAppClient>().ConfigurePrimaryHttpMessageHandler(() => new BloquearRede());
         builder.Services.AddControllers().AddApplicationPart(typeof(EtiquetasNegocioController).Assembly);
@@ -619,6 +742,7 @@ public sealed class EtiquetasNegocioPostgresTests
         {
             options.DefaultPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser().RequireClaim("crm").Build();
+            options.AddPolicy("CrmAcesso", policy => policy.RequireClaim("crm"));
             options.AddPolicy("Comtele", policy => policy.RequireClaim("crm"));
             options.AddPolicy("Administrador", policy => policy.RequireClaim("crm").RequireRole("admin"));
         });

@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
 using ProgridPlus.Api.Data;
+using ProgridPlus.Api.Infraestrutura;
+using ProgridPlus.Api.WhatsApp;
 
 namespace ProgridPlus.Api.Controllers;
 
@@ -14,7 +16,8 @@ namespace ProgridPlus.Api.Controllers;
 [Route("api/integracoes/sisnetsul/webhook")]
 public sealed class SisnetsulWebhookController(
     CrmDbContext db,
-    ILogger<SisnetsulWebhookController> logger) : ControllerBase
+    ILogger<SisnetsulWebhookController> logger,
+    SisnetsulProcessadorWebhook? processador = null) : ControllerBase
 {
     private const int LimiteCorpo = 1024 * 1024;
     private static readonly string[] CabecalhosPermitidos = ["content-type", "user-agent", "content-length"];
@@ -67,12 +70,13 @@ public sealed class SisnetsulWebhookController(
                 headers.Add(nome, valor.ToString());
         }
 
-        db.Add(new SisnetsulWebhookEvento
+        var evento = new SisnetsulWebhookEvento
         {
             Payload = PrepararPayload(texto),
             Headers = JsonSerializer.Serialize(headers),
             IpOrigem = HttpContext.Connection.RemoteIpAddress?.ToString(),
-        });
+        };
+        db.Add(evento);
 
         try
         {
@@ -81,8 +85,16 @@ public sealed class SisnetsulWebhookController(
         catch (DbUpdateException ex)
         {
             var tipoErro = ex.InnerException?.GetType().Name ?? ex.GetType().Name;
-            logger.LogError("Falha ao gravar evento do webhook Sisnetsul ({TipoErro}).", tipoErro);
-            return StatusCode(StatusCodes.Status500InternalServerError);
+            logger.LogError("Falha ao gravar evento do webhook Sisnetsul ({TipoErro}). TraceId {TraceId}.",
+                tipoErro, HttpContext.TraceIdentifier);
+            return IntegracaoHttp.Problema(HttpContext, 500, "Não foi possível gravar o evento da Sisnetsul.", null, null);
+        }
+
+        if (processador is not null)
+        {
+            using var prazo = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            prazo.CancelAfter(TimeSpan.FromSeconds(2));
+            await processador.TentarProcessarAsync(evento.Id, HttpContext.TraceIdentifier, prazo.Token);
         }
 
         return Ok(new { ok = true });

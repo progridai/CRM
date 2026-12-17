@@ -94,6 +94,9 @@ builder.Services.AddHttpClient<SisnetsulCatalogoClient>(client =>
 builder.Services.AddScoped<SisnetsulSincronizador>();
 builder.Services.AddScoped<SisnetsulDiretorioConsulta>();
 builder.Services.AddHostedService<SisnetsulSincronizacaoWorker>();
+builder.Services.AddSingleton<SisnetsulProcessadorWebhook>();
+builder.Services.AddSingleton<SisnetsulAlertas>();
+builder.Services.AddHostedService<SisnetsulWebhookWorker>();
 builder.Services.AddScoped<WhatsAppServico>();
 
 builder.Services.AddSingleton<ComteleSegredo>();

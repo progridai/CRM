@@ -105,7 +105,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
       : etiquetas.find(item => item.publicId === filters.etiqueta)?.nome ?? 'Sem negócios';
     filtrosOcultosAtivos.push({ nome: 'Etiqueta', valor: nome, limpar: { etiqueta: padrao.etiqueta } });
   }
-  const podeLimpar = filtrosOcultosAtivos.length > 0 || Boolean(filters.search)
+  const podeLimpar = filtrosOcultosAtivos.length > 0 || Boolean(filters.search) || filters.responderam
     || filters.mesCobranca !== (mesesCobranca[0] ?? NEGOCIOS_SEM_MES);
 
   return (
@@ -164,6 +164,12 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
               {viewMode === 'kanban' && <option value="competencias-antigas-desc">Prioridade</option>}
             </select>
           </label>
+
+          <button type="button" aria-pressed={filters.responderam}
+            onClick={() => onFiltersChange({ responderam: !filters.responderam })}
+            className="flex h-8 shrink-0 items-center rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-700 hover:bg-orange-50 aria-pressed:border-orange-300 aria-pressed:bg-orange-50 aria-pressed:text-orange-800 focus-visible:outline-2 focus-visible:outline-orange-500 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-orange-950/40 dark:aria-pressed:border-orange-800 dark:aria-pressed:bg-orange-950/40 dark:aria-pressed:text-orange-300">
+            Responderam
+          </button>
 
           <button
             ref={botaoMaisFiltros}
