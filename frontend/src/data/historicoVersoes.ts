@@ -34,6 +34,51 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-17',
+    itens: [
+      {
+        categoria: 'melhoria',
+        titulo: 'WhatsApp usa o agente e a fila de cada operador',
+        texto: 'Os envios pela Sisnetsul usam o agente vinculado ao operador e a fila escolhida para ele. Se não houver uma fila escolhida, vale a fila padrão da integração. Quem estiver sem vínculo não pode enviar e recebe um aviso na tela de WhatsApp.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Configure a Sisnetsul em um só lugar',
+        texto: 'Em Integrações → Sisnetsul, use Conexão para configurar a integração e a fila padrão. Em Modelos, gerencie os modelos de mensagem e importe arquivos CSV. Em Usuários e filas, escolha o agente e a fila de cada operador. A lista salva as mudanças automaticamente e mostra “Salvando…” e depois “Salvo ✓”.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-17/sisnetsul-conexao.png',
+            legenda: 'Na aba Conexão, ajuste a integração e escolha a fila padrão.',
+          },
+          {
+            src: '/versoes/2026-12-17/sisnetsul-usuarios-filas.png',
+            legenda: 'Na aba Usuários e filas, escolha o agente e a fila de cada operador.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Atualize modelos, usuários e filas da Sisnetsul',
+        texto: 'O CRM busca os dados direto na Sisnetsul todos os dias às 02h00, no horário de Brasília. Em Modelos ou Usuários e filas, clique em Sincronizar com Sisnetsul para atualizar na hora. A barra mostra quando foi a última atualização e o que mudou.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Telas de Usuários e WhatsApp mais simples',
+        texto: 'O botão de vínculo saiu da tela de Usuários. Os vínculos agora ficam em Integrações → Sisnetsul, e a tela de WhatsApp reúne o disparo em massa e o histórico de envios.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Veja os detalhes de uma falha',
+        texto: 'Quando houver uma falha na Sisnetsul, Comtele (SMS), Assertiva ou no Discador VoIP, clique em Detalhes do erro para saber mais. O chat de suporte também mostra os detalhes quando há uma falha no envio ao assistente e essas informações estão disponíveis.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'O CRM recebe respostas do WhatsApp pela Sisnetsul',
+        texto: 'O CRM já pode receber e registrar as respostas dos clientes pela Sisnetsul. Os alertas dessas respostas no CRM ficam para uma próxima etapa.',
+      },
+    ],
+  },
+  {
     data: '2026-12-11',
     itens: [
       {
