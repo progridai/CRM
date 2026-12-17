@@ -382,6 +382,8 @@ public sealed class IndicadoresPostgresTests
 
         CREATE TABLE crm.voip_chamada (negocio_id bigint, usuario_id bigint, criado_em timestamptz, status text);
         INSERT INTO crm.voip_chamada VALUES (2, 1, '2025-10-02 13:01Z', 'aceito'), (2, 1, '2025-10-02 16:00Z', 'erro');
+        CREATE TABLE crm.whatsapp_template (id bigint PRIMARY KEY);
+        CREATE TABLE crm.integracao_whatsapp_configuracao (integracao_id bigint PRIMARY KEY);
         CREATE TABLE crm.whatsapp_disparo (id bigint, usuario_id bigint, concluido_em timestamptz);
         CREATE TABLE crm.whatsapp_disparo_destinatario (disparo_id bigint, negocio_id bigint, criado_em timestamptz, status text);
         INSERT INTO crm.whatsapp_disparo VALUES (1, 2, '2025-10-02 13:00Z');

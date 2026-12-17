@@ -10,6 +10,7 @@ export interface NegociosFilters {
   etapas: string[];
   owner: string;
   etiqueta: string;
+  responderam: boolean;
 }
 
 export const NEGOCIOS_OCULTOS = 'Ocultos';
@@ -24,6 +25,7 @@ export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   etapas: [],
   owner: 'Todos',
   etiqueta: '',
+  responderam: false,
 };
 
 export function resolverFiltrosNegocios(
@@ -78,6 +80,7 @@ export function formatarPeriodo(periodo: string) {
 export function filterNegocios(
   negocios: NegocioDto[],
   filters: NegociosFilters,
+  alertasPendentes?: ReadonlySet<string> | ReadonlyMap<string, unknown>,
 ): NegocioDto[] {
   const search = normalizeSearchValue(filters.search.trim());
   const origins = new Set(filters.origins);
@@ -116,6 +119,7 @@ export function filterNegocios(
     const matchesEtapa = etapas.size === 0 || etapas.has(negocio.etapaCodigo);
 
     return matchesSearch && matchesMesCobranca && matchesFimCobranca && matchesCompetence && matchesOrigin && matchesOwner && matchesEtapa
+      && (!filters.responderam || alertasPendentes?.has(negocio.publicId) === true)
       && correspondeFiltroEtiqueta(negocio.etiqueta, filters.etiqueta);
   });
 }

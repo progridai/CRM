@@ -1,18 +1,23 @@
 import { isAxiosError } from 'axios';
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronDown, ChevronLeft, Trash2 } from 'lucide-react';
+import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronDown, ChevronLeft, Trash2, Bell } from 'lucide-react';
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
 import type { QuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
+import { normalizarTelefoneWhatsApp } from '../../utils';
 import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
 import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 import { agruparAtividades } from './agrupamentoAtividades';
 import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
+import { detalhesRespostaSisnetsul, linkConversaSisnetsul } from './alertasSisnetsul';
+import type { SisnetsulAlerta } from '../../services/sisnetsulAlertasService';
 
 interface KanbanBoardProps {
   etapas: EtapaDto[];
+  alertasPorNegocio: ReadonlyMap<string, SisnetsulAlerta>;
+  onAlertaVisto: (id: string) => void;
   atalhos: QuickActivityTemplates;
   negocios: NegocioDto[];
   onCardClick: (negocio: NegocioDto) => void;
@@ -120,7 +125,7 @@ function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: 
   );
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, alertasPorNegocio, onAlertaVisto, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
   const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -409,6 +414,20 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                 ) : grupos.slice(0, limite).map(({ chave, grupo, totalGrupo }) => {
                       const totalAtividades = grupo.reduce((acc, n) => acc + (n.atividadesCount || 0), 0);
                       const primeiro = grupo[0];
+                      const alerta = grupo.reduce<SisnetsulAlerta | undefined>((maisRecente, negocio) => {
+                        const pendente = alertasPorNegocio.get(negocio.publicId);
+                        return pendente && (!maisRecente || new Date(pendente.ocorridoEm) > new Date(maisRecente.ocorridoEm))
+                          ? pendente : maisRecente;
+                      }, undefined);
+                      const telefonePrincipal = primeiro.telefonePrincipal;
+                      const telefoneDoCartao = alerta && alerta.numero !== normalizarTelefoneWhatsApp(telefonePrincipal ?? '')
+                        ? alerta.numero.slice(2) : telefonePrincipal;
+                      const conversaAlerta = alerta ? linkConversaSisnetsul(alerta) : undefined;
+                      const detalhesAlerta = alerta ? detalhesRespostaSisnetsul(alerta) : undefined;
+                      const marcarAlertaVisto = (event: React.MouseEvent<HTMLAnchorElement>) => {
+                        event.stopPropagation();
+                        if (alerta) onAlertaVisto(alerta.id);
+                      };
                       const ids = grupo.map(negocio => negocio.publicId);
                       const idsGrupo = ids.join(',');
                       const destinos = ids.length === 1 ? ids : ids.filter(id => selectedNegocioIds.has(id));
@@ -522,26 +541,39 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                               <h3 className="font-display font-semibold text-xs text-slate-900 dark:text-slate-100 tracking-tight truncate">
                                 {primeiro.nomeCliente}
                               </h3>
-                              {primeiro.telefonePrincipal && !primeiro.oculto ? (
-                                <a
-                                  href={getWhatsAppLink(primeiro.telefonePrincipal)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  onClick={(event) => event.stopPropagation()}
-                                  className="group/phone mt-0.5 inline-flex max-w-full items-center gap-1.5 rounded px-1 py-0.5 -ml-1 text-[11px] font-medium tracking-tight text-slate-500 transition-all hover:bg-emerald-50/80 hover:text-emerald-600 dark:text-slate-400 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400"
-                                  title="Conversar no WhatsApp"
-                                  aria-label={`Conversar com ${primeiro.nomeCliente} no WhatsApp pelo número ${primeiro.telefonePrincipal}`}
-                                >
-                                  <span className="truncate">{primeiro.telefonePrincipal}</span>
-                                  <span className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#25D366] text-white opacity-0 shadow-2xs transition-all duration-150 group-hover/phone:scale-110 group-hover/phone:bg-[#20bd5a] group-hover/phone:opacity-100 group-focus-visible/phone:opacity-100">
-                                    <MessageCircle className="h-2.5 w-2.5 fill-white/30 text-white" strokeWidth={2.4} />
-                                  </span>
-                                </a>
-                              ) : (
-                                <div className="mt-0.5 truncate text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400">
-                                  {primeiro.telefonePrincipal || 'Telefone não informado'}
-                                </div>
-                              )}
+                              <div className="flex min-w-0 items-center gap-1">
+                                {telefoneDoCartao && !primeiro.oculto ? (
+                                  <a
+                                    href={conversaAlerta ?? getWhatsAppLink(telefoneDoCartao)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={marcarAlertaVisto}
+                                    onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
+                                    className="group/phone mt-0.5 inline-flex min-w-0 max-w-full items-center gap-1.5 rounded px-1 py-0.5 -ml-1 text-[11px] font-medium tracking-tight text-slate-500 transition-all hover:bg-emerald-50/80 hover:text-emerald-600 dark:text-slate-400 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400"
+                                    title="Conversar no WhatsApp"
+                                    aria-label={`Conversar com ${primeiro.nomeCliente} no WhatsApp pelo número ${telefoneDoCartao}`}
+                                  >
+                                    <span className="truncate">{telefoneDoCartao}</span>
+                                    <span className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#25D366] text-white shadow-2xs transition-all duration-150 group-hover/phone:scale-110 group-hover/phone:bg-[#20bd5a] group-hover/phone:opacity-100 group-focus-visible/phone:opacity-100 ${alerta ? "opacity-100" : "opacity-0"}`}>
+                                      <MessageCircle className="h-2.5 w-2.5 fill-white/30 text-white" strokeWidth={2.4} />
+                                    </span>
+                                  </a>
+                                ) : (
+                                  <div className="mt-0.5 truncate text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400">
+                                    {primeiro.telefonePrincipal || 'Telefone não informado'}
+                                  </div>
+                                )}
+                                {alerta && (
+                                  <a href={conversaAlerta} target="_blank" rel="noopener noreferrer"
+                                    onClick={marcarAlertaVisto}
+                                    onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
+                                    title={detalhesAlerta} aria-label={detalhesAlerta}
+                                    className="relative mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-orange-600 hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-orange-500 dark:text-orange-400 dark:hover:bg-orange-950/60">
+                                    <Bell aria-hidden="true" className="size-3.5" />
+                                    <span aria-hidden="true" className="absolute right-0 top-0 size-1.5 rounded-full bg-orange-500 motion-safe:animate-pulse" />
+                                  </a>
+                                )}
+                              </div>
                             </div>
                             
                             <div className="relative ml-2 flex shrink-0 items-center gap-1">

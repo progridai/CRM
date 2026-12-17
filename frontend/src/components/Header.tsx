@@ -3,6 +3,7 @@ import { Search, LogOut, Moon, Sun, ChevronDown, History, Headset } from 'lucide
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { CommandPalette } from './CommandPalette';
+import { NotificacoesSisnetsul } from './NotificacoesSisnetsul';
 
 interface HeaderProps {
   isDarkMode: boolean;
@@ -91,6 +92,8 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode, su
         >
           <Headset aria-hidden="true" className="size-3.5" />
         </button>
+
+        <NotificacoesSisnetsul />
 
         {/* Toggle Dark / Light */}
         <button

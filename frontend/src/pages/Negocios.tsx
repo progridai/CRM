@@ -21,12 +21,17 @@ import {
   type NegociosFilters,
 } from '../components/Negocios/negociosIndicators';
 import type { NegociosSort, ViewMode } from '../types';
+import { useAlertasSisnetsul } from '../hooks/useAlertasSisnetsul';
+import { ErroRequisicaoAviso } from '../components/Erros/ErroRequisicaoAviso';
+import { agruparAlertasPorNegocio } from '../components/Negocios/alertasSisnetsul';
 
 const SEM_NEGOCIOS: NegocioDto[] = [];
 
 export const NegociosPage: React.FC = () => {
   const { user } = useAuth();
   const atalhos = useQuickActivityTemplates();
+  const { alertas, erro: erroAlertas, marcarVisto } = useAlertasSisnetsul(true);
+  const alertasPorNegocio = useMemo(() => agruparAlertasPorNegocio(alertas), [alertas]);
   const [negocioEtiquetaId, setNegocioEtiquetaId] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const operadorFiltroInicial = searchParams.get('operador')?.trim();
@@ -62,7 +67,8 @@ export const NegociosPage: React.FC = () => {
   const negocios = carteira?.mes === mesEscolhido ? carteira.itens : SEM_NEGOCIOS;
   const falhaCarteira = erroCarteira?.mes === mesEscolhido ? erroCarteira.mensagem : null;
   const loading = !erroMeses && carteira?.mes !== mesEscolhido && !falhaCarteira;
-  const negociosFiltrados = useMemo(() => filterNegocios(negocios, filtrosAplicados), [negocios, filtrosAplicados]);
+  const negociosFiltrados = useMemo(() => filterNegocios(negocios, filtrosAplicados, alertasPorNegocio),
+    [negocios, filtrosAplicados, alertasPorNegocio]);
   const etapasSelecionadas = filtrosAplicados.etapas;
   const etapasVisiveis = useMemo(
     () => etapasSelecionadas.length ? etapas.filter(etapa => etapasSelecionadas.includes(etapa.codigo)) : etapas,
@@ -239,6 +245,8 @@ export const NegociosPage: React.FC = () => {
         carregando={loading}
       />
 
+      {erroAlertas && <ErroRequisicaoAviso erro={erroAlertas} />}
+
       {mensagemErro && (
         <div role="alert" className="mb-4 p-4 rounded-xl bg-rose-50 border border-rose-200 dark:border-rose-800 text-rose-700 flex items-center gap-3">
           <AlertCircle className="w-5 h-5" />
@@ -266,6 +274,8 @@ export const NegociosPage: React.FC = () => {
         </div>
       ) : viewMode === 'kanban' ? (
         <KanbanBoard
+          alertasPorNegocio={alertasPorNegocio}
+          onAlertaVisto={marcarVisto}
           etapas={etapasVisiveis}
           negocios={negociosFiltrados}
           onCardClick={abrirFicha}
