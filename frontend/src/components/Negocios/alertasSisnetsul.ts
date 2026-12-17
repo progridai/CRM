@@ -26,6 +26,24 @@ export function linkNegocioDoAlerta(alerta: SisnetsulAlerta) {
   return `/negocios?negocio=${encodeURIComponent(alerta.negocioId)}`;
 }
 
+export function compararRespostasSisnetsul(a?: SisnetsulAlerta, b?: SisnetsulAlerta) {
+  if (!a) return b ? 1 : 0;
+  if (!b) return -1;
+  return Date.parse(b.ocorridoEm) - Date.parse(a.ocorridoEm);
+}
+
+export function alertaMaisRecenteDoGrupo(
+  grupo: readonly { publicId: string }[],
+  alertasPorNegocio: ReadonlyMap<string, SisnetsulAlerta>,
+) {
+  let maisRecente: SisnetsulAlerta | undefined;
+  for (const negocio of grupo) {
+    const alerta = alertasPorNegocio.get(negocio.publicId);
+    if (compararRespostasSisnetsul(alerta, maisRecente) < 0) maisRecente = alerta;
+  }
+  return maisRecente;
+}
+
 export function agruparAlertasPorNegocio(alertas: SisnetsulAlerta[]) {
   const porNegocio = new Map<string, SisnetsulAlerta>();
   for (const alerta of alertas) {

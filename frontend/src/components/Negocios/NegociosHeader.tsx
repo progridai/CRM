@@ -154,7 +154,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
               aria-label="Ordenar negócios"
               value={sortMode}
               onChange={(event) => onSortModeChange(event.target.value as NegociosSort)}
-              className="w-[5.75rem] cursor-pointer bg-transparent text-xs font-semibold text-slate-800 focus-visible:outline-indigo-500 dark:text-slate-100 dark:[color-scheme:dark]"
+              className={`${sortMode === 'respostas-desc' ? 'w-[8.5rem]' : 'w-[5.75rem]'} cursor-pointer bg-transparent text-xs font-semibold text-slate-800 focus-visible:outline-indigo-500 dark:text-slate-100 dark:[color-scheme:dark]`}
             >
               <option value="name-asc">Nome A–Z</option>
               <option value="name-desc">Nome Z–A</option>
@@ -162,6 +162,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
               <option value="value-asc">Menor valor</option>
               {viewMode === 'kanban' && <option value="parcelas-desc">Mais parcelas</option>}
               {viewMode === 'kanban' && <option value="competencias-antigas-desc">Prioridade</option>}
+              {viewMode === 'kanban' && <option value="respostas-desc">Responderam primeiro</option>}
             </select>
           </label>
 
