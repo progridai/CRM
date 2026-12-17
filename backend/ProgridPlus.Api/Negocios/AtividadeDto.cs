@@ -9,5 +9,8 @@ public record AtividadeDto(
     string NomeUsuario,
     Guid NegocioPublicId,
     string? UsuarioId = null,
-    bool PodeExcluir = false
+    bool PodeExcluir = false,
+    string? TipoNome = null,
+    string? TipoIcone = null,
+    string? TipoCor = null
 );

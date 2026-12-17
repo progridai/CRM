@@ -1,4 +1,3 @@
-using System.Data;
 using Dapper;
 using Npgsql;
 using Microsoft.Extensions.Configuration;
@@ -21,8 +20,10 @@ public sealed class AtividadeAtalhosConsulta(IConfiguration configuration)
                 descricao_padrao AS DescricaoPadrao,
                 ordem AS Ordem,
                 ativo AS Ativo
-            FROM crm.atividade_atalho
-            WHERE (@SomenteAtivos = false OR ativo = true)
+            FROM crm.atividade_atalho a
+            WHERE NOT @SomenteAtivos OR (a.ativo AND EXISTS (
+                SELECT 1 FROM crm.atividade_tipo t WHERE t.codigo = a.tipo AND t.ativo AND NOT t.sistema
+            ))
             ORDER BY ordem ASC, nome ASC;
             """;
 

@@ -9,33 +9,55 @@ namespace ProgridPlus.Api.Controllers;
 [Authorize(Policy = "CrmAcesso")]
 public class AtividadesRapidasController(
     AtividadeAtalhosConsulta consulta,
-    AtividadeAtalhoComando comando) : ControllerBase
+    AtividadeAtalhoComando comando,
+    IAuthorizationService autorizacao) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> ListarTodos([FromQuery] bool somenteAtivos = false, CancellationToken ct = default)
+    public async Task<IActionResult> ListarTodos([FromQuery] bool somenteAtivos = true, CancellationToken ct = default)
     {
+        if (!somenteAtivos && !(await autorizacao.AuthorizeAsync(User, "Administrador")).Succeeded)
+            return Forbid();
+
         var atalhos = await consulta.ListarTodosAsync(somenteAtivos, ct);
         return Ok(atalhos);
     }
 
     [HttpPost]
-    public async Task<IActionResult> Criar([FromBody] SalvarAtividadeAtalhoCommand cmd, CancellationToken ct = default)
-    {
-        var publicId = await comando.CriarAsync(cmd, ct);
-        return Ok(new { publicId });
-    }
+    [Authorize(Policy = "Administrador")]
+    public Task<IActionResult> Criar([FromBody] SalvarAtividadeAtalhoCommand cmd, CancellationToken ct) =>
+        ExecutarAsync(async () => Ok(new { publicId = await comando.CriarAsync(cmd, ct) }));
 
     [HttpPut("{publicId:guid}")]
-    public async Task<IActionResult> Atualizar(Guid publicId, [FromBody] SalvarAtividadeAtalhoCommand cmd, CancellationToken ct = default)
-    {
-        await comando.AtualizarAsync(publicId, cmd, ct);
-        return NoContent();
-    }
+    [Authorize(Policy = "Administrador")]
+    public Task<IActionResult> Atualizar(Guid publicId, [FromBody] SalvarAtividadeAtalhoCommand cmd, CancellationToken ct) =>
+        ExecutarAsync(async () =>
+        {
+            await comando.AtualizarAsync(publicId, cmd, ct);
+            return NoContent();
+        });
 
     [HttpDelete("{publicId:guid}")]
-    public async Task<IActionResult> Excluir(Guid publicId, CancellationToken ct = default)
+    [Authorize(Policy = "Administrador")]
+    public Task<IActionResult> Excluir(Guid publicId, CancellationToken ct) =>
+        ExecutarAsync(async () =>
+        {
+            await comando.ExcluirAsync(publicId, ct);
+            return NoContent();
+        });
+
+    private async Task<IActionResult> ExecutarAsync(Func<Task<IActionResult>> acao)
     {
-        await comando.ExcluirAsync(publicId, ct);
-        return NoContent();
+        try
+        {
+            return await acao();
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return NotFound(new { message = ex.Message });
+        }
     }
 }

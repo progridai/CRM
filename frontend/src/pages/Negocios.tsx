@@ -10,7 +10,7 @@ import { KanbanBoard } from '../components/Negocios/KanbanBoard';
 import { NegociosListView } from '../components/Negocios/NegociosListView';
 import { NovoNegocioModal } from '../components/Negocios/NovoNegocioModal';
 import { NegocioDetalhesDrawer } from '../components/Negocios/NegocioDetalhesDrawer';
-import { QuickActivitiesDrawer } from '../components/Negocios/QuickActivitiesDrawer';
+import { useTiposAtividade } from '../hooks/useTiposAtividade';
 import { WhatsAppEnvioRapidoModal } from '../components/WhatsApp/WhatsAppEnvioRapidoModal';
 import {
   filterNegocios,
@@ -30,6 +30,7 @@ const SEM_NEGOCIOS: NegocioDto[] = [];
 export const NegociosPage: React.FC = () => {
   const { user } = useAuth();
   const atalhos = useQuickActivityTemplates();
+  const catalogoAtividades = useTiposAtividade();
   const { alertas, erro: erroAlertas, marcarVisto } = useAlertasSisnetsul(true);
   const alertasPorNegocio = useMemo(() => agruparAlertasPorNegocio(alertas), [alertas]);
   const [alvosEtiqueta, setAlvosEtiqueta] = useState<NegocioDto[]>([]);
@@ -53,7 +54,6 @@ export const NegociosPage: React.FC = () => {
   const [modalAberto, setModalAberto] = useState(false);
   const [negocioAbertoId, setNegocioAbertoId] = useState<string | null>(null);
   const [carteiraCliente, setCarteiraCliente] = useState<{ alvoId: string; itens: NegocioDto[] }>();
-  const [quickActivitiesOpen, setQuickActivitiesOpen] = useState(false);
   const [negocioWhatsApp, setNegocioWhatsApp] = useState<NegocioDto | null>(null);
   const [filtrosEscolhidos, setFiltrosEscolhidos] = useState<Partial<NegociosFilters>>({});
   const filters = resolverFiltrosNegocios(catalogoMeses ?? [], filtrosEscolhidos);
@@ -285,7 +285,7 @@ export const NegociosPage: React.FC = () => {
           onGerenciarEtiqueta={setAlvosEtiqueta}
           onDropCard={handleDropCards}
           atalhos={atalhos}
-          onOpenQuickActivitiesManager={() => setQuickActivitiesOpen(true)}
+          catalogoAtividades={catalogoAtividades}
           onOpenWhatsApp={setNegocioWhatsApp}
           onAtividadeRegistrada={carregarDados}
           sortMode={ordenacaoDaVista}
@@ -323,6 +323,7 @@ export const NegociosPage: React.FC = () => {
           negocio={selectedNegocio}
           negociosCliente={negociosCliente}
           negociosAtivosCliente={itensCliente}
+          catalogoAtividades={catalogoAtividades}
           mesCobrancaDaTela={filtrosAplicados.mesCobranca}
           etapas={etapas}
           onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); }}
@@ -339,12 +340,6 @@ export const NegociosPage: React.FC = () => {
           administrador={user?.isAdmin === true} onClose={() => setAlvosEtiqueta([])}
           onAtualizado={carregarDados} />
       )}
-
-      <QuickActivitiesDrawer 
-        atalhos={atalhos}
-        isOpen={quickActivitiesOpen} 
-        onClose={() => setQuickActivitiesOpen(false)} 
-      />
 
       {negocioWhatsApp && (
         <WhatsAppEnvioRapidoModal
