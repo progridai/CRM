@@ -17,6 +17,9 @@ using ProgridPlus.Api.WhatsApp;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Os logs de início e fim de requisição incluem a query string, que pode conter o token do webhook.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+
 // Add services to the container.
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
