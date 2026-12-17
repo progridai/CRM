@@ -65,15 +65,16 @@ export const IntegracoesPage: React.FC = () => {
 
 const subAbasSisnetsul = [
   { id: 'conexao', rotulo: 'Conexão' },
-  { id: 'sincronizacao', rotulo: 'Sincronização' },
   { id: 'modelos', rotulo: 'Modelos' },
   { id: 'usuarios', rotulo: 'Usuários e filas' },
-  { id: 'csv', rotulo: 'Importar CSV' },
 ] as const;
 
 const SisnetsulConfiguracao: React.FC = () => {
   const [parametros, setParametros] = useSearchParams();
-  const subAba = subAbasSisnetsul.find(item => item.id === parametros.get('sisnetsul'))?.id ?? 'conexao';
+  const abaPedida = parametros.get('sisnetsul');
+  const subAba = abaPedida === 'csv' || abaPedida === 'sincronizacao' ? 'modelos'
+    : subAbasSisnetsul.find(item => item.id === abaPedida)?.id ?? 'conexao';
+  const [revisaoCatalogo, setRevisaoCatalogo] = useState(0);
   const [diretorio, setDiretorio] = useState<SisnetsulDiretorio | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
   const [erroSync, setErroSync] = useState<ErroRequisicao | null>(null);
@@ -131,7 +132,11 @@ const SisnetsulConfiguracao: React.FC = () => {
       const resultado = await sincronizarSisnetsul();
       setDiretorio(atual => atual && { ...atual, ultimaSincronizacao: resultado });
       metodo = 'GET';
-      setDiretorio(await obterDiretorioSisnetsul());
+      try {
+        setDiretorio(await obterDiretorioSisnetsul());
+      } finally {
+        setRevisaoCatalogo(revisao => revisao + 1);
+      }
     } catch (falha) {
       setErroSync(detalharErroRequisicao(falha,
         metodo === 'POST' ? 'Não foi possível sincronizar com a Sisnetsul.' : 'Não foi possível atualizar o catálogo da Sisnetsul.',
@@ -183,11 +188,10 @@ const SisnetsulConfiguracao: React.FC = () => {
       {subAba === 'conexao' && success && <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4 shrink-0" />{success}</div>}
 
       {diretorio?.ativo === false && <p className="text-sm text-slate-500">Integração Sisnetsul desabilitada.</p>}
-      {diretorio?.ativo && subAba === 'sincronizacao' && (
-        <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+      {diretorio?.ativo && subAba !== 'conexao' && (
+        <section aria-label="Sincronização Sisnetsul" className="space-y-2 rounded-xl border border-slate-200 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold">Catálogo Sisnetsul</h2>
               <p className="text-xs text-slate-500">{ultimaSincronizacao
                 ? `Última sincronização em ${new Date(ultimaSincronizacao.realizadoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}`
                 : 'Nenhuma sincronização realizada neste canal.'}</p>
@@ -200,7 +204,7 @@ const SisnetsulConfiguracao: React.FC = () => {
           </div>
           {erroSync && <ErroRequisicaoAviso erro={erroSync} />}
           {ultimaSincronizacao && (
-            <ul aria-live="polite" className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
+            <ul aria-live="polite" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
               {(['templates', 'agentes', 'filas'] as const).map(grupo => {
                 const { inseridos, atualizados, inativados } = ultimaSincronizacao[grupo];
                 return <li key={grupo}><span className="font-semibold capitalize">{grupo}</span> · {inseridos} inseridos · {atualizados} atualizados · {inativados} inativados</li>;
@@ -209,10 +213,14 @@ const SisnetsulConfiguracao: React.FC = () => {
           )}
         </section>
       )}
-      {diretorio?.ativo && subAba === 'modelos' && <SisnetsulModelos />}
+      {diretorio?.ativo && subAba === 'modelos' && (
+        <>
+          <SisnetsulModelos revisao={revisaoCatalogo} />
+          <SisnetsulImportarCsv />
+        </>
+      )}
       {diretorio?.ativo && config && subAba === 'usuarios' && <SisnetsulOperadores
-        diretorio={diretorio} filaPadrao={resolverFilaPadrao(diretorio.filas, config.filaPadraoId, config.filaDisparo)} />}
-      {diretorio?.ativo && subAba === 'csv' && <SisnetsulImportarCsv />}
+        diretorio={diretorio} revisao={revisaoCatalogo} filaPadrao={resolverFilaPadrao(diretorio.filas, config.filaPadraoId, config.filaDisparo)} />}
       {diretorio?.ativo && subAba === 'conexao' && config && form && (
         <form onSubmit={salvar} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-col gap-4 border-b border-slate-100 p-5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">

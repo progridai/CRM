@@ -9,7 +9,11 @@ import { filasDoAgente } from './sisnetsulVinculos';
 
 const classeSelect = 'w-full rounded-lg border border-slate-200 bg-white p-2 text-sm disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950';
 
-export function SisnetsulOperadores({ diretorio, filaPadrao }: { diretorio: SisnetsulDiretorio; filaPadrao?: SisnetsulFila }) {
+export function SisnetsulOperadores({ diretorio, filaPadrao, revisao }: {
+  diretorio: SisnetsulDiretorio;
+  filaPadrao?: SisnetsulFila;
+  revisao: number;
+}) {
   const [operadores, setOperadores] = useState<SisnetsulOperador[] | null>(null);
   const [somenteSemVinculo, setSomenteSemVinculo] = useState(false);
   const [erro, setErro] = useState<ErroRequisicao | null>(null);
@@ -17,13 +21,15 @@ export function SisnetsulOperadores({ diretorio, filaPadrao }: { diretorio: Sisn
   useEffect(() => {
     const controller = new AbortController();
     listarOperadoresSisnetsul(controller.signal).then(dados => {
-      if (!controller.signal.aborted) setOperadores(dados);
+      if (controller.signal.aborted) return;
+      setOperadores(dados);
+      setErro(null);
     }).catch(falha => {
       if (!controller.signal.aborted) setErro(detalharErroRequisicao(falha,
         'Não foi possível carregar os usuários e seus vínculos com a Sisnetsul.', ROTA_OPERADORES_SISNETSUL, 'GET'));
     });
     return () => controller.abort();
-  }, []);
+  }, [revisao]);
 
   const agentesAtivos = new Set(diretorio.agentes.map(agente => agente.id));
   const temVinculoAtivo = (item: SisnetsulOperador) => item.agenteId !== null && agentesAtivos.has(item.agenteId);

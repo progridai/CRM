@@ -28,7 +28,7 @@ function TextoModelo({ texto }: { texto: string }) {
     : trecho.texto);
 }
 
-export function SisnetsulModelos() {
+export function SisnetsulModelos({ revisao }: { revisao: number }) {
   const [modelos, setModelos] = useState<WhatsAppTemplateDeParaDto[] | null>(null);
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
@@ -39,11 +39,15 @@ export function SisnetsulModelos() {
 
   useEffect(() => {
     const controller = new AbortController();
-    listarDeParaWhatsApp(controller.signal).then(setModelos).catch((falha) => {
-      if (!isCancel(falha)) setErro(detalharErroRequisicao(falha, 'Não foi possível carregar os modelos.', rota, 'GET'));
+    listarDeParaWhatsApp(controller.signal).then(dados => {
+      if (controller.signal.aborted) return;
+      setModelos(dados);
+      setErro(anterior => anterior?.metodo === 'GET' ? undefined : anterior);
+    }).catch((falha) => {
+      if (!controller.signal.aborted && !isCancel(falha)) setErro(detalharErroRequisicao(falha, 'Não foi possível carregar os modelos.', rota, 'GET'));
     });
     return () => controller.abort();
-  }, []);
+  }, [revisao]);
 
   const atual = modelos?.find(item => idModelo(item) === selecionado);
   const filtrados = modelos?.filter(item => item.template.nome.toLocaleLowerCase('pt-BR').includes(busca.trim().toLocaleLowerCase('pt-BR')));
