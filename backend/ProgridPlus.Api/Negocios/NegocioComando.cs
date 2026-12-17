@@ -9,7 +9,7 @@ namespace ProgridPlus.Api.Negocios;
 /// Serviço de escrita do módulo Negócios.
 /// Toda mutação de crm.negocio passa por aqui; este serviço escreve somente no schema crm.
 /// </summary>
-public sealed class NegocioComando
+public sealed partial class NegocioComando
 {
     private readonly string _connectionString;
     private readonly ILogger<NegocioComando> _logger;

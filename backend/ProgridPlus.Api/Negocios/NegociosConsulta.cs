@@ -52,19 +52,19 @@ public sealed class NegociosConsulta
         """;
 
     // Uma linha no resumo prova que houve uma carga mensal bem-sucedida.
-    internal const string OcultoNoResumoSql = "(mc.negocio_id IS NOT NULL AND mc.meses IS NULL)";
+    internal const string OcultoNoResumoSql = "(n.ocultado_manualmente OR (mc.negocio_id IS NOT NULL AND mc.meses IS NULL))";
 
     // Para buscar poucos negócios por ID, usa o índice dos vínculos por negócio.
     internal const string NegocioOcultoSql = $"""
-        (EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
+        (n.ocultado_manualmente OR (EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
                  WHERE {ImportacaoMensalSql} AND i.negocio_id = n.id
                    AND i.encerrado_por_operacao_id IS NOT NULL)
         AND NOT EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
-                        WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id))
+                        WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id)))
         """;
 
-    internal const string MotivoNegocioOculto = "Este negócio está oculto porque está fora de qualquer carga ativa.";
-    internal const string MotivoSelecaoComOcultos = "A seleção inclui negócio fora de qualquer carga ativa. Atualize a lista e revise a seleção.";
+    internal const string MotivoNegocioOculto = "O envio está bloqueado porque este negócio está oculto.";
+    internal const string MotivoSelecaoComOcultos = "A seleção inclui um negócio oculto. Atualize a lista e revise a seleção.";
 
     internal static Task<bool> TemNegocioOcultoAsync(NpgsqlConnection conn, Guid[] ids, CancellationToken ct) =>
         conn.QuerySingleAsync<bool>(new CommandDefinition($"""
@@ -93,6 +93,7 @@ public sealed class NegociosConsulta
         """;
 
     private const string FiltroMesCobrancaSql = $"""
+        AND (@IncluirOcultos OR NOT n.ocultado_manualmente)
         AND EXISTS (
             SELECT 1
             {OrigemMesesCobrancaSql}
@@ -109,6 +110,7 @@ public sealed class NegociosConsulta
         """;
 
     private const string FiltroSemMesSql = $"""
+        AND (@IncluirOcultos OR NOT n.ocultado_manualmente)
         AND NOT EXISTS (
             SELECT 1 {OrigemMesesCobrancaSql}
             WHERE {ImportacaoMensalSql} AND i.negocio_id = n.id
@@ -190,6 +192,11 @@ public sealed class NegociosConsulta
             n.competencia_ano AS CompetenciaAno,
             COALESCE(mc.meses, ARRAY[]::text[]) AS MesesCobranca,
             {OcultoNoResumoSql} AS Oculto,
+            n.ocultado_manualmente AS OcultadoManualmente,
+            n.ocultado_em       AS OcultadoEm,
+            n.ocultado_por      AS OcultadoPor,
+            autor_ocultacao.nome AS NomeOcultadoPor,
+            n.motivo_ocultacao  AS MotivoOcultacao,
             n.origem          AS Origem,
             n.notas           AS Notas,
             n.data_vencimento::timestamp AS DataVencimento,
@@ -218,6 +225,7 @@ public sealed class NegociosConsulta
         {OrigemNegociosSql}
         {(ctesDoRecorte is not null ? "INNER JOIN negocios_base r ON r.id = n.id" : "")}
         LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
+        LEFT JOIN seguranca.usuario autor_ocultacao ON autor_ocultacao.id = n.ocultado_por
         LEFT JOIN ultima_recuperacao ur ON ur.negocio_id = n.id
         LEFT JOIN crm.etiqueta_negocio etiqueta ON etiqueta.id = n.etiqueta_id
         LEFT JOIN meses_cobranca mc ON mc.negocio_id = n.id
@@ -278,7 +286,7 @@ public sealed class NegociosConsulta
         var filtro = estipulantes ?? [];
         if (mesCobranca is { } periodo)
             return ConsultarNegociosAsync(QueryNegociosPorMes,
-                new { AnoCobranca = (short)periodo.Year, MesCobranca = (short)periodo.Month, Estipulantes = filtro }, ct);
+                new { AnoCobranca = (short)periodo.Year, MesCobranca = (short)periodo.Month, Estipulantes = filtro, IncluirOcultos = incluirOcultos }, ct);
 
         var sql = recorte switch
         {
@@ -286,7 +294,7 @@ public sealed class NegociosConsulta
             "sem-mes" => QueryNegociosSemMes,
             _ => incluirOcultos ? QueryTodosNegocios : QueryNegociosVisiveis
         };
-        return ConsultarNegociosAsync(sql, new { Estipulantes = filtro }, ct);
+        return ConsultarNegociosAsync(sql, new { Estipulantes = filtro, IncluirOcultos = incluirOcultos }, ct);
     }
 
     public Task<IReadOnlyList<NegocioListaDto>> ListarCarteiraClienteAsync(Guid negocioPublicId, CancellationToken ct) =>
@@ -423,6 +431,11 @@ public sealed class NegocioListaDto
     public int CompetenciaAno { get; set; }
     public string[] MesesCobranca { get; set; } = [];
     public bool Oculto { get; set; }
+    public bool OcultadoManualmente { get; set; }
+    public DateTime? OcultadoEm { get; set; }
+    public long? OcultadoPor { get; set; }
+    public string? NomeOcultadoPor { get; set; }
+    public string? MotivoOcultacao { get; set; }
     public string? Origem { get; set; }
     public string? Notas { get; set; }
     public DateTime? DataVencimento { get; set; }

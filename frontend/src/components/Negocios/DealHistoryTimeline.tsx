@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   DownloadCloud,
+  Eye,
+  EyeOff,
   CircleDollarSign,
   FileText,
   Tag,
@@ -54,6 +56,10 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
         return 'Cliente respondeu no WhatsApp';
       case 'whatsapp_encerramento':
         return 'Conversa encerrada na Sisnetsul';
+      case 'negocio_ocultado':
+        return 'Negócio ocultado';
+      case 'negocio_reexibido':
+        return 'Negócio reexibido';
       case 'encerrado':
         return 'Negócio encerrado';
       default:
@@ -118,6 +124,15 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
           dotBg: 'bg-indigo-50 border-indigo-200 text-indigo-700 dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-indigo-300',
           badgeBg: 'bg-indigo-50 text-indigo-800 border-indigo-200/80 dark:bg-indigo-950/40 dark:border-indigo-800/60'
         };
+      case 'negocio_ocultado':
+      case 'negocio_reexibido': {
+        const Icone = type === 'negocio_ocultado' ? EyeOff : Eye;
+        return {
+          icon: <Icone className="w-3 h-3" aria-hidden="true" />,
+          dotBg: 'bg-slate-100 border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300',
+          badgeBg: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
+        };
+      }
       case 'encerrado':
         return {
           icon: <CheckCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />,

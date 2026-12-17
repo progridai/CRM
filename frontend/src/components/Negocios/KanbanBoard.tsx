@@ -562,7 +562,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                     {primeiro.telefonePrincipal || 'Telefone não informado'}
                                   </div>
                                 )}
-                                {alerta && (
+                                {alerta && !primeiro.oculto && (
                                   <a href={conversaAlerta} target="_blank" rel="noopener noreferrer"
                                     onClick={marcarAlertaVisto}
                                     onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
