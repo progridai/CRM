@@ -32,7 +32,7 @@ export const NegociosPage: React.FC = () => {
   const atalhos = useQuickActivityTemplates();
   const { alertas, erro: erroAlertas, marcarVisto } = useAlertasSisnetsul(true);
   const alertasPorNegocio = useMemo(() => agruparAlertasPorNegocio(alertas), [alertas]);
-  const [negocioEtiquetaId, setNegocioEtiquetaId] = useState<string | null>(null);
+  const [alvosEtiqueta, setAlvosEtiqueta] = useState<NegocioDto[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const operadorFiltroInicial = searchParams.get('operador')?.trim();
   const negocioSelecionadoId = searchParams.get('negocio')?.trim();
@@ -76,8 +76,11 @@ export const NegociosPage: React.FC = () => {
   );
   const itensCliente = carteiraCliente?.alvoId === negocioAbertoId ? carteiraCliente.itens : SEM_NEGOCIOS;
   const selectedNegocio = itensCliente.find(negocio => negocio.publicId === negocioAbertoId);
-  const negocioEtiqueta = negocios.find(negocio => negocio.publicId === negocioEtiquetaId)
-    ?? itensCliente.find(negocio => negocio.publicId === negocioEtiquetaId);
+  const negociosEtiqueta = useMemo(() => {
+    if (!alvosEtiqueta.length) return [];
+    const porId = new Map([...itensCliente, ...negocios].map(negocio => [negocio.publicId, negocio]));
+    return alvosEtiqueta.map(alvo => porId.get(alvo.publicId) ?? alvo);
+  }, [alvosEtiqueta, itensCliente, negocios]);
   const negociosCliente = selectedNegocio
     ? itensCliente.filter(negocio => Boolean(negocio.oculto) === Boolean(selectedNegocio.oculto))
     : SEM_NEGOCIOS;
@@ -279,7 +282,7 @@ export const NegociosPage: React.FC = () => {
           etapas={etapasVisiveis}
           negocios={negociosFiltrados}
           onCardClick={abrirFicha}
-          onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
+          onGerenciarEtiqueta={setAlvosEtiqueta}
           onDropCard={handleDropCards}
           atalhos={atalhos}
           onOpenQuickActivitiesManager={() => setQuickActivitiesOpen(true)}
@@ -323,7 +326,7 @@ export const NegociosPage: React.FC = () => {
           mesCobrancaDaTela={filtrosAplicados.mesCobranca}
           etapas={etapas}
           onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); }}
-          onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
+          onGerenciarEtiqueta={negocio => setAlvosEtiqueta([negocio])}
           onUpdateEtapa={(id, etapa) => handleDropCards([id], etapa)}
           onAtividadeRegistrada={carregarDados}
           onTelefonesAtualizados={carregarDados}
@@ -331,9 +334,9 @@ export const NegociosPage: React.FC = () => {
         />
       )}
 
-      {negocioEtiqueta && (
-        <GerenciarEtiquetaModal key={`etiqueta-${negocioEtiqueta.publicId}`} negocio={negocioEtiqueta}
-          administrador={user?.isAdmin === true} onClose={() => setNegocioEtiquetaId(null)}
+      {negociosEtiqueta.length > 0 && (
+        <GerenciarEtiquetaModal key={alvosEtiqueta.map(alvo => alvo.publicId).join(',')} negocios={negociosEtiqueta}
+          administrador={user?.isAdmin === true} onClose={() => setAlvosEtiqueta([])}
           onAtualizado={carregarDados} />
       )}
 

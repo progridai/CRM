@@ -8,7 +8,7 @@ import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { normalizarTelefoneWhatsApp } from '../../utils';
 import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
-import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
+import { BotaoEtiquetaGrupo, BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 import { agruparAtividades } from './agrupamentoAtividades';
 import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
 import { alertaMaisRecenteDoGrupo, compararRespostasSisnetsul, detalhesRespostaSisnetsul, linkConversaSisnetsul } from './alertasSisnetsul';
@@ -21,7 +21,7 @@ interface KanbanBoardProps {
   atalhos: QuickActivityTemplates;
   negocios: NegocioDto[];
   onCardClick: (negocio: NegocioDto) => void;
-  onGerenciarEtiqueta: (negocio: NegocioDto) => void;
+  onGerenciarEtiqueta: (negocios: NegocioDto[]) => void;
   onDropCard: (negocioPublicIds: string[], novaEtapaCodigo: string) => void;
   onOpenQuickActivitiesManager: () => void;
   onOpenWhatsApp: (negocio: NegocioDto) => void;
@@ -600,6 +600,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                             </div>
                           </div>
 
+                          {grupo.length > 1 && (
+                            <BotaoEtiquetaGrupo negocios={grupo} aoClicar={() => onGerenciarEtiqueta(grupo)} />
+                          )}
+
                           {/* Popover de Atividades */}
                           {openGroup === chave && createPortal(
                             <div
@@ -997,7 +1001,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                   <BotaoEtiquetaNegocio
                                     etiqueta={negocio.etiqueta}
                                     rotulo={`Gerenciar etiqueta de ${negocio.nomeCliente}, negócio ${idx + 1}`}
-                                    aoClicar={() => onGerenciarEtiqueta(negocio)}
+                                    aoClicar={() => onGerenciarEtiqueta([negocio])}
                                     noKanban
                                   />
                                 </div>

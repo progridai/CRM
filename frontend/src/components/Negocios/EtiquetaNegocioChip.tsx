@@ -1,5 +1,5 @@
 import { Plus, Tag } from 'lucide-react';
-import { classeEtiqueta, type EtiquetaNegocio } from './etiquetasNegocio';
+import { classeEtiqueta, etiquetaComumDosNegocios, type EtiquetaNegocio } from './etiquetasNegocio';
 
 export function EtiquetaNegocioChip({ etiqueta }: { etiqueta: EtiquetaNegocio }) {
   return (
@@ -38,6 +38,30 @@ export function BotaoEtiquetaNegocio({ etiqueta, rotulo, aoClicar, noKanban = fa
           Tag
         </span>
       )}
+    </button>
+  );
+}
+
+export function BotaoEtiquetaGrupo({ negocios, aoClicar }: {
+  negocios: readonly { etiqueta?: EtiquetaNegocio | null }[];
+  aoClicar: () => void;
+}) {
+  const etiqueta = etiquetaComumDosNegocios(negocios);
+  const titulo = 'Aplicar etiqueta em todas as parcelas deste card';
+
+  return (
+    <button
+      type="button"
+      title={titulo}
+      aria-label={etiqueta ? `${titulo}. Etiqueta atual: ${etiqueta.nome}` : titulo}
+      aria-haspopup="dialog"
+      onMouseDown={event => { event.preventDefault(); event.currentTarget.focus(); }}
+      onDragStart={event => { event.preventDefault(); event.stopPropagation(); }}
+      onClick={event => { event.stopPropagation(); aoClicar(); }}
+      className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 self-start rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60"
+    >
+      <Tag aria-hidden="true" className="size-3 shrink-0" />
+      {etiqueta ? <EtiquetaNegocioChip etiqueta={etiqueta} /> : '+ Tag todas'}
     </button>
   );
 }

@@ -5,10 +5,10 @@ import { createPortal } from 'react-dom';
 import { aplicarEtiqueta, criarEtiqueta, desativarEtiqueta, editarEtiqueta, listarEtiquetas, removerEtiqueta } from '../../services/etiquetasNegocioService';
 import type { NegocioDto } from '../../services/negociosService';
 import { EtiquetaNegocioChip } from './EtiquetaNegocioChip';
-import { classeEtiqueta, paletaEtiquetas, type CorEtiqueta, type EtiquetaNegocio } from './etiquetasNegocio';
+import { alterarEtiquetasDosNegocios, classeEtiqueta, etiquetaComumDosNegocios, paletaEtiquetas, type CorEtiqueta, type EtiquetaNegocio } from './etiquetasNegocio';
 
 interface Props {
-  negocio: NegocioDto;
+  negocios: readonly NegocioDto[];
   administrador: boolean;
   onClose: () => void;
   onAtualizado: () => Promise<void>;
@@ -18,7 +18,7 @@ const botaoNeutro = 'rounded-lg border border-slate-200 px-3 py-1.5 text-xs font
 const botaoRemover = 'inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50 dark:text-rose-400';
 const cores = Object.keys(paletaEtiquetas) as CorEtiqueta[];
 
-export function GerenciarEtiquetaModal({ negocio, administrador, onClose, onAtualizado }: Props) {
+export function GerenciarEtiquetaModal({ negocios, administrador, onClose, onAtualizado }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const enviando = useRef(false);
   const tituloId = useId();
@@ -31,7 +31,10 @@ export function GerenciarEtiquetaModal({ negocio, administrador, onClose, onAtua
   const [cor, setCor] = useState<CorEtiqueta>('indigo');
   const [gerenciarCatalogo, setGerenciarCatalogo] = useState(false);
   const [versaoLista, setVersaoLista] = useState(0);
-  const ativa = negocio.etiqueta;
+  const [negocio] = negocios;
+  const emLote = negocios.length > 1;
+  const ativa = etiquetaComumDosNegocios(negocios);
+  const temEtiqueta = negocios.some(item => Boolean(item.etiqueta));
 
   useEffect(() => {
     const elemento = dialog.current;
@@ -80,6 +83,21 @@ export function GerenciarEtiquetaModal({ negocio, administrador, onClose, onAtua
     setErro(null);
   };
 
+  const alterarVinculo = async (etiquetaId?: string) => {
+    const alterar = (negocioId: string) => etiquetaId
+      ? aplicarEtiqueta(negocioId, etiquetaId)
+      : removerEtiqueta(negocioId);
+    if (!emLote) {
+      await alterar(negocio.publicId);
+      return;
+    }
+
+    const { total, falhas } = await alterarEtiquetasDosNegocios(negocios.map(item => item.publicId), alterar);
+    if (falhas) {
+      setErro(`Não foi possível concluir a ação em ${falhas} de ${total} parcelas. Tente novamente.`);
+    }
+  };
+
   const salvar = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!editor || !nome.trim() || (editor !== 'nova' && !administrador)) return;
@@ -88,7 +106,7 @@ export function GerenciarEtiquetaModal({ negocio, administrador, onClose, onAtua
         const criada = await criarEtiqueta(nome.trim(), cor);
         setEtiquetas(lista => [...(lista ?? []), criada]);
         setEditor(null);
-        await aplicarEtiqueta(negocio.publicId, criada.publicId);
+        await alterarVinculo(criada.publicId);
       } else {
         const editada = await editarEtiqueta(editor.publicId, nome.trim(), cor);
         setEtiquetas(lista => lista?.map(item => item.publicId === editada.publicId ? editada : item) ?? [editada]);
@@ -97,7 +115,7 @@ export function GerenciarEtiquetaModal({ negocio, administrador, onClose, onAtua
     });
   };
 
-  const remover = () => void executar(() => removerEtiqueta(negocio.publicId));
+  const remover = () => void executar(() => alterarVinculo());
 
   return createPortal(
     <dialog
@@ -113,8 +131,10 @@ export function GerenciarEtiquetaModal({ negocio, administrador, onClose, onAtua
             <Tag aria-hidden="true" className="size-4" />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 id={tituloId} className="text-sm font-bold">Gerenciar Etiqueta</h2>
-            <p className="truncate text-xs text-slate-500 dark:text-slate-400">{negocio.nomeCliente}</p>
+            <h2 id={tituloId} className="text-sm font-bold">{emLote ? 'Etiqueta do cartão' : 'Gerenciar Etiqueta'}</h2>
+            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+              {negocio.nomeCliente}{emLote && ` · ${negocios.length} parcelas deste cartão`}
+            </p>
           </div>
           <button type="button" autoFocus disabled={salvando} onClick={fechar} aria-label="Fechar janela" className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800">
             <X aria-hidden="true" className="size-4" />
@@ -125,15 +145,17 @@ export function GerenciarEtiquetaModal({ negocio, administrador, onClose, onAtua
           {ativa ? (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-800/60">
               <div className="flex min-w-0 items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-                Ativa: <EtiquetaNegocioChip etiqueta={ativa} />
+                {emLote ? 'Em todas as parcelas' : 'Ativa:'} <EtiquetaNegocioChip etiqueta={ativa} />
               </div>
-              <button type="button" disabled={salvando} onClick={remover} className={botaoRemover}>
-                <Trash2 aria-hidden="true" className="size-3.5" /> Remover
-              </button>
+              {!emLote && (
+                <button type="button" disabled={salvando} onClick={remover} className={botaoRemover}>
+                  <Trash2 aria-hidden="true" className="size-3.5" /> Remover
+                </button>
+              )}
             </div>
           ) : (
             <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-2.5 text-center text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300">
-              Nenhuma etiqueta selecionada para este negócio
+              {emLote ? 'Sem etiqueta em comum nas parcelas deste cartão' : 'Nenhuma etiqueta selecionada para este negócio'}
             </p>
           )}
 
@@ -150,7 +172,7 @@ export function GerenciarEtiquetaModal({ negocio, administrador, onClose, onAtua
                     type="button"
                     aria-pressed={selecionada}
                     disabled={salvando}
-                    onClick={() => { if (!selecionada) void executar(() => aplicarEtiqueta(negocio.publicId, etiqueta.publicId)); }}
+                    onClick={() => { if (!selecionada) void executar(() => alterarVinculo(etiqueta.publicId)); }}
                     className={`inline-flex max-w-full items-center gap-1.5 break-all rounded-lg border px-2.5 py-1.5 text-xs font-medium focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-60 ${classeEtiqueta(etiqueta)} ${selecionada ? 'ring-2 ring-indigo-500 ring-offset-1 dark:ring-offset-slate-900' : 'hover:brightness-95 dark:hover:brightness-125'}`}
                   >
                     {etiqueta.nome}
@@ -240,8 +262,8 @@ export function GerenciarEtiquetaModal({ negocio, administrador, onClose, onAtua
         </div>
 
         <footer className="flex items-center justify-between gap-3 bg-slate-50 px-5 py-3 dark:bg-slate-900">
-          <button type="button" disabled={!ativa || salvando} onClick={remover} className={botaoRemover}>
-            <Trash2 aria-hidden="true" className="size-3.5" /> Remover etiqueta
+          <button type="button" disabled={!temEtiqueta || salvando} onClick={remover} className={botaoRemover}>
+            <Trash2 aria-hidden="true" className="size-3.5" /> {emLote ? 'Remover de todas' : 'Remover etiqueta'}
           </button>
           {salvando && <span role="status" className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300"><Loader2 className="size-3 animate-spin" /> Salvando…</span>}
           <button type="button" disabled={salvando} onClick={fechar} className={botaoNeutro}>Fechar</button>
