@@ -42,12 +42,17 @@ public sealed class SisnetsulController(ILogger<SisnetsulController> logger) : C
     internal ObjectResult FalhaSincronizacao(string mensagem, IReadOnlyList<FalhaIntegracaoHttp>? detalhes) =>
         IntegracaoHttp.Problema(HttpContext, 422, "Não foi possível sincronizar com a Sisnetsul.", mensagem, detalhes);
 
+    [HttpGet("operadores")]
+    public Task<IReadOnlyList<SisnetsulOperadorDto>> ListarOperadores(
+        [FromServices] SisnetsulDiretorioConsulta diretorio, CancellationToken ct) =>
+        diretorio.ListarOperadoresAsync(ct);
+
     [HttpGet("operadores/{operadorId:long}")]
     public async Task<IActionResult> ObterVinculo(
         long operadorId, [FromServices] WhatsAppServico whatsapp, CancellationToken ct)
     {
         try { return Ok(new { vinculo = await whatsapp.ObterVinculoSisnetsulAsync(operadorId, ct) }); }
-        catch (InvalidOperationException ex) { return UnprocessableEntity(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return IntegracaoHttp.Problema(HttpContext, 422, ex.Message, null, null); }
     }
 
     [HttpPut("operadores/{operadorId:long}")]
@@ -59,7 +64,7 @@ public sealed class SisnetsulController(ILogger<SisnetsulController> logger) : C
             await whatsapp.SalvarVinculoSisnetsulAsync(operadorId, pedido, ct);
             return NoContent();
         }
-        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
-        catch (InvalidOperationException ex) { return UnprocessableEntity(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return IntegracaoHttp.Problema(HttpContext, 400, ex.Message, null, null); }
+        catch (InvalidOperationException ex) { return IntegracaoHttp.Problema(HttpContext, 422, ex.Message, null, null); }
     }
 }

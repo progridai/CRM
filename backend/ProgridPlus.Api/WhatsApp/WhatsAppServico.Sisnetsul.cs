@@ -45,7 +45,7 @@ public sealed partial class WhatsAppServico
             if (pedido.FilaId is { } filaId && !await conn.ExecuteScalarAsync<bool>(new CommandDefinition("""
                 SELECT EXISTS (SELECT 1 FROM crm.sisnetsul_fila WHERE id_externo = @filaId AND ativo AND nome = ANY(@Filas))
                 """, new { filaId, agente.Filas }, tx, cancellationToken: ct)))
-                throw new ArgumentException("Selecione uma fila ativa que pertença ao agente Sisnet vinculado.");
+                throw new ArgumentException("Selecione uma fila ativa que pertença ao agente Sisnetsul vinculado.");
 
             await conn.ExecuteAsync(new CommandDefinition("""
                 INSERT INTO crm.sisnetsul_operador (operador_id, agente_id, agente_nome, fila_id)
@@ -82,11 +82,11 @@ public sealed partial class WhatsAppServico
     internal static WhatsAppConfiguracaoInterna AplicarRota(WhatsAppConfiguracaoInterna config, RotaSisnetsul rota)
     {
         if (rota.Agente is null)
-            throw new InvalidOperationException("Vincule um agente ativo da Sisnet no cadastro do seu operador antes de enviar.");
+            throw new InvalidOperationException("Seu usuário ainda não está vinculado a um agente Sisnetsul. Peça ao administrador para fazer o vínculo em Integrações → Sisnetsul.");
         if (rota.FilaId is not null && rota.FilaOperador is null)
-            throw new InvalidOperationException("A fila do operador não está disponível para o agente Sisnet. Revise a fila no cadastro do operador.");
+            throw new InvalidOperationException("A fila do operador não está disponível para o agente Sisnetsul. Revise a fila em Integrações → Sisnetsul → Usuários e filas.");
         var fila = rota.FilaOperador ?? rota.FilaPadrao
-            ?? throw new InvalidOperationException("Defina a fila padrão do disparo em Integrações > WhatsApp antes de enviar.");
+            ?? throw new InvalidOperationException("Defina a fila padrão do disparo em Integrações → Sisnetsul → Conexão antes de enviar.");
         return config with { AbrirAtendimento = false, AgenteDisparo = rota.Agente, FilaDisparo = fila };
     }
 

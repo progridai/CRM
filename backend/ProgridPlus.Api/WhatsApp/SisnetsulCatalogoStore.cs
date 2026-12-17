@@ -11,6 +11,9 @@ public sealed record SisnetsulSincronizacao(
     DateTime RealizadoEm, SisnetsulContagem Templates, SisnetsulContagem Agentes, SisnetsulContagem Filas);
 public sealed record SisnetsulVinculo(long AgenteId, string AgenteNome, long? FilaId);
 public sealed record SalvarSisnetsulVinculo(long? AgenteId, long? FilaId);
+public sealed record SisnetsulOperadorDto(long UsuarioId, string Nome, string Login,
+    long? AgenteId, string? AgenteNome, long? FilaId);
+public sealed record SisnetsulAcessoDisparoDto(bool Ativo, bool AgenteVinculado);
 public sealed record SisnetsulDiretorio(
     bool Ativo, IReadOnlyList<SisnetsulAgente> Agentes, IReadOnlyList<SisnetsulFila> Filas,
     SisnetsulSincronizacao? UltimaSincronizacao);

@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
 import { isCancel } from 'axios';
-import { ArrowLeft, Check, Loader2, MessageCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
-import { ErroRequisicaoWhatsApp } from '../components/WhatsApp/ErroRequisicaoWhatsApp';
-import { detalharErroWhatsApp, type ErroWhatsApp } from '../components/WhatsApp/erroWhatsApp';
-import { escolhaInicial, fontesVariaveis, motivoSalvarMapeamento, rotulosMapeamento, trechosDePara } from '../components/WhatsApp/whatsappDePara';
+import { Check, Loader2 } from 'lucide-react';
+import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
+import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
+import { escolhaInicial, fontesVariaveis, motivoSalvarMapeamento, rotulosMapeamento, trechosDePara } from '../WhatsApp/whatsappDePara';
 import {
   listarDeParaWhatsApp, salvarDeParaWhatsApp,
   type WhatsAppFonteVariavel, type WhatsAppSalvarVariavel, type WhatsAppTemplateDeParaDto,
-} from '../services/whatsappService';
+} from '../../services/whatsappService';
 
 const rota = '/api/whatsapp/templates/mapeamentos';
 const classeCampo = 'h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100';
@@ -29,19 +28,19 @@ function TextoModelo({ texto }: { texto: string }) {
     : trecho.texto);
 }
 
-export function WhatsAppDeParaPage() {
+export function SisnetsulModelos() {
   const [modelos, setModelos] = useState<WhatsAppTemplateDeParaDto[] | null>(null);
   const [selecionado, setSelecionado] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
   const [edicoes, setEdicoes] = useState<Record<string, WhatsAppSalvarVariavel>>({});
   const [salvando, setSalvando] = useState(false);
   const [aviso, setAviso] = useState('');
-  const [erro, setErro] = useState<ErroWhatsApp>();
+  const [erro, setErro] = useState<ErroRequisicao>();
 
   useEffect(() => {
     const controller = new AbortController();
     listarDeParaWhatsApp(controller.signal).then(setModelos).catch((falha) => {
-      if (!isCancel(falha)) setErro(detalharErroWhatsApp(falha, 'carregar os modelos', rota, 'GET'));
+      if (!isCancel(falha)) setErro(detalharErroRequisicao(falha, 'Não foi possível carregar os modelos.', rota, 'GET'));
     });
     return () => controller.abort();
   }, []);
@@ -77,7 +76,7 @@ export function WhatsAppDeParaPage() {
       setEdicoes({});
       setAviso(salvo.status === 'confirmado' ? 'Todas as variáveis foram confirmadas.' : 'Alterações salvas. Ainda há variáveis a definir.');
     } catch (falha) {
-      setErro(detalharErroWhatsApp(falha, 'salvar as variáveis', `${rota}/${idModelo(atual)}`, 'PUT'));
+      setErro(detalharErroRequisicao(falha, 'Não foi possível salvar as variáveis.', `${rota}/${idModelo(atual)}`, 'PUT'));
     } finally {
       setSalvando(false);
     }
@@ -86,15 +85,12 @@ export function WhatsAppDeParaPage() {
   return (
     <section className="mx-auto max-w-6xl space-y-5 text-slate-900 dark:text-slate-100">
       <header className="space-y-2">
-        <Link to="/whatsapp" className="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-          <ArrowLeft aria-hidden="true" className="h-4 w-4" /> WhatsApp
-        </Link>
-        <h1 className="flex items-center gap-2 font-display text-2xl font-bold"><MessageCircle aria-hidden="true" className="h-6 w-6 text-emerald-600" />Variáveis dos modelos</h1>
+        <h2 className="font-display text-lg font-bold">Variáveis dos modelos</h2>
         <p className="text-sm text-slate-600 dark:text-slate-300">Escolha quais dados do CRM entram em cada campo da mensagem.</p>
         <p className="text-xs text-slate-600 dark:text-slate-400">Confirmado: todas as origens foram salvas. Sugerido: há sugestões para todos os campos e nenhuma origem salva. Incompleto: ainda há campos a definir ou confirmar.</p>
       </header>
 
-      {erro && <ErroRequisicaoWhatsApp erro={erro} />}
+      {erro && <ErroRequisicaoAviso erro={erro} />}
       <div className="grid items-start gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
         <aside aria-label="Modelos disponíveis" className="space-y-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900">
           <label className="block space-y-1">

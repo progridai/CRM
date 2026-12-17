@@ -33,10 +33,18 @@ export interface SisnetsulDiretorio {
   ultimaSincronizacao: SisnetsulSincronizacao | null;
 }
 
-interface SisnetsulVinculo {
-  agenteId: number;
-  agenteNome: string;
+export interface SisnetsulOperador {
+  usuarioId: number;
+  nome: string;
+  login: string;
+  agenteId: number | null;
+  agenteNome: string | null;
   filaId: number | null;
+}
+
+export interface SisnetsulAcessoDisparo {
+  ativo: boolean;
+  agenteVinculado: boolean;
 }
 
 export const ROTA_SISNETSUL = '/api/whatsapp/sisnetsul';
@@ -51,11 +59,20 @@ export async function sincronizarSisnetsul() {
   return data;
 }
 
-export async function obterVinculoSisnetsul(operadorId: number, signal: AbortSignal) {
-  const { data } = await api.get<{ vinculo: SisnetsulVinculo | null }>(`${ROTA_SISNETSUL}/operadores/${operadorId}`, { signal });
-  return data.vinculo;
+export const ROTA_OPERADORES_SISNETSUL = `${ROTA_SISNETSUL}/operadores`;
+export const ROTA_ACESSO_DISPARO = `${ROTA_SISNETSUL}/acesso-disparo`;
+export const AVISO_SEM_AGENTE = 'Seu usuário ainda não está vinculado a um agente Sisnetsul. Peça ao administrador para fazer o vínculo em Integrações → Sisnetsul.';
+
+export async function listarOperadoresSisnetsul(signal: AbortSignal) {
+  const { data } = await api.get<SisnetsulOperador[]>(ROTA_OPERADORES_SISNETSUL, { signal });
+  return data;
+}
+
+export async function obterAcessoDisparoSisnetsul(signal: AbortSignal) {
+  const { data } = await api.get<SisnetsulAcessoDisparo>(ROTA_ACESSO_DISPARO, { signal });
+  return data;
 }
 
 export async function salvarVinculoSisnetsul(operadorId: number, agenteId: number | null, filaId: number | null) {
-  await api.put(`${ROTA_SISNETSUL}/operadores/${operadorId}`, { agenteId, filaId });
+  await api.put(`${ROTA_OPERADORES_SISNETSUL}/${operadorId}`, { agenteId, filaId });
 }

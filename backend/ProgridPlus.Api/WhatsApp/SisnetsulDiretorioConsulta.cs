@@ -54,6 +54,43 @@ public sealed class SisnetsulDiretorioConsulta
             row.UltimaSincronizacao is null ? null : JsonSerializer.Deserialize<SisnetsulSincronizacao>(row.UltimaSincronizacao, json));
     }
 
+    public async Task<IReadOnlyList<SisnetsulOperadorDto>> ListarOperadoresAsync(CancellationToken ct)
+    {
+        const string sql = """
+            SELECT u.id AS UsuarioId, COALESCE(u.nome, '') AS Nome, COALESCE(u.username, '') AS Login,
+                v.agente_id AS AgenteId, v.agente_nome AS AgenteNome, v.fila_id AS FilaId
+            FROM seguranca.usuario u
+            LEFT JOIN crm.sisnetsul_operador v ON v.operador_id = u.id
+            WHERE u.ativo AND EXISTS (
+                SELECT 1 FROM crm.integracao i
+                JOIN crm.integracao_whatsapp_configuracao w ON w.integracao_id = i.id
+                WHERE i.codigo = 'sisnetsul_whatsapp' AND i.ativo
+            )
+            ORDER BY u.nome, u.username, u.id
+            """;
+        await using var conexao = _conectar();
+        var operadores = await conexao.QueryAsync<SisnetsulOperadorDto>(new CommandDefinition(sql, cancellationToken: ct));
+        return operadores.AsList();
+    }
+
+    public async Task<SisnetsulAcessoDisparoDto> ObterAcessoDisparoAsync(long operadorId, CancellationToken ct)
+    {
+        const string sql = """
+            SELECT true AS Ativo, EXISTS (
+                SELECT 1 FROM crm.sisnetsul_operador v
+                JOIN crm.sisnetsul_agente a ON a.id_externo = v.agente_id AND a.ativo
+                WHERE v.operador_id = @operadorId
+            ) AS AgenteVinculado
+            FROM crm.integracao i
+            JOIN crm.integracao_whatsapp_configuracao w ON w.integracao_id = i.id
+            WHERE i.codigo = 'sisnetsul_whatsapp' AND i.ativo
+            LIMIT 1
+            """;
+        await using var conexao = _conectar();
+        return await conexao.QuerySingleOrDefaultAsync<SisnetsulAcessoDisparoDto>(
+            new CommandDefinition(sql, new { operadorId }, cancellationToken: ct)) ?? new(false, false);
+    }
+
     private sealed class DiretorioRow
     {
         public string Agentes { get; init; } = "[]";

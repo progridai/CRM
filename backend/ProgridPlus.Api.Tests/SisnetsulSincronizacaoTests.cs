@@ -93,7 +93,7 @@ public sealed class SisnetsulSincronizacaoTests
         Assert.Equal("Cobrança", roteada.FilaDisparo);
         Assert.False(roteada.AbrirAtendimento);
         Assert.Equal("Padrão", WhatsAppServico.AplicarRota(Config, new("Agente Exemplo", null, null, "Padrão")).FilaDisparo);
-        Assert.Contains("Vincule um agente", Assert.Throws<InvalidOperationException>(
+        Assert.Contains("não está vinculado a um agente Sisnetsul", Assert.Throws<InvalidOperationException>(
             () => WhatsAppServico.AplicarRota(Config, new(null, null, null, "Padrão"))).Message);
         Assert.Contains("Defina a fila padrão", Assert.Throws<InvalidOperationException>(
             () => WhatsAppServico.AplicarRota(Config, new("Agente Exemplo", null, null, null))).Message);

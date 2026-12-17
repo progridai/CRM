@@ -145,7 +145,60 @@ public sealed class SisnetsulErrosHttpTests
         Assert.Equal(sincronizado, diretorio.UltimaSincronizacao is not null);
     }
 
-    private sealed class ConexaoDeTeste(DataTable tabela) : DbConnection
+    [Fact]
+    public async Task ListaOperadoresComESemVinculoEmUmaChamada()
+    {
+        using var tabela = new DataTable();
+        tabela.Columns.Add("UsuarioId", typeof(long));
+        tabela.Columns.Add("Nome", typeof(string));
+        tabela.Columns.Add("Login", typeof(string));
+        tabela.Columns.Add("AgenteId", typeof(long));
+        tabela.Columns.Add("AgenteNome", typeof(string));
+        tabela.Columns.Add("FilaId", typeof(long));
+        tabela.Rows.Add(1L, "Exemplo Um", "operador.um", 10L, "Agente Exemplo", DBNull.Value);
+        tabela.Rows.Add(2L, "Exemplo Dois", "operador.dois", DBNull.Value, DBNull.Value, DBNull.Value);
+        var consulta = new SisnetsulDiretorioConsulta(() => new ConexaoDeTeste(tabela, (sql, _) =>
+        {
+            Assert.Contains("FROM seguranca.usuario u", sql);
+            Assert.Contains("LEFT JOIN crm.sisnetsul_operador", sql);
+            Assert.Contains("WHERE u.ativo AND EXISTS", sql);
+            Assert.Contains("AND i.ativo", sql);
+        }));
+        await using var app = await IniciarAsync(sqlState: null, consulta: consulta);
+        using var client = app.GetTestClient();
+
+        var operadores = await client.GetFromJsonAsync<SisnetsulOperadorDto[]>(Rota + "/operadores");
+
+        Assert.NotNull(operadores);
+        Assert.Collection(operadores,
+            operador => { Assert.Equal(10L, operador.AgenteId); Assert.Null(operador.FilaId); },
+            operador => { Assert.Equal("operador.dois", operador.Login); Assert.Null(operador.AgenteId); });
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AcessoDeDisparoConsideraModuloEAgenteAtivo(bool ativo, bool vinculado)
+    {
+        using var tabela = new DataTable();
+        tabela.Columns.Add("Ativo", typeof(bool));
+        tabela.Columns.Add("AgenteVinculado", typeof(bool));
+        if (ativo) tabela.Rows.Add(true, vinculado);
+        var consulta = new SisnetsulDiretorioConsulta(() => new ConexaoDeTeste(tabela, (sql, parametros) =>
+        {
+            Assert.Contains("AND a.ativo", sql);
+            Assert.Contains("AND i.ativo", sql);
+            Assert.Equal(9L, parametros["operadorId"].Value);
+        }));
+
+        var acesso = await consulta.ObterAcessoDisparoAsync(9, default);
+
+        Assert.Equal(new SisnetsulAcessoDisparoDto(ativo, vinculado), acesso);
+    }
+
+    private sealed class ConexaoDeTeste(DataTable tabela, Action<string, DbParameterCollection>? validar = null)
+        : DbConnection
     {
         [AllowNull] public override string ConnectionString { get; set; } = "teste-em-memoria";
         public override string Database => "fixture";
@@ -156,10 +209,11 @@ public sealed class SisnetsulErrosHttpTests
         public override void Close() { }
         public override void Open() { }
         protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
-        protected override DbCommand CreateDbCommand() => new ComandoDeTeste(this, tabela);
+        protected override DbCommand CreateDbCommand() => new ComandoDeTeste(this, tabela, validar);
     }
 
-    private sealed class ComandoDeTeste(ConexaoDeTeste conexao, DataTable tabela) : DbCommand
+    private sealed class ComandoDeTeste(ConexaoDeTeste conexao, DataTable tabela,
+        Action<string, DbParameterCollection>? validar) : DbCommand
     {
         [AllowNull] public override string CommandText { get; set; } = "";
         public override int CommandTimeout { get; set; }
@@ -168,18 +222,26 @@ public sealed class SisnetsulErrosHttpTests
         public override bool DesignTimeVisible { get; set; }
         protected override DbConnection? DbConnection { get; set; } = conexao;
         protected override DbTransaction? DbTransaction { get; set; }
-        protected override DbParameterCollection DbParameterCollection => throw new NotSupportedException();
+        protected override DbParameterCollection DbParameterCollection { get; } = new NpgsqlCommand().Parameters;
         public override void Cancel() { }
         public override void Prepare() { }
         public override int ExecuteNonQuery() => throw new NotSupportedException();
         public override object? ExecuteScalar() => throw new NotSupportedException();
-        protected override DbParameter CreateDbParameter() => throw new NotSupportedException();
+        protected override DbParameter CreateDbParameter() => new NpgsqlParameter();
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
         {
-            Assert.Contains("AND i.ativo", CommandText);
-            Assert.Contains("INNER JOIN crm.integracao_whatsapp_configuracao", CommandText);
-            Assert.Contains("LEFT JOIN crm.sisnetsul_sincronizacao", CommandText);
-            Assert.DoesNotContain("fila_padrao_id", CommandText);
+            if (validar is not null)
+            {
+                validar(CommandText, DbParameterCollection);
+            }
+            else
+            {
+                Assert.Contains("AND i.ativo", CommandText);
+                Assert.Contains("INNER JOIN crm.integracao_whatsapp_configuracao", CommandText);
+                Assert.Contains("LEFT JOIN crm.sisnetsul_sincronizacao", CommandText);
+                Assert.DoesNotContain("fila_padrao_id", CommandText);
+            }
+
             return tabela.CreateDataReader();
         }
     }

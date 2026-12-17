@@ -19,7 +19,7 @@ export const WhatsAppLinkProvider: React.FC<{ children: React.ReactNode }> = ({ 
         if (active) setConfiguracao(data);
       })
       .catch(() => {
-        // O padrão temporário solicitado continua apontando para a Sisnet Sul.
+        // O padrão temporário solicitado continua apontando para a Sisnetsul.
       });
 
     return () => {

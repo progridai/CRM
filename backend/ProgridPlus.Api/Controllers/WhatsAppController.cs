@@ -20,6 +20,16 @@ public sealed class WhatsAppController(
         return Ok(await whatsAppServico.ObterAtalhoConfiguracaoAsync(ct));
     }
 
+    [HttpGet("sisnetsul/acesso-disparo")]
+    public async Task<ActionResult<SisnetsulAcessoDisparoDto>> ObterAcessoDisparo(
+        [FromServices] SisnetsulDiretorioConsulta diretorio, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long operadorId)
+            return Forbid();
+
+        return Ok(await diretorio.ObterAcessoDisparoAsync(operadorId, ct));
+    }
+
     [HttpGet("templates")]
     public async Task<ActionResult<IReadOnlyList<WhatsAppTemplateDto>>> ListarTemplates(CancellationToken ct)
     {

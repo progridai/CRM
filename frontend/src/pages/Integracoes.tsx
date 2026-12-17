@@ -1,4 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { SisnetsulImportarCsv } from '../components/Integracoes/SisnetsulImportarCsv';
+import { SisnetsulModelos } from '../components/Integracoes/SisnetsulModelos';
+import { SisnetsulOperadores } from '../components/Integracoes/SisnetsulOperadores';
+import { resolverFilaPadrao } from '../components/Integracoes/sisnetsulVinculos';
 import { CheckCircle2, KeyRound, Loader2, MessageCircle, PlugZap, RefreshCw, Save, Server } from 'lucide-react';
 import { obterDiretorioSisnetsul, ROTA_SISNETSUL, sincronizarSisnetsul, type SisnetsulDiretorio } from '../services/sisnetsulService';
 import { useAuth } from '../auth/AuthProvider';
@@ -19,14 +24,14 @@ const ROTA_CONFIGURACAO = '/api/integracoes/whatsapp';
 
 export const IntegracoesPage: React.FC = () => {
   const { user } = useAuth();
-  const [aba, setAba] = useState<'whatsapp' | 'assertiva' | 'voip' | 'sms'>('whatsapp');
+  const [aba, setAba] = useState<'sisnetsul' | 'assertiva' | 'voip' | 'sms'>('sisnetsul');
   const exibirAssertiva = user?.isAdmin && user.podeUsarAssertiva;
   const exibirVoip = user?.isAdmin && user.podeUsarDiscadorVoip;
   const exibirSms = user?.isAdmin && user.podeUsarComtele === true;
   const abaAtiva = aba === 'assertiva' && exibirAssertiva ? 'assertiva'
     : aba === 'voip' && exibirVoip ? 'voip'
     : aba === 'sms' && exibirSms ? 'sms'
-    : 'whatsapp';
+    : 'sisnetsul';
   const botoes = 'border-b-2 px-3 py-2 text-sm font-semibold';
   const ativo = 'border-indigo-500 text-indigo-700 dark:text-indigo-300';
   const inativo = 'border-transparent text-slate-500 dark:text-slate-400';
@@ -41,8 +46,8 @@ export const IntegracoesPage: React.FC = () => {
         </div>
       </div>
       <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800" aria-label="Integrações">
-        <button type="button" aria-pressed={abaAtiva === 'whatsapp'} onClick={() => setAba('whatsapp')}
-          className={`${botoes} ${abaAtiva === 'whatsapp' ? ativo : inativo}`}>WhatsApp</button>
+        <button type="button" aria-pressed={abaAtiva === 'sisnetsul'} onClick={() => setAba('sisnetsul')}
+          className={`${botoes} ${abaAtiva === 'sisnetsul' ? ativo : inativo}`}>Sisnetsul</button>
         {exibirAssertiva && <button type="button" aria-pressed={abaAtiva === 'assertiva'} onClick={() => setAba('assertiva')}
           className={`${botoes} ${abaAtiva === 'assertiva' ? ativo : inativo}`}>Assertiva</button>}
         {exibirVoip && <button type="button" aria-pressed={abaAtiva === 'voip'} onClick={() => setAba('voip')}
@@ -50,7 +55,7 @@ export const IntegracoesPage: React.FC = () => {
         {exibirSms && <button type="button" aria-pressed={abaAtiva === 'sms'} onClick={() => setAba('sms')}
           className={`${botoes} ${abaAtiva === 'sms' ? ativo : inativo}`}>SMS</button>}
       </div>
-      <div hidden={abaAtiva !== 'whatsapp'}>{user?.isAdmin && <WhatsAppConfiguracaoForm />}</div>
+      <div hidden={abaAtiva !== 'sisnetsul'}>{user?.isAdmin && <SisnetsulConfiguracao />}</div>
       {abaAtiva === 'assertiva' && <AssertivaConfiguracaoForm />}
       {abaAtiva === 'voip' && <VoipConfiguracaoForm />}
       {abaAtiva === 'sms' && <ComteleConfiguracaoForm />}
@@ -58,7 +63,17 @@ export const IntegracoesPage: React.FC = () => {
   );
 };
 
-const WhatsAppConfiguracaoForm: React.FC = () => {
+const subAbasSisnetsul = [
+  { id: 'conexao', rotulo: 'Conexão' },
+  { id: 'sincronizacao', rotulo: 'Sincronização' },
+  { id: 'modelos', rotulo: 'Modelos' },
+  { id: 'usuarios', rotulo: 'Usuários e filas' },
+  { id: 'csv', rotulo: 'Importar CSV' },
+] as const;
+
+const SisnetsulConfiguracao: React.FC = () => {
+  const [parametros, setParametros] = useSearchParams();
+  const subAba = subAbasSisnetsul.find(item => item.id === parametros.get('sisnetsul'))?.id ?? 'conexao';
   const [diretorio, setDiretorio] = useState<SisnetsulDiretorio | null>(null);
   const [sincronizando, setSincronizando] = useState(false);
   const [erroSync, setErroSync] = useState<ErroRequisicao | null>(null);
@@ -151,11 +166,24 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
 
   return (
     <div className="space-y-5">
+      {diretorio?.ativo && (
+        <nav aria-label="Sisnetsul" className="flex flex-wrap gap-2">
+          {subAbasSisnetsul.map(item => (
+            <button key={item.id} type="button" aria-pressed={subAba === item.id} onClick={() => {
+              const proximos = new URLSearchParams(parametros);
+              proximos.set('sisnetsul', item.id);
+              setParametros(proximos);
+            }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 aria-pressed:border-indigo-300 aria-pressed:bg-indigo-50 aria-pressed:text-indigo-700 dark:border-slate-700 dark:text-slate-300 dark:aria-pressed:border-indigo-700 dark:aria-pressed:bg-indigo-950 dark:aria-pressed:text-indigo-300">
+              {item.rotulo}
+            </button>
+          ))}
+        </nav>
+      )}
       {error && <ErroRequisicaoAviso erro={error} />}
-      {success && <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4 shrink-0" />{success}</div>}
+      {subAba === 'conexao' && success && <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300"><CheckCircle2 className="h-4 w-4 shrink-0" />{success}</div>}
 
       {diretorio?.ativo === false && <p className="text-sm text-slate-500">Integração Sisnetsul desabilitada.</p>}
-      {diretorio?.ativo && (
+      {diretorio?.ativo && subAba === 'sincronizacao' && (
         <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -181,12 +209,16 @@ const WhatsAppConfiguracaoForm: React.FC = () => {
           )}
         </section>
       )}
-      {config && form && (
+      {diretorio?.ativo && subAba === 'modelos' && <SisnetsulModelos />}
+      {diretorio?.ativo && config && subAba === 'usuarios' && <SisnetsulOperadores
+        diretorio={diretorio} filaPadrao={resolverFilaPadrao(diretorio.filas, config.filaPadraoId, config.filaDisparo)} />}
+      {diretorio?.ativo && subAba === 'csv' && <SisnetsulImportarCsv />}
+      {diretorio?.ativo && subAba === 'conexao' && config && form && (
         <form onSubmit={salvar} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-col gap-4 border-b border-slate-100 p-5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
               <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"><MessageCircle className="h-5 w-5" /></span>
-              <div><h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">WhatsApp</h2><p className="text-[11px] text-slate-500">Fornecedor: {config.fornecedor}</p></div>
+              <h2 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">Conexão Sisnetsul</h2>
             </div>
             <div className={`inline-flex w-fit items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-bold ${config.credencialConfigurada ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'}`}>
               <KeyRound className="h-3.5 w-3.5" />

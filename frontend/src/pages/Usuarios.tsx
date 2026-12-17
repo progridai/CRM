@@ -11,9 +11,6 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../auth/AuthProvider';
-import { VinculoSisnetsulModal } from '../components/Usuarios/VinculoSisnetsulModal';
-import { obterDiretorioSisnetsul, ROTA_SISNETSUL, type SisnetsulDiretorio } from '../services/sisnetsulService';
 import { ErroRequisicaoAviso } from '../components/Erros/ErroRequisicaoAviso';
 import { detalharErroRequisicao, type ErroRequisicao } from '../components/Erros/erroRequisicao';
 import { listarUsuarios } from '../services/usuariosService';
@@ -49,23 +46,6 @@ const DEBOUNCE_MS = 350;
 
 export const UsuariosPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
-  const admin = user?.isAdmin === true;
-  const [diretorioSisnetsul, setDiretorioSisnetsul] = useState<SisnetsulDiretorio | null>(null);
-  const [operadorSisnetsul, setOperadorSisnetsul] = useState<UsuarioDto | null>(null);
-  const [erroSisnet, setErroSisnet] = useState<ErroRequisicao | null>(null);
-
-  useEffect(() => {
-    if (!admin) return;
-    const controller = new AbortController();
-    obterDiretorioSisnetsul(controller.signal)
-      .then(dados => { if (!controller.signal.aborted) setDiretorioSisnetsul(dados); })
-      .catch(falha => {
-        if (!controller.signal.aborted)
-          setErroSisnet(detalharErroRequisicao(falha, 'Não foi possível acessar a integração Sisnetsul.', ROTA_SISNETSUL, 'GET'));
-      });
-    return () => controller.abort();
-  }, [admin]);
   const [busca, setBusca]           = useState('');
   const [buscaInput, setBuscaInput] = useState('');
   const [usuarios, setUsuarios]     = useState<UsuarioDto[]>([]);
@@ -112,12 +92,6 @@ export const UsuariosPage: React.FC = () => {
 
   return (
     <div className="flex flex-col gap-6 max-w-6xl mx-auto">
-      {admin && erroSisnet && <ErroRequisicaoAviso erro={erroSisnet} />}
-      {admin && diretorioSisnetsul?.ativo && operadorSisnetsul && (
-        <VinculoSisnetsulModal key={operadorSisnetsul.usuarioId} operador={operadorSisnetsul}
-          diretorio={diretorioSisnetsul} fechar={() => setOperadorSisnetsul(null)} />
-      )}
-
       {/* ── Cabeçalho ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -355,12 +329,6 @@ export const UsuariosPage: React.FC = () => {
                                 <span>Ver Cadastro</span>
                                 <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
                               </span>
-                            )}
-                            {admin && diretorioSisnetsul?.ativo && (
-                              <button type="button" onClick={() => setOperadorSisnetsul(u)}
-                                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-indigo-600 dark:border-slate-700 dark:text-indigo-400">
-                                Vínculo Sisnet
-                              </button>
                             )}
                             <button
                               type="button"

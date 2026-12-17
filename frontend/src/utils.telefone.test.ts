@@ -25,7 +25,7 @@ test('inclui DDI e DDD 55 no link wa.me', () => {
   assert.equal(getWhatsAppLink('55991442151'), 'https://wa.me/5555991442151');
 });
 
-test('inclui DDI e DDD 55 no caminho do link da Sisnet Sul', () => {
+test('inclui DDI e DDD 55 no caminho do link da Sisnetsul', () => {
   const link = getWhatsAppLink('55991442151', undefined, {
     sisnetsulAtiva: true,
     canalOrigem: '+55 (11) 90000-0000',
