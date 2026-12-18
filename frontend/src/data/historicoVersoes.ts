@@ -34,6 +34,50 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-18',
+    titulo: 'Etiquetas, personalizações e comunicação',
+    itens: [
+      {
+        categoria: 'novidade',
+        titulo: 'Edite etiquetas de todas as parcelas de uma vez',
+        texto: 'Passe o mouse sobre um cartão agrupado no Kanban para ver o botão “+ Todos” na linha do telefone, alinhado aos botões “+ Tag” das parcelas. Use-o para aplicar, trocar ou remover uma etiqueta em todas as parcelas do cartão de uma vez.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-18/kanban-etiqueta-todos.png',
+            legenda: 'O botão “+ Todos” fica na linha do telefone do cartão agrupado.',
+          },
+        ],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Gerencie atividades em Personalizações',
+        texto: 'Em Administração, logo abaixo de Integrações, administradores encontram a nova área Personalizações. Na aba Tipos de atividade, cadastre ou edite tipos. E-mail e SMS já estão na lista. Use a aba Atividades rápidas para gerenciar os atalhos e o menu rápido para usá-los no dia a dia.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-18/personalizacoes-tipos-atividade.png',
+            legenda: 'Na aba Tipos de atividade, cadastre e edite os tipos disponíveis no CRM.',
+          },
+        ],
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Ligações do Discador VoIP entram no histórico',
+        texto: 'Ao iniciar uma ligação pelo Discador VoIP na ficha de um negócio, a atividade é registrada automaticamente assim que a Sisnetsul aceita a ligação. Ela aparece na hora na aba Atividades e conta uma única vez nos Indicadores.',
+      },
+      {
+        categoria: 'correcao',
+        titulo: 'Histórico de SMS volta a carregar',
+        texto: 'Corrigimos o erro que impedia o carregamento da aba Histórico na tela de disparos de SMS.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-18/sms-historico.png',
+            legenda: 'Abra a aba Histórico na tela de SMS para consultar os disparos.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     data: '2026-12-17',
     titulo: 'Negócios ocultos e respostas em destaque',
     itens: [
