@@ -527,7 +527,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
 
                       const agrupado = grupo.length > 1;
                       const acoesCabecalho = (
-                        <div className={`relative ml-2 flex shrink-0 items-center gap-1 ${agrupado ? 'col-start-2 row-start-1 h-4' : ''}`}>
+                        <div className={`relative ml-2 flex shrink-0 items-center gap-1 ${agrupado ? 'h-4' : ''}`}>
                           <button
                             type="button"
                             data-activity-trigger
@@ -557,7 +557,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                           key={chave}
                           draggable
                           onDragStart={(e) => handleDragStart(e, idsGrupo)}
-                          className="group/card relative bg-white dark:bg-slate-900/90 p-3 rounded-xl shadow-2xs hover:shadow-md transition-all duration-150 border border-slate-200/80 dark:border-slate-800/90 hover:border-slate-300 dark:hover:border-slate-700 flex shrink-0 flex-col gap-2 cursor-grab active:cursor-grabbing"
+                          className={`group/card relative shrink-0 gap-2 rounded-xl border border-slate-200/80 bg-white p-3 shadow-2xs transition-all duration-150 hover:border-slate-300 hover:shadow-md active:cursor-grabbing cursor-grab dark:border-slate-800/90 dark:bg-slate-900/90 dark:hover:border-slate-700 ${agrupado
+                            ? 'grid grid-cols-[minmax(7.25rem,max-content)_minmax(0,1fr)_max-content]'
+                            : 'flex flex-col'}`}
                         >
                           {/* Cabeçalho do Grupo */}
                           <div
@@ -573,15 +575,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                               }
                             }}
                             className={`cursor-pointer items-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${agrupado
-                              ? 'grid grid-cols-[minmax(0,1fr)_auto]'
+                              ? 'col-span-full grid grid-cols-subgrid'
                               : 'flex justify-between'}`}
                           >
                             <div className={agrupado ? 'contents' : 'min-w-0 flex-1'}>
-                              <h3 className="min-w-0 truncate font-display text-xs font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-                                {primeiro.nomeCliente}
-                              </h3>
-                              {agrupado && acoesCabecalho}
-                              <div className={agrupado ? 'col-span-2 flex min-w-0 items-center justify-between gap-2' : 'contents'}>
+                              <div className={agrupado ? 'col-span-full flex min-w-0 items-start justify-between' : 'contents'}>
+                                <h3 className="min-w-0 truncate font-display text-xs font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                                  {primeiro.nomeCliente}
+                                </h3>
+                                {agrupado && acoesCabecalho}
+                              </div>
+                              <div className={agrupado ? 'col-span-full grid min-w-0 grid-cols-subgrid items-center' : 'contents'}>
                                 <div className="flex min-w-0 items-center gap-1">
                                   {telefoneDoCartao && !primeiro.oculto ? (
                                     <a
@@ -938,7 +942,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                           )}
 
                           {/* Lista de Negócios (Linhas) */}
-                          <div className="flex flex-col mt-1">
+                          <div className={`mt-1 ${agrupado ? 'col-span-full grid grid-cols-subgrid' : 'flex flex-col'}`}>
                             {grupo.map((negocio, idx) => (
                               <div
                                 key={negocio.publicId}
@@ -951,7 +955,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                   e.stopPropagation();
                                   onCardClick(negocio);
                                 }}
-                                className={`flex items-center justify-between py-2 cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-800/50 -mx-1 px-1 rounded transition-colors ${idx > 0 ? 'border-t border-slate-100 dark:border-slate-800/80' : ''}`}
+                                className={`items-center py-2 cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-800/50 -mx-1 px-1 rounded transition-colors ${agrupado
+                                  ? 'col-span-full grid grid-cols-subgrid'
+                                  : 'flex justify-between'} ${idx > 0 ? 'border-t border-slate-100 dark:border-slate-800/80' : ''}`}
                               >
                                 <div className="flex items-center gap-2 shrink-0">
                                   <CobradorAvatar
@@ -967,7 +973,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                         : '—'}
                                   </span>
                                 </div>
-                                <div className="mx-2 flex min-w-0 flex-1 justify-center">
+                                <div className={`flex min-w-0 ${agrupado ? '' : 'mx-2 flex-1 justify-center'}`}>
                                   <BotaoEtiquetaNegocio
                                     etiqueta={negocio.etiqueta}
                                     rotulo={`Gerenciar etiqueta de ${negocio.nomeCliente}, negócio ${idx + 1}`}
@@ -975,7 +981,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                     noKanban
                                   />
                                 </div>
-                                <span className="font-display font-bold text-[13px] tracking-tight shrink-0 text-slate-900 dark:text-slate-100">
+                                <span className="shrink-0 justify-self-end font-display text-[13px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
                                   {formatCurrency(negocio.valor)}
                                 </span>
                               </div>
@@ -983,8 +989,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                           </div>
 
                           {/* Rodapé (Total do Grupo) */}
-                          {grupo.length > 1 && (
-                            <div className="flex items-center justify-between pt-2.5 mt-0.5 border-t border-slate-100 dark:border-slate-800/80">
+                          {agrupado && (
+                            <div className="col-span-full flex items-center justify-between pt-2.5 mt-0.5 border-t border-slate-100 dark:border-slate-800/80">
                               <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
                                 Total em aberto {grupo.length}
                               </span>

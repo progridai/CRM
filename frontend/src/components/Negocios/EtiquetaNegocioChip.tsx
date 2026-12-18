@@ -66,7 +66,7 @@ export function BotaoEtiquetaGrupo({ aberto, aoClicar }: {
       onMouseDown={event => { event.preventDefault(); event.currentTarget.focus(); }}
       onDragStart={event => { event.preventDefault(); event.stopPropagation(); }}
       onClick={event => { event.stopPropagation(); aoClicar(); }}
-      className={`flex shrink-0 cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 ${aberto
+      className={`flex shrink-0 justify-self-start cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 ${aberto
         ? 'opacity-100'
         : `${revelarNoKanban} pointer-events-none group-hover/card:pointer-events-auto focus:pointer-events-auto [@media(hover:none)]:pointer-events-auto`}`}
     >
