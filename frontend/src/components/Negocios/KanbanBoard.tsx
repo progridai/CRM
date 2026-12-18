@@ -26,6 +26,7 @@ interface KanbanBoardProps {
   negocios: NegocioDto[];
   onCardClick: (negocio: NegocioDto) => void;
   onGerenciarEtiqueta: (negocios: NegocioDto[]) => void;
+  etiquetaGrupoAberta?: Pick<NegocioDto, 'clientePublicId' | 'etapaCodigo'>;
   onDropCard: (negocioPublicIds: string[], novaEtapaCodigo: string) => void;
   onOpenWhatsApp: (negocio: NegocioDto) => void;
   onAtividadeRegistrada?: () => void;
@@ -127,7 +128,7 @@ function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: 
   );
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, catalogoAtividades, alertasPorNegocio, onAlertaVisto, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, catalogoAtividades, alertasPorNegocio, onAlertaVisto, onCardClick, onGerenciarEtiqueta, etiquetaGrupoAberta, onDropCard, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
   const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -610,10 +611,6 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                             </div>
                           </div>
 
-                          {grupo.length > 1 && (
-                            <BotaoEtiquetaGrupo negocios={grupo} aoClicar={() => onGerenciarEtiqueta(grupo)} />
-                          )}
-
                           {/* Popover de Atividades */}
                           {openGroup === chave && createPortal(
                             <div
@@ -925,7 +922,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                           )}
 
                           {/* Lista de Negócios (Linhas) */}
-                          <div className="flex flex-col mt-1">
+                          <div className="relative flex flex-col mt-1">
+                            {grupo.length > 1 && (
+                              <BotaoEtiquetaGrupo
+                                aberto={etiquetaGrupoAberta?.clientePublicId === primeiro.clientePublicId &&
+                                  etiquetaGrupoAberta?.etapaCodigo === primeiro.etapaCodigo}
+                                aoClicar={() => onGerenciarEtiqueta(grupo)}
+                              />
+                            )}
                             {grupo.map((negocio, idx) => (
                               <div
                                 key={negocio.publicId}

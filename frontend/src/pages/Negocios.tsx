@@ -283,6 +283,7 @@ export const NegociosPage: React.FC = () => {
           negocios={negociosFiltrados}
           onCardClick={abrirFicha}
           onGerenciarEtiqueta={setAlvosEtiqueta}
+          etiquetaGrupoAberta={alvosEtiqueta.length > 1 ? alvosEtiqueta[0] : undefined}
           onDropCard={handleDropCards}
           atalhos={atalhos}
           catalogoAtividades={catalogoAtividades}
