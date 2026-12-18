@@ -11,7 +11,7 @@ public sealed record VoipConfiguracaoDto(
 
 public sealed record SalvarVoipRequest(string? UrlApi, string? Token, bool Ativo);
 
-public sealed record LigarVoipRequest(string? Ramal, string? Destino, Guid Negocio);
+public sealed record LigarVoipRequest(string? Ramal, string? Destino, string? Negocio = null);
 
 public sealed record LigarVoipResposta(string Mensagem);
 

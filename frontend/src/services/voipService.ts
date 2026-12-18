@@ -41,7 +41,7 @@ export async function salvarConfiguracaoVoip(payload: SalvarVoipPayload) {
   return data;
 }
 
-export async function ligarVoip(ramal: string, destino: string, negocio: string) {
+export async function ligarVoip(ramal: string, destino: string, negocio?: string) {
   const { data } = await api.post<{ mensagem: string }>('/api/voip/ligar', { ramal, destino, negocio });
   return data;
 }

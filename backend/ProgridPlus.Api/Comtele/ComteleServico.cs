@@ -163,9 +163,10 @@ public sealed class ComteleServico(IConfiguration configuration, ComteleSegredo 
     public async Task<IReadOnlyList<SmsDisparoDto>> ListarDisparosAsync(int pagina, CancellationToken ct)
     {
         await using var conn = Conectar();
+        var (limite, pular) = Paginacao(pagina);
         var rows = await conn.QueryAsync<SmsDisparoDto>(new CommandDefinition(
             ResumoSql + " WHERE d.origem = 'massa' ORDER BY d.criado_em DESC, d.id DESC LIMIT @limite OFFSET @pular;",
-            Paginacao(pagina), cancellationToken: ct));
+            new { limite, pular }, cancellationToken: ct));
         return rows.AsList();
     }
 

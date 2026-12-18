@@ -691,6 +691,8 @@ public sealed partial class NegocioComando
         await conn.OpenAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
 
+        await AtividadeTipoServico.ValidarTipoManualAsync(conn, tx, cmd.Tipo, ct);
+
         // Mantém os destinos ativos e vinculados ao mesmo cliente até a gravação.
         var negocios = (await conn.QueryAsync<NegocioAtividadeRow>(new CommandDefinition(
             """

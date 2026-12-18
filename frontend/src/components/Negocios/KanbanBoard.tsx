@@ -1,14 +1,17 @@
 import { isAxiosError } from 'axios';
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, X, Phone, MessageCircle, MessageSquare, Plus, FileText, CreditCard, ChevronDown, ChevronLeft, Trash2, Bell } from 'lucide-react';
+import { Loader2, X, MessageCircle, MessageSquare, Plus, FileText, ChevronDown, ChevronLeft, Trash2, Bell } from 'lucide-react';
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
+import { FiltroTipoAtividade, IconeTipoAtividade, SeletorTipoAtividade } from './TipoAtividadeCampos';
+import { apresentacaoAtividade, resolverTipoSelecionado, tiposParaRegistro } from './tiposAtividade';
+import type { useTiposAtividade } from '../../hooks/useTiposAtividade';
 import type { QuickActivityTemplates } from '../../hooks/useQuickActivityTemplates';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { normalizarTelefoneWhatsApp } from '../../utils';
 import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
-import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
+import { BotaoEtiquetaGrupo, BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 import { agruparAtividades } from './agrupamentoAtividades';
 import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
 import { alertaMaisRecenteDoGrupo, compararRespostasSisnetsul, detalhesRespostaSisnetsul, linkConversaSisnetsul } from './alertasSisnetsul';
@@ -19,17 +22,17 @@ interface KanbanBoardProps {
   alertasPorNegocio: ReadonlyMap<string, SisnetsulAlerta>;
   onAlertaVisto: (id: string) => void;
   atalhos: QuickActivityTemplates;
+  catalogoAtividades: ReturnType<typeof useTiposAtividade>;
   negocios: NegocioDto[];
   onCardClick: (negocio: NegocioDto) => void;
-  onGerenciarEtiqueta: (negocio: NegocioDto) => void;
+  onGerenciarEtiqueta: (negocios: NegocioDto[]) => void;
+  etiquetaGrupoAberta?: Pick<NegocioDto, 'clientePublicId' | 'etapaCodigo'>;
   onDropCard: (negocioPublicIds: string[], novaEtapaCodigo: string) => void;
-  onOpenQuickActivitiesManager: () => void;
   onOpenWhatsApp: (negocio: NegocioDto) => void;
   onAtividadeRegistrada?: () => void;
   sortMode: NegociosSort;
 }
 
-type ActivityType = 'whatsapp' | 'ligacao' | 'pagamento' | 'anotacao';
 const LIMITE_NEGOCIOS_ATIVIDADE = 50;
 const CARTOES_POR_VEZ = 40;
 const estiloCheckboxDestino = 'size-4 shrink-0 cursor-pointer accent-indigo-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 disabled:cursor-not-allowed dark:accent-indigo-400';
@@ -125,7 +128,7 @@ function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: 
   );
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, alertasPorNegocio, onAlertaVisto, onCardClick, onGerenciarEtiqueta, onDropCard, onOpenQuickActivitiesManager, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, catalogoAtividades, alertasPorNegocio, onAlertaVisto, onCardClick, onGerenciarEtiqueta, etiquetaGrupoAberta, onDropCard, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
   const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -139,7 +142,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
   const destinoListaId = useId();
   const [submittingAtividade, setSubmittingAtividade] = useState(false);
   const [submittingShortcutId, setSubmittingShortcutId] = useState<string | null>(null);
-  const [newActivityType, setNewActivityType] = useState<ActivityType>('whatsapp');
+  const [tipoEscolhido, setNewActivityType] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState<string | null>(null);
+  const { tipos, erro: erroTipos } = catalogoAtividades;
+  const tiposManuais = tiposParaRegistro(tipos);
+  const newActivityType = resolverTipoSelecionado(tiposManuais, tipoEscolhido);
   const [newActivityTitle, setNewActivityTitle] = useState('');
   const [newActivityDescription, setNewActivityDescription] = useState('');
   const [activityError, setActivityError] = useState<string | null>(null);
@@ -196,6 +203,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
   }, [negocios, etapas, sortMode, primeiroMesRecente, alertasParaOrdenar]);
 
   const atividadesAgrupadas = useMemo(() => groupAtividades ? agruparAtividades(groupAtividades) : null, [groupAtividades]);
+  const atividadesVisiveis = filtroTipo === null
+    ? atividadesAgrupadas
+    : atividadesAgrupadas?.filter(({ atividade }) => atividade.tipo === filtroTipo);
   useEffect(() => () => consultaAtividades.current?.abort(), []);
 
   const [panelAnchor, setPanelAnchor] = useState({ x: 0, y: 0 });
@@ -235,7 +245,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
     };
   }, [openGroup, panelMode, panelAnchor]);
 
-  const { templates: shortcuts, loading: loadingShortcuts } = atalhos;
+  const { templates: shortcuts, loading: loadingShortcuts, erro: erroAtalhos } = atalhos;
 
   useEffect(() => {
     if (!openGroup) return;
@@ -281,7 +291,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
     const ids = idsStr.split(',');
 
     if (mode === 'menu') {
-      setNewActivityType('whatsapp');
+      setNewActivityType('');
       setNewActivityTitle('');
       setNewActivityDescription('');
       setActivityError(null);
@@ -291,6 +301,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
 
     const consulta = new AbortController();
     consultaAtividades.current = consulta;
+    setFiltroTipo(null);
     setGroupAtividades(null);
     setLoadingAtividades(true);
     try {
@@ -514,12 +525,41 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                         </div>
                       );
 
+                      const agrupado = grupo.length > 1;
+                      const acoesCabecalho = (
+                        <div className={`relative ml-2 flex shrink-0 items-center gap-1 ${agrupado ? 'h-4' : ''}`}>
+                          <button
+                            type="button"
+                            data-activity-trigger
+                            onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'history')}
+                            className={`inline-flex ${agrupado ? 'h-5' : 'h-6'} items-center gap-1 rounded-md border px-1.5 text-[10px] font-semibold transition-colors ${openGroup === chave && panelMode === 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300'}`}
+                            title={`Ver histórico de atividades (${totalAtividades})`}
+                            aria-label={`Ver histórico de atividades de ${primeiro.nomeCliente}`}
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+                            <span>{totalAtividades}</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-activity-trigger
+                            onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'menu')}
+                            className={`inline-flex ${agrupado ? 'h-5' : 'h-6'} w-6 items-center justify-center rounded-md border transition-colors ${openGroup === chave && panelMode !== 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400'}`}
+                            title="Adicionar atividade"
+                            aria-label={`Adicionar atividade para ${primeiro.nomeCliente}`}
+                          >
+                            <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+                          </button>
+                        </div>
+                      );
+
                       return (
                         <div
                           key={chave}
                           draggable
                           onDragStart={(e) => handleDragStart(e, idsGrupo)}
-                          className="group/card relative bg-white dark:bg-slate-900/90 p-3 rounded-xl shadow-2xs hover:shadow-md transition-all duration-150 border border-slate-200/80 dark:border-slate-800/90 hover:border-slate-300 dark:hover:border-slate-700 flex shrink-0 flex-col gap-2 cursor-grab active:cursor-grabbing"
+                          className={`group/card relative shrink-0 gap-2 rounded-xl border border-slate-200/80 bg-white p-3 shadow-2xs transition-all duration-150 hover:border-slate-300 hover:shadow-md active:cursor-grabbing cursor-grab dark:border-slate-800/90 dark:bg-slate-900/90 dark:hover:border-slate-700 ${agrupado
+                            ? 'grid grid-cols-[minmax(7.25rem,max-content)_minmax(0,1fr)_max-content]'
+                            : 'flex flex-col'}`}
                         >
                           {/* Cabeçalho do Grupo */}
                           <div
@@ -534,70 +574,61 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                 onCardClick(primeiro);
                               }
                             }}
-                            className="flex cursor-pointer items-start justify-between rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
+                            className={`cursor-pointer items-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${agrupado
+                              ? 'col-span-full grid grid-cols-subgrid'
+                              : 'flex justify-between'}`}
                           >
-                            <div className="min-w-0 flex-1">
-                              <h3 className="font-display font-semibold text-xs text-slate-900 dark:text-slate-100 tracking-tight truncate">
-                                {primeiro.nomeCliente}
-                              </h3>
-                              <div className="flex min-w-0 items-center gap-1">
-                                {telefoneDoCartao && !primeiro.oculto ? (
-                                  <a
-                                    href={conversaAlerta ?? getWhatsAppLink(telefoneDoCartao)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={marcarAlertaVisto}
-                                    onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
-                                    className="group/phone mt-0.5 inline-flex min-w-0 max-w-full items-center gap-1.5 rounded px-1 py-0.5 -ml-1 text-[11px] font-medium tracking-tight text-slate-500 transition-all hover:bg-emerald-50/80 hover:text-emerald-600 dark:text-slate-400 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400"
-                                    title="Conversar no WhatsApp"
-                                    aria-label={`Conversar com ${primeiro.nomeCliente} no WhatsApp pelo número ${telefoneDoCartao}`}
-                                  >
-                                    <span className="truncate">{telefoneDoCartao}</span>
-                                    <span className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#25D366] text-white shadow-2xs transition-all duration-150 group-hover/phone:scale-110 group-hover/phone:bg-[#20bd5a] group-hover/phone:opacity-100 group-focus-visible/phone:opacity-100 ${alerta ? "opacity-100" : "opacity-0"}`}>
-                                      <MessageCircle className="h-2.5 w-2.5 fill-white/30 text-white" strokeWidth={2.4} />
-                                    </span>
-                                  </a>
-                                ) : (
-                                  <div className="mt-0.5 truncate text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400">
-                                    {primeiro.telefonePrincipal || 'Telefone não informado'}
-                                  </div>
-                                )}
-                                {alerta && !primeiro.oculto && (
-                                  <a href={conversaAlerta} target="_blank" rel="noopener noreferrer"
-                                    onClick={marcarAlertaVisto}
-                                    onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
-                                    title={detalhesAlerta} aria-label={detalhesAlerta}
-                                    className="relative mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-orange-600 hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-orange-500 dark:text-orange-400 dark:hover:bg-orange-950/60">
-                                    <Bell aria-hidden="true" className="size-3.5" />
-                                    <span aria-hidden="true" className="absolute right-0 top-0 size-1.5 rounded-full bg-orange-500 motion-safe:animate-pulse" />
-                                  </a>
+                            <div className={agrupado ? 'contents' : 'min-w-0 flex-1'}>
+                              <div className={agrupado ? 'col-span-full flex min-w-0 items-start justify-between' : 'contents'}>
+                                <h3 className="min-w-0 truncate font-display text-xs font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                                  {primeiro.nomeCliente}
+                                </h3>
+                                {agrupado && acoesCabecalho}
+                              </div>
+                              <div className={agrupado ? 'col-span-full grid min-w-0 grid-cols-subgrid items-center' : 'contents'}>
+                                <div className="flex min-w-0 items-center gap-1">
+                                  {telefoneDoCartao && !primeiro.oculto ? (
+                                    <a
+                                      href={conversaAlerta ?? getWhatsAppLink(telefoneDoCartao)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={marcarAlertaVisto}
+                                      onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
+                                      className="group/phone mt-0.5 inline-flex min-w-0 max-w-full items-center gap-1.5 rounded px-1 py-0.5 -ml-1 text-[11px] font-medium tracking-tight text-slate-500 transition-all hover:bg-emerald-50/80 hover:text-emerald-600 dark:text-slate-400 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400"
+                                      title="Conversar no WhatsApp"
+                                      aria-label={`Conversar com ${primeiro.nomeCliente} no WhatsApp pelo número ${telefoneDoCartao}`}
+                                    >
+                                      <span className={agrupado ? 'whitespace-nowrap' : 'truncate'}>{telefoneDoCartao}</span>
+                                      <span className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#25D366] text-white shadow-2xs transition-all duration-150 group-hover/phone:scale-110 group-hover/phone:bg-[#20bd5a] group-hover/phone:opacity-100 group-focus-visible/phone:opacity-100 ${alerta ? "opacity-100" : "opacity-0"}`}>
+                                        <MessageCircle className="h-2.5 w-2.5 fill-white/30 text-white" strokeWidth={2.4} />
+                                      </span>
+                                    </a>
+                                  ) : (
+                                    <div className={`mt-0.5 text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400 ${agrupado ? 'whitespace-nowrap' : 'truncate'}`}>
+                                      {primeiro.telefonePrincipal || 'Telefone não informado'}
+                                    </div>
+                                  )}
+                                  {alerta && !primeiro.oculto && (
+                                    <a href={conversaAlerta} target="_blank" rel="noopener noreferrer"
+                                      onClick={marcarAlertaVisto}
+                                      onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
+                                      title={detalhesAlerta} aria-label={detalhesAlerta}
+                                      className="relative mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-orange-600 hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-orange-500 dark:text-orange-400 dark:hover:bg-orange-950/60">
+                                      <Bell aria-hidden="true" className="size-3.5" />
+                                      <span aria-hidden="true" className="absolute right-0 top-0 size-1.5 rounded-full bg-orange-500 motion-safe:animate-pulse" />
+                                    </a>
+                                  )}
+                                </div>
+                                {agrupado && (
+                                  <BotaoEtiquetaGrupo
+                                    aberto={etiquetaGrupoAberta?.clientePublicId === primeiro.clientePublicId &&
+                                      etiquetaGrupoAberta?.etapaCodigo === primeiro.etapaCodigo}
+                                    aoClicar={() => onGerenciarEtiqueta(grupo)}
+                                  />
                                 )}
                               </div>
                             </div>
-                            
-                            <div className="relative ml-2 flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                data-activity-trigger
-                                onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'history')}
-                                className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-semibold transition-colors ${openGroup === chave && panelMode === 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300'}`}
-                                title={`Ver histórico de atividades (${totalAtividades})`}
-                                aria-label={`Ver histórico de atividades de ${primeiro.nomeCliente}`}
-                              >
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
-                                <span>{totalAtividades}</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-activity-trigger
-                                onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'menu')}
-                                className={`inline-flex h-6 w-6 items-center justify-center rounded-md border transition-colors ${openGroup === chave && panelMode !== 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400'}`}
-                                title="Adicionar atividade"
-                                aria-label={`Adicionar atividade para ${primeiro.nomeCliente}`}
-                              >
-                                <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-                              </button>
-                            </div>
+                            {!agrupado && acoesCabecalho}
                           </div>
 
                           {/* Popover de Atividades */}
@@ -652,30 +683,25 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                     {activityError}
                                   </p>
                                 )}
+                                {panelMode === 'history' && !!groupAtividades?.length && (
+                                  <FiltroTipoAtividade tipos={tipos} atividades={groupAtividades} valor={filtroTipo} onChange={setFiltroTipo} />
+                                )}
                                 {panelMode === 'history' ? (
                                   loadingAtividades ? (
                                     <div className="flex items-center justify-center py-4">
                                       <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
                                     </div>
-                                  ) : !atividadesAgrupadas?.length ? (
+                                  ) : !atividadesVisiveis?.length ? (
                                     <div className="text-center py-4">
-                                      <span className="text-xs text-slate-500">Nenhuma atividade registrada</span>
+                                      <span className="text-xs text-slate-500">{filtroTipo === null ? 'Nenhuma atividade registrada' : 'Nenhuma atividade deste tipo'}</span>
                                     </div>
                                   ) : (
                                     <div className="shrink-0 divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-                                      {atividadesAgrupadas.map(({ atividade: ativ, negocios: destinos }) => (
+                                      {atividadesVisiveis.map(({ atividade: ativ, negocios: destinos }) => {
+                                        const visual = apresentacaoAtividade(ativ, tipos);
+                                        return (
                                         <div key={ativ.publicId} className="relative flex items-start gap-2.5 px-3 py-2.5">
-                                          <div className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${
-                                            ativ.tipo === 'whatsapp' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400' :
-                                            ativ.tipo === 'ligacao' ? 'bg-sky-50 text-sky-600 dark:bg-sky-950/40 dark:text-sky-400' :
-                                            ativ.tipo === 'pagamento' ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' :
-                                            'bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-400'
-                                          }`} title={ativ.tipo.charAt(0).toUpperCase() + ativ.tipo.slice(1)}>
-                                            {ativ.tipo === 'whatsapp' ? <MessageCircle className="h-3 w-3" /> :
-                                             ativ.tipo === 'ligacao' ? <Phone className="h-3 w-3" /> :
-                                             ativ.tipo === 'pagamento' ? <CreditCard className="h-3 w-3" /> :
-                                             <FileText className="h-3 w-3" />}
-                                          </div>
+                                          <IconeTipoAtividade {...visual} className="mt-0.5 size-6" />
 
                                           <div className="min-w-0 flex-1">
                                             <div className="flex items-start justify-between gap-2">
@@ -702,11 +728,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                             </div>
                                             {ativ.descricao && <DescricaoAtividade descricao={ativ.descricao} titulo={ativ.titulo} />}
                                             <p className="mt-1 truncate text-[9px] text-slate-400">
-                                              {ativ.tipo.charAt(0).toUpperCase() + ativ.tipo.slice(1)} · {ativ.nomeUsuario}
+                                              {visual.nome} · {ativ.nomeUsuario}
                                             </p>
                                           </div>
                                         </div>
-                                      ))}
+                                      ); })}
                                     </div>
                                   )
                                 ) : panelMode === 'menu' ? (
@@ -735,7 +761,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                       type="button"
                                       onClick={() => {
                                         keepPanelPosition();
-                                        setNewActivityType('whatsapp');
+                                        setNewActivityType('');
                                         setNewActivityTitle('');
                                         setNewActivityDescription('');
                                         setActivityError(null);
@@ -791,22 +817,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
 
                                     {seletorDestino}
 
-                                    <div className="flex items-center justify-between gap-2">
-                                      <div>
-                                        <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Registro rápido</h4>
-                                        <p className="mt-0.5 text-[9px] text-slate-400">Clique em um atalho para registrar.</p>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        disabled={submittingAtividade}
-                                        onClick={() => {
-                                          setOpenGroup(null);
-                                          onOpenQuickActivitiesManager();
-                                        }}
-                                        className="shrink-0 text-[10px] font-semibold text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400"
-                                      >
-                                        Gerenciar
-                                      </button>
+                                    <div>
+                                      <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Registro rápido</h4>
+                                      <p className="mt-0.5 text-[9px] text-slate-400">Clique em um atalho para registrar.</p>
                                     </div>
 
                                     {loadingShortcuts ? (
@@ -815,17 +828,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                       </div>
                                     ) : shortcuts.length === 0 ? (
                                       <div className="rounded-lg border border-dashed border-slate-200 px-3 py-4 text-center dark:border-slate-700">
-                                        <p className="text-[11px] font-medium text-slate-500">Nenhum atalho cadastrado.</p>
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setOpenGroup(null);
-                                            onOpenQuickActivitiesManager();
-                                          }}
-                                          className="mt-1 text-[10px] font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400"
-                                        >
-                                          Criar atalhos
-                                        </button>
+                                        <p className="text-[11px] font-medium text-slate-500">
+                                          {erroAtalhos ? 'Não foi possível carregar os atalhos.' : 'Nenhum atalho disponível.'}
+                                        </p>
                                       </div>
                                     ) : (
                                       <div className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-100 dark:divide-slate-800 dark:border-slate-800">
@@ -843,17 +848,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                             )}
                                             className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800/60"
                                           >
-                                            <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-white ${
-                                              shortcut.tipo === 'whatsapp' ? 'bg-emerald-500' :
-                                              shortcut.tipo === 'ligacao' ? 'bg-sky-500' :
-                                              shortcut.tipo === 'pagamento' ? 'bg-slate-500' :
-                                              'bg-amber-500'
-                                            }`}>
-                                              {shortcut.tipo === 'whatsapp' ? <MessageCircle className="h-3.5 w-3.5" /> :
-                                               shortcut.tipo === 'ligacao' ? <Phone className="h-3.5 w-3.5" /> :
-                                               shortcut.tipo === 'pagamento' ? <CreditCard className="h-3.5 w-3.5" /> :
-                                               <FileText className="h-3.5 w-3.5" />}
-                                            </span>
+                                            <IconeTipoAtividade {...apresentacaoAtividade(shortcut, tipos)} />
                                             <span className="min-w-0 flex-1">
                                               <span className="block truncate text-[11px] font-semibold text-slate-700 dark:text-slate-200">{shortcut.tituloPadrao}</span>
                                               {shortcut.descricaoPadrao && <span className="mt-0.5 block truncate text-[9px] text-slate-400">{shortcut.descricaoPadrao}</span>}
@@ -871,7 +866,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                     onSubmit={(event) => {
                                       event.preventDefault();
                                       const title = newActivityTitle.trim();
-                                      if (!title) return;
+                                      if (!title || !newActivityType) return;
                                       void handleCreateActivity(destinos, newActivityType, title, newActivityDescription.trim());
                                     }}
                                   >
@@ -891,26 +886,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
 
                                     {seletorDestino}
 
-                                    <div className="grid grid-cols-4 gap-1.5" aria-label="Tipo de atividade">
-                                      {([
-                                        { type: 'whatsapp', label: 'WhatsApp', icon: MessageCircle, active: 'border-emerald-500 bg-emerald-500 text-white', idle: 'border-emerald-200 text-emerald-600 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-400 dark:hover:bg-emerald-950/40' },
-                                        { type: 'ligacao', label: 'Ligação', icon: Phone, active: 'border-sky-500 bg-sky-500 text-white', idle: 'border-sky-200 text-sky-600 hover:bg-sky-50 dark:border-sky-900 dark:text-sky-400 dark:hover:bg-sky-950/40' },
-                                        { type: 'pagamento', label: 'Pagamento', icon: CreditCard, active: 'border-slate-600 bg-slate-600 text-white', idle: 'border-slate-300 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800' },
-                                        { type: 'anotacao', label: 'Nota', icon: FileText, active: 'border-amber-500 bg-amber-500 text-white', idle: 'border-amber-200 text-amber-600 hover:bg-amber-50 dark:border-amber-900 dark:text-amber-400 dark:hover:bg-amber-950/40' },
-                                      ] as const).map(({ type, label, icon: Icon, active, idle }) => (
-                                        <button
-                                          key={type}
-                                          type="button"
-                                          disabled={submittingAtividade}
-                                          onClick={() => setNewActivityType(type)}
-                                          aria-pressed={newActivityType === type}
-                                          className={`flex h-8 min-w-0 items-center justify-center gap-1 rounded-md border px-1 text-[9px] font-semibold transition-colors ${newActivityType === type ? active : idle}`}
-                                        >
-                                          <Icon className="h-3 w-3 shrink-0" />
-                                          <span className="truncate">{label}</span>
-                                        </button>
-                                      ))}
-                                    </div>
+                                    {erroTipos && <p role="alert" className="text-xs text-rose-600">Não foi possível carregar os tipos de atividade.</p>}
+                                    <SeletorTipoAtividade tipos={tiposManuais} valor={newActivityType} onChange={setNewActivityType}
+                                      desabilitado={submittingAtividade} />
 
                                     <label className="flex flex-col gap-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
                                       Título
@@ -949,7 +927,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                       </button>
                                       <button
                                         type="submit"
-                                        disabled={submittingAtividade || destinoInvalido || !newActivityTitle.trim()}
+                                        disabled={submittingAtividade || destinoInvalido || !newActivityType || !newActivityTitle.trim()}
                                         className="inline-flex h-8 items-center gap-1.5 rounded-md bg-indigo-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
                                       >
                                         {submittingAtividade && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -964,7 +942,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                           )}
 
                           {/* Lista de Negócios (Linhas) */}
-                          <div className="flex flex-col mt-1">
+                          <div className={`mt-1 ${agrupado ? 'col-span-full grid grid-cols-subgrid' : 'flex flex-col'}`}>
                             {grupo.map((negocio, idx) => (
                               <div
                                 key={negocio.publicId}
@@ -977,7 +955,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                   e.stopPropagation();
                                   onCardClick(negocio);
                                 }}
-                                className={`flex items-center justify-between py-2 cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-800/50 -mx-1 px-1 rounded transition-colors ${idx > 0 ? 'border-t border-slate-100 dark:border-slate-800/80' : ''}`}
+                                className={`items-center py-2 cursor-grab active:cursor-grabbing hover:bg-slate-50 dark:hover:bg-slate-800/50 -mx-1 px-1 rounded transition-colors ${agrupado
+                                  ? 'col-span-full grid grid-cols-subgrid'
+                                  : 'flex justify-between'} ${idx > 0 ? 'border-t border-slate-100 dark:border-slate-800/80' : ''}`}
                               >
                                 <div className="flex items-center gap-2 shrink-0">
                                   <CobradorAvatar
@@ -993,15 +973,15 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                         : '—'}
                                   </span>
                                 </div>
-                                <div className="mx-2 flex min-w-0 flex-1 justify-center">
+                                <div className={`flex min-w-0 ${agrupado ? '' : 'mx-2 flex-1 justify-center'}`}>
                                   <BotaoEtiquetaNegocio
                                     etiqueta={negocio.etiqueta}
                                     rotulo={`Gerenciar etiqueta de ${negocio.nomeCliente}, negócio ${idx + 1}`}
-                                    aoClicar={() => onGerenciarEtiqueta(negocio)}
+                                    aoClicar={() => onGerenciarEtiqueta([negocio])}
                                     noKanban
                                   />
                                 </div>
-                                <span className="font-display font-bold text-[13px] tracking-tight shrink-0 text-slate-900 dark:text-slate-100">
+                                <span className="shrink-0 justify-self-end font-display text-[13px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
                                   {formatCurrency(negocio.valor)}
                                 </span>
                               </div>
@@ -1009,8 +989,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                           </div>
 
                           {/* Rodapé (Total do Grupo) */}
-                          {grupo.length > 1 && (
-                            <div className="flex items-center justify-between pt-2.5 mt-0.5 border-t border-slate-100 dark:border-slate-800/80">
+                          {agrupado && (
+                            <div className="col-span-full flex items-center justify-between pt-2.5 mt-0.5 border-t border-slate-100 dark:border-slate-800/80">
                               <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
                                 Total em aberto {grupo.length}
                               </span>
@@ -1052,6 +1032,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
           atividade={atividadeParaExcluir}
           onClose={() => setAtividadeParaExcluir(null)}
           onExcluida={() => {
+            if (filtroTipo === atividadeParaExcluir.tipo) setFiltroTipo(null);
             setGroupAtividades(atuais => atuais?.filter(item => item.publicId !== atividadeParaExcluir.publicId) ?? null);
             setAtividadeParaExcluir(null);
             onAtividadeRegistrada?.();

@@ -1,6 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { BarChart3, Users, Handshake, ShieldCheck, Briefcase, FileUp, MessageCircle, MessageSquare, PlugZap } from 'lucide-react';
+import { BarChart3, Users, Handshake, ShieldCheck, Briefcase, FileUp, MessageCircle, MessageSquare, PlugZap, SlidersHorizontal } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
 
 interface SidebarProps {
@@ -239,6 +239,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ negociosCount, contactsCount, 
                 <div className="flex items-center gap-2.5">
                   <PlugZap className={`w-4 h-4 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500'}`} />
                   <span>Integrações</span>
+                </div>
+              )}
+            </NavLink>
+            <NavLink
+              id="nav-personalizacoes"
+              to="/personalizacoes"
+              className={({ isActive }) =>
+                `w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-all ${
+                  isActive
+                    ? 'bg-indigo-50/80 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-900/60 font-medium'
+                }`
+              }
+            >
+              {({ isActive }) => (
+                <div className="flex items-center gap-2.5">
+                  <SlidersHorizontal className={`w-4 h-4 ${isActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500'}`} />
+                  <span>Personalizações</span>
                 </div>
               )}
             </NavLink>

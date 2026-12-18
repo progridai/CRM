@@ -35,3 +35,22 @@ export function listarEtiquetasDosNegocios(negocios: { etiqueta?: EtiquetaNegoci
   }
   return [...unicas.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
+
+export function etiquetaComumDosNegocios(negocios: readonly { etiqueta?: EtiquetaNegocio | null }[]) {
+  const etiqueta = negocios[0]?.etiqueta;
+  return etiqueta && negocios.every(item => item.etiqueta?.publicId === etiqueta.publicId) ? etiqueta : null;
+}
+
+export async function alterarEtiquetasDosNegocios(
+  ids: readonly string[],
+  alterar: (id: string) => Promise<void>,
+) {
+  const negocios = [...new Set(ids)];
+  const limiteSimultaneo = 4;
+  let falhas = 0;
+  for (let inicio = 0; inicio < negocios.length; inicio += limiteSimultaneo) {
+    const resultados = await Promise.allSettled(negocios.slice(inicio, inicio + limiteSimultaneo).map(async id => alterar(id)));
+    falhas += resultados.filter(resultado => resultado.status === 'rejected').length;
+  }
+  return { total: negocios.length, falhas };
+}

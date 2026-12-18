@@ -171,6 +171,9 @@ export interface AtividadeDto {
   negocioPublicId: string;
   usuarioId?: string;
   podeExcluir?: boolean;
+  tipoNome?: string;
+  tipoIcone?: string;
+  tipoCor?: string;
 }
 
 export interface RegistrarAtividadePayload {
@@ -238,8 +241,8 @@ export interface SalvarAtividadeAtalhoCommand {
   ativo: boolean;
 }
 
-export async function listarAtalhos(somenteAtivos = false): Promise<AtividadeAtalhoDto[]> {
-  const { data } = await api.get<AtividadeAtalhoDto[]>(`/api/atividadesrapidas?somenteAtivos=${somenteAtivos}`);
+export async function listarAtalhos(somenteAtivos = true, signal?: AbortSignal): Promise<AtividadeAtalhoDto[]> {
+  const { data } = await api.get<AtividadeAtalhoDto[]>(`/api/atividadesrapidas?somenteAtivos=${somenteAtivos}`, { signal });
   return data;
 }
 

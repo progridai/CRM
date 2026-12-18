@@ -10,6 +10,7 @@ import { IndicadoresPage } from './pages/Indicadores';
 import { ImportarDadosPage } from './pages/ImportarDados';
 import { WhatsAppPage } from './pages/WhatsApp';
 import { SmsRoute } from './pages/Sms';
+import { PersonalizacoesPage } from './pages/Personalizacoes';
 import { IntegracoesPage } from './pages/Integracoes';
 import { HistoricoVersoesPage } from './pages/HistoricoVersoes';
 import { AdminRoute } from './auth/AdminRoute';
@@ -36,6 +37,7 @@ function App() {
               <Route path="/versoes" element={<HistoricoVersoesPage />} />
               <Route element={<AdminRoute />}>
                 <Route path="/whatsapp/variaveis" element={<Navigate to="/integracoes?sisnetsul=modelos" replace />} />
+                <Route path="/personalizacoes" element={<PersonalizacoesPage />} />
                 <Route path="/integracoes" element={<IntegracoesPage />} />
               </Route>
             </Route>

@@ -10,7 +10,7 @@ import { KanbanBoard } from '../components/Negocios/KanbanBoard';
 import { NegociosListView } from '../components/Negocios/NegociosListView';
 import { NovoNegocioModal } from '../components/Negocios/NovoNegocioModal';
 import { NegocioDetalhesDrawer } from '../components/Negocios/NegocioDetalhesDrawer';
-import { QuickActivitiesDrawer } from '../components/Negocios/QuickActivitiesDrawer';
+import { useTiposAtividade } from '../hooks/useTiposAtividade';
 import { WhatsAppEnvioRapidoModal } from '../components/WhatsApp/WhatsAppEnvioRapidoModal';
 import {
   filterNegocios,
@@ -30,9 +30,10 @@ const SEM_NEGOCIOS: NegocioDto[] = [];
 export const NegociosPage: React.FC = () => {
   const { user } = useAuth();
   const atalhos = useQuickActivityTemplates();
+  const catalogoAtividades = useTiposAtividade();
   const { alertas, erro: erroAlertas, marcarVisto } = useAlertasSisnetsul(true);
   const alertasPorNegocio = useMemo(() => agruparAlertasPorNegocio(alertas), [alertas]);
-  const [negocioEtiquetaId, setNegocioEtiquetaId] = useState<string | null>(null);
+  const [alvosEtiqueta, setAlvosEtiqueta] = useState<NegocioDto[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
   const operadorFiltroInicial = searchParams.get('operador')?.trim();
   const negocioSelecionadoId = searchParams.get('negocio')?.trim();
@@ -53,7 +54,6 @@ export const NegociosPage: React.FC = () => {
   const [modalAberto, setModalAberto] = useState(false);
   const [negocioAbertoId, setNegocioAbertoId] = useState<string | null>(null);
   const [carteiraCliente, setCarteiraCliente] = useState<{ alvoId: string; itens: NegocioDto[] }>();
-  const [quickActivitiesOpen, setQuickActivitiesOpen] = useState(false);
   const [negocioWhatsApp, setNegocioWhatsApp] = useState<NegocioDto | null>(null);
   const [filtrosEscolhidos, setFiltrosEscolhidos] = useState<Partial<NegociosFilters>>({});
   const filters = resolverFiltrosNegocios(catalogoMeses ?? [], filtrosEscolhidos);
@@ -76,8 +76,11 @@ export const NegociosPage: React.FC = () => {
   );
   const itensCliente = carteiraCliente?.alvoId === negocioAbertoId ? carteiraCliente.itens : SEM_NEGOCIOS;
   const selectedNegocio = itensCliente.find(negocio => negocio.publicId === negocioAbertoId);
-  const negocioEtiqueta = negocios.find(negocio => negocio.publicId === negocioEtiquetaId)
-    ?? itensCliente.find(negocio => negocio.publicId === negocioEtiquetaId);
+  const negociosEtiqueta = useMemo(() => {
+    if (!alvosEtiqueta.length) return [];
+    const porId = new Map([...itensCliente, ...negocios].map(negocio => [negocio.publicId, negocio]));
+    return alvosEtiqueta.map(alvo => porId.get(alvo.publicId) ?? alvo);
+  }, [alvosEtiqueta, itensCliente, negocios]);
   const negociosCliente = selectedNegocio
     ? itensCliente.filter(negocio => Boolean(negocio.oculto) === Boolean(selectedNegocio.oculto))
     : SEM_NEGOCIOS;
@@ -279,10 +282,11 @@ export const NegociosPage: React.FC = () => {
           etapas={etapasVisiveis}
           negocios={negociosFiltrados}
           onCardClick={abrirFicha}
-          onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
+          onGerenciarEtiqueta={setAlvosEtiqueta}
+          etiquetaGrupoAberta={alvosEtiqueta.length > 1 ? alvosEtiqueta[0] : undefined}
           onDropCard={handleDropCards}
           atalhos={atalhos}
-          onOpenQuickActivitiesManager={() => setQuickActivitiesOpen(true)}
+          catalogoAtividades={catalogoAtividades}
           onOpenWhatsApp={setNegocioWhatsApp}
           onAtividadeRegistrada={carregarDados}
           sortMode={ordenacaoDaVista}
@@ -320,10 +324,11 @@ export const NegociosPage: React.FC = () => {
           negocio={selectedNegocio}
           negociosCliente={negociosCliente}
           negociosAtivosCliente={itensCliente}
+          catalogoAtividades={catalogoAtividades}
           mesCobrancaDaTela={filtrosAplicados.mesCobranca}
           etapas={etapas}
           onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); }}
-          onGerenciarEtiqueta={negocio => setNegocioEtiquetaId(negocio.publicId)}
+          onGerenciarEtiqueta={negocio => setAlvosEtiqueta([negocio])}
           onUpdateEtapa={(id, etapa) => handleDropCards([id], etapa)}
           onAtividadeRegistrada={carregarDados}
           onTelefonesAtualizados={carregarDados}
@@ -331,17 +336,11 @@ export const NegociosPage: React.FC = () => {
         />
       )}
 
-      {negocioEtiqueta && (
-        <GerenciarEtiquetaModal key={`etiqueta-${negocioEtiqueta.publicId}`} negocio={negocioEtiqueta}
-          administrador={user?.isAdmin === true} onClose={() => setNegocioEtiquetaId(null)}
+      {negociosEtiqueta.length > 0 && (
+        <GerenciarEtiquetaModal key={alvosEtiqueta.map(alvo => alvo.publicId).join(',')} negocios={negociosEtiqueta}
+          administrador={user?.isAdmin === true} onClose={() => setAlvosEtiqueta([])}
           onAtualizado={carregarDados} />
       )}
-
-      <QuickActivitiesDrawer 
-        atalhos={atalhos}
-        isOpen={quickActivitiesOpen} 
-        onClose={() => setQuickActivitiesOpen(false)} 
-      />
 
       {negocioWhatsApp && (
         <WhatsAppEnvioRapidoModal

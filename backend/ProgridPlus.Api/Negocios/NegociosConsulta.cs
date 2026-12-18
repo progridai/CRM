@@ -325,8 +325,10 @@ public sealed class NegociosConsulta
             u.nome AS NomeUsuario,
             n.public_id AS NegocioPublicId,
             a.usuario_id::text AS UsuarioId,
-            (@Administrador OR a.usuario_id = @UsuarioId) AS PodeExcluir
+            (@Administrador OR a.usuario_id = @UsuarioId) AS PodeExcluir,
+            t.nome AS TipoNome, t.icone AS TipoIcone, t.cor AS TipoCor
         FROM crm.atividade a
+        LEFT JOIN crm.atividade_tipo t ON t.codigo = a.tipo
         INNER JOIN seguranca.usuario u ON u.id = a.usuario_id
         INNER JOIN crm.negocio n ON n.id = a.negocio_id
         WHERE n.public_id = ANY(@NegocioIds) AND a.deleted_at IS NULL

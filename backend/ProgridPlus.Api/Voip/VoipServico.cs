@@ -10,6 +10,7 @@ public sealed class VoipServico(
     CrmDbContext crmDb, ILogger<VoipServico> logger)
 {
     public const string UrlPadrao = "https://bravida.sisnetsul.com.br/api/click2call/";
+    internal const string TituloAtividade = "Ligação via Discador VoIP";
     private static readonly Regex Digitos = new(@"\D", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     private NpgsqlConnection Conectar() => new(configuration.GetConnectionString("DefaultConnection"));
@@ -53,33 +54,89 @@ public sealed class VoipServico(
 
     public async Task<LigarVoipResposta> LigarAsync(LigarVoipRequest request, long usuario, CancellationToken ct)
     {
+        await using var db = Conectar();
+        return await LigarAsync(request, usuario,
+            (id, cancelamento) => BuscarNegocioAsync(db, id, cancelamento),
+            (ramal, destino) => DispararAsync(db, ramal, destino, ct),
+            (atividade, cancelamento) => InserirAtividadeAsync(db, atividade, cancelamento), ct);
+    }
+
+    internal async Task<LigarVoipResposta> LigarAsync(
+        LigarVoipRequest request, long usuario,
+        Func<Guid, CancellationToken, Task<NegocioLigacao?>> buscarNegocio,
+        Func<string, string, Task<int>> disparar,
+        Func<AtividadeLigacao, CancellationToken, Task> inserirAtividade, CancellationToken ct)
+    {
         var ramal = Digitos.Replace(request.Ramal ?? "", "");
         var destino = Digitos.Replace(request.Destino ?? "", "");
         if (ramal.Length is < 1 or > 12 || destino.Length is < 8 or > 15)
             throw new VoipFalha(400, "destino_invalido", "Informe o ramal e um telefone de destino válido.");
-        if (request.Negocio == Guid.Empty)
-            throw new VoipFalha(400, "negocio_obrigatorio", "Informe o negócio da ligação.");
 
-        await using var db = Conectar();
-        var negocio = await db.QuerySingleOrDefaultAsync<NegocioLigacao>(new CommandDefinition("""
-            SELECT n.id AS NegocioId, cl.id AS ClienteId
-            FROM crm.negocio n
-            JOIN cadastro.cliente cl ON cl.id = n.cliente_id
-            WHERE n.public_id = @negocio AND n.ativo AND n.deleted_at IS NULL;
-            """, new { negocio = request.Negocio }, cancellationToken: ct))
-            ?? throw new VoipFalha(404, "negocio_ausente", "Negócio não encontrado.");
-
+        var negocio = await ResolverNegocioAsync(request.Negocio, buscarNegocio, ct);
         var chamada = new VoipChamada
         {
-            NegocioId = negocio.NegocioId,
-            ClienteId = negocio.ClienteId,
+            NegocioId = negocio?.NegocioId,
+            ClienteId = negocio?.ClienteId,
             UsuarioId = usuario,
             Ramal = ramal,
             Destino = destino,
             Status = "erro",
         };
-        return await LigarERegistrarAsync(chamada, () => DispararAsync(db, ramal, destino, ct));
+        await LigarERegistrarHistoricoAsync(chamada, () => disparar(ramal, destino));
+        if (negocio is not null)
+        {
+            try
+            {
+                using var prazo = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                await inserirAtividade(new AtividadeLigacao(chamada.Id, negocio.NegocioId, negocio.ClienteId, usuario,
+                    TituloAtividade, $"Ligação aceita pela Sisnetsul. Destino: {destino}. Ramal: {ramal}.", chamada.CriadoEm),
+                    prazo.Token);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(
+                    "Falha ao gravar a atividade VoIP. ChamadaId={ChamadaId} Tipo={TipoExcecao}",
+                    chamada.Id, ex.GetType().Name);
+            }
+        }
+
+        return new LigarVoipResposta($"Chamada iniciada! Atenda no ramal {ramal}.");
     }
+
+    private async Task<NegocioLigacao?> ResolverNegocioAsync(
+        string? publicId, Func<Guid, CancellationToken, Task<NegocioLigacao?>> buscarNegocio, CancellationToken ct)
+    {
+        if (!Guid.TryParse(publicId, out var id) || id == Guid.Empty)
+            return null;
+
+        try
+        {
+            using var prazo = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            prazo.CancelAfter(TimeSpan.FromSeconds(5));
+            return await buscarNegocio(id, prazo.Token);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError("Falha ao identificar o negócio da chamada VoIP. Tipo={TipoExcecao}", ex.GetType().Name);
+            return null;
+        }
+    }
+
+    private static Task<NegocioLigacao?> BuscarNegocioAsync(NpgsqlConnection db, Guid id, CancellationToken ct) =>
+        db.QuerySingleOrDefaultAsync<NegocioLigacao>(new CommandDefinition("""
+            SELECT n.id AS NegocioId, cl.id AS ClienteId
+            FROM crm.negocio n
+            JOIN cadastro.cliente cl ON cl.id = n.cliente_id
+            WHERE n.public_id = @id AND n.ativo AND n.deleted_at IS NULL;
+            """, new { id }, cancellationToken: ct));
+
+    private static Task InserirAtividadeAsync(NpgsqlConnection db, AtividadeLigacao atividade, CancellationToken ct) =>
+        db.ExecuteAsync(new CommandDefinition("""
+            INSERT INTO crm.atividade (public_id, negocio_id, usuario_id, tipo, titulo, descricao, ocorrido_em)
+            SELECT @PublicId, n.id, @UsuarioId, @Tipo, @Titulo, @Descricao, @OcorridoEm
+            FROM crm.negocio n
+            WHERE n.id = @NegocioId AND n.cliente_id = @ClienteId AND n.ativo AND n.deleted_at IS NULL;
+            """, atividade, cancellationToken: ct));
 
     public async Task<IReadOnlyList<VoipHistoricoDto>> HistoricoAsync(Guid clientePublicId, int pagina, CancellationToken ct)
     {
@@ -106,13 +163,12 @@ public sealed class VoipServico(
         return registros.AsList();
     }
 
-    internal async Task<LigarVoipResposta> LigarERegistrarAsync(VoipChamada chamada, Func<Task<int>> disparar)
+    private async Task LigarERegistrarHistoricoAsync(VoipChamada chamada, Func<Task<int>> disparar)
     {
         try
         {
             chamada.HttpStatus = await disparar();
             chamada.Status = "aceito";
-            return new LigarVoipResposta($"Chamada iniciada! Atenda no ramal {chamada.Ramal}.");
         }
         catch (VoipFalha ex)
         {
@@ -135,18 +191,23 @@ public sealed class VoipServico(
         }
         finally
         {
-            try
-            {
-                using var prazo = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                crmDb.Add(chamada);
-                await crmDb.SaveChangesAsync(prazo.Token);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(
-                    "Falha ao gravar o histórico VoIP. ChamadaId={ChamadaId} Tipo={TipoExcecao}",
-                    chamada.Id, ex.GetType().Name);
-            }
+            await RegistrarHistoricoAsync(chamada);
+        }
+    }
+
+    private async Task RegistrarHistoricoAsync(VoipChamada chamada)
+    {
+        try
+        {
+            using var prazo = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            crmDb.Add(chamada);
+            await crmDb.SaveChangesAsync(prazo.Token);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                "Falha ao gravar o histórico VoIP. ChamadaId={ChamadaId} Tipo={TipoExcecao}",
+                chamada.Id, ex.GetType().Name);
         }
     }
 
@@ -194,5 +255,11 @@ public sealed class VoipServico(
     private sealed record VoipConfiguracao(
         string UrlApi, string? TokenCriptografado, bool Ativo, DateTime? AtualizadoEm, string? AtualizadoPor);
 
-    private sealed record NegocioLigacao(long NegocioId, long ClienteId);
+    internal sealed record NegocioLigacao(long NegocioId, long ClienteId);
+
+    internal sealed record AtividadeLigacao(
+        Guid PublicId, long NegocioId, long ClienteId, long UsuarioId, string Titulo, string Descricao, DateTime OcorridoEm)
+    {
+        public string Tipo => "ligacao";
+    }
 }

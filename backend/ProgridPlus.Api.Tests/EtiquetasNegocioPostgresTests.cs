@@ -38,6 +38,89 @@ public sealed class EtiquetasNegocioPostgresTests
     private const string SimulacaoSisnetsul = "/api/integracoes/sisnetsul/webhook/simular";
 
     [EtiquetasPostgresLocalFact]
+    public async Task TiposDeAtividadeAceitamNovosCodigosEPreservamRegistrosExistentes()
+    {
+        var socket = Environment.GetEnvironmentVariable(VariavelSocket)!;
+        Assert.StartsWith("/tmp/crm-etiquetas-pg.", socket);
+        Assert.True(File.Exists(Path.Combine(socket, $".s.PGSQL.{Porta}")));
+        var opcoes = new NpgsqlConnectionStringBuilder
+        {
+            Host = socket, Port = Porta, Database = "etiquetas_negocio_test", Username = Environment.UserName,
+        };
+        await using var db = new NpgsqlConnection(opcoes.ConnectionString);
+        await db.OpenAsync();
+        await db.ExecuteAsync(SchemaInicialSql);
+        try
+        {
+            await db.ExecuteAsync("""
+                ALTER TABLE crm.atividade ADD COLUMN deleted_at timestamptz;
+                INSERT INTO crm.atividade (negocio_id, tipo) VALUES (1, 'whatsapp'), (1, 'sistema');
+                INSERT INTO crm.atividade_atalho (nome, tipo, titulo_padrao)
+                VALUES ('Atalho antigo', 'tipo/legado', 'Título antigo');
+                """);
+            await ExecutarOperacoesAsync(db, new CriarTiposAtividade().UpOperations);
+            await using var app = await IniciarAsync(opcoes.ConnectionString);
+            using var usuario = CriarCliente(app, "usuario");
+            using var admin = CriarCliente(app, "admin");
+            const string atalhos = "/api/atividadesrapidas";
+            const string tipos = "/api/atividade-tipos";
+            var negocio = await db.QuerySingleAsync<Guid>("SELECT public_id FROM crm.negocio WHERE id = 1");
+            var rotaAtividades = $"/api/negocios/{negocio}/atividades";
+            var catalogo = (await admin.GetFromJsonAsync<AtividadeTipoDto[]>(tipos + "/todos"))!;
+            Assert.Contains(catalogo, tipo => tipo.Codigo == "tipo/legado" && !tipo.Ativo);
+            Assert.Empty((await usuario.GetFromJsonAsync<AtividadeAtalhoDto[]>(atalhos))!);
+            Assert.Equal(HttpStatusCode.Forbidden, (await usuario.GetAsync(atalhos + "?somenteAtivos=false")).StatusCode);
+
+            var resposta = await admin.PostAsJsonAsync(tipos, new SalvarAtividadeTipoCommand("Visita externa", "calendario", "turquesa"));
+            Assert.Equal(HttpStatusCode.Created, resposta.StatusCode);
+            var customizado = (await resposta.Content.ReadFromJsonAsync<AtividadeTipoDto>())!;
+            foreach (var tipo in new[] { "email", "sms", customizado.Codigo })
+            {
+                Assert.Equal(HttpStatusCode.Created, (await usuario.PostAsJsonAsync(rotaAtividades,
+                    new RegistrarAtividadeCommand(tipo, "Interação de teste", null))).StatusCode);
+            }
+            foreach (var tipo in new[] { "sistema", "inexistente", "tipo/legado" })
+            {
+                Assert.Equal(HttpStatusCode.BadRequest, (await usuario.PostAsJsonAsync(rotaAtividades,
+                    new RegistrarAtividadeCommand(tipo, "Interação inválida", null))).StatusCode);
+            }
+
+            var comando = new SalvarAtividadeAtalhoCommand
+            {
+                Nome = "Atalho de teste", Tipo = "email", TituloPadrao = "Contato de teste", Ativo = true
+            };
+            Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(atalhos, comando with { Tipo = "sistema" })).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync(atalhos, comando)).StatusCode);
+            var criado = Assert.Single((await usuario.GetFromJsonAsync<AtividadeAtalhoDto[]>(atalhos))!);
+            Assert.Equal("email", criado.Tipo);
+            var rotaAtalho = $"{atalhos}/{criado.PublicId}";
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(rotaAtalho, comando with { Tipo = customizado.Codigo })).StatusCode);
+
+            var rotaTipo = $"{tipos}/{customizado.PublicId}";
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.DeleteAsync(rotaTipo)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.PatchAsJsonAsync(rotaTipo + "/status", new { ativo = false })).StatusCode);
+            Assert.Empty((await usuario.GetFromJsonAsync<AtividadeAtalhoDto[]>(atalhos))!);
+            Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync(rotaAtalho)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await admin.DeleteAsync(rotaTipo)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await usuario.PostAsJsonAsync(rotaAtividades,
+                new RegistrarAtividadeCommand(customizado.Codigo, "Atividade inativa", null))).StatusCode);
+
+            var whatsapp = Assert.Single(catalogo, tipo => tipo.Codigo == "whatsapp");
+            Assert.Equal(HttpStatusCode.OK, (await admin.PatchAsJsonAsync($"{tipos}/{whatsapp.PublicId}/status", new { ativo = false })).StatusCode);
+            await db.ExecuteAsync("INSERT INTO crm.atividade (negocio_id, tipo) VALUES (1, 'whatsapp'), (1, 'ligacao');");
+            var atividades = (await usuario.GetFromJsonAsync<AtividadeDto[]>($"/api/negocios/atividades?negocioIds={negocio}"))!;
+            Assert.Equal(7, atividades.Length);
+            Assert.Contains(atividades, atividade => atividade.Tipo == "email" && atividade.TipoNome == "E-mail");
+            Assert.Contains(atividades, atividade => atividade.Tipo == "sms" && atividade.TipoNome == "SMS");
+            Assert.Contains(atividades, atividade => atividade.Tipo == customizado.Codigo && atividade.TipoIcone == "calendario");
+        }
+        finally
+        {
+            await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
+        }
+    }
+
+    [EtiquetasPostgresLocalFact]
     public async Task MigraEExercitaCatalogoVinculosHistoricoEPermissoesPelaApi()
     {
         var socket = Environment.GetEnvironmentVariable(VariavelSocket)!;
@@ -270,6 +353,7 @@ public sealed class EtiquetasNegocioPostgresTests
                     (3,1,NULL), (4,1,NULL), (4,2,NULL), (5,1,NULL), (6,3,5), (7,1,5),
                     (8,1,NULL), (9,4,5), (10,1,NULL), (11,1,NULL), (11,2,NULL);
                 """);
+            await ExecutarOperacoesAsync(db, new CriarTiposAtividade().UpOperations);
             await using var app = await IniciarAsync(opcoes.ConnectionString);
             using var usuario = CriarCliente(app, "usuario");
 
@@ -553,6 +637,7 @@ public sealed class EtiquetasNegocioPostgresTests
                     ADD COLUMN motivo_ocultacao varchar(500);
                 """);
 
+            await ExecutarOperacoesAsync(db, new CriarTiposAtividade().UpOperations);
             await using var app = await IniciarAsync(opcoes.ConnectionString);
             using var criador = CriarCliente(app, "usuario");
             using var outro = CriarCliente(app, "outro-usuario");
@@ -665,6 +750,7 @@ public sealed class EtiquetasNegocioPostgresTests
             var segundo = await db.QuerySingleAsync<Guid>("SELECT public_id FROM crm.negocio WHERE id = 2;");
             var rota = $"/api/negocios/{primeiro}/origem";
             const string catalogo = "/api/negocios/origens";
+            await ExecutarOperacoesAsync(db, new CriarTiposAtividade().UpOperations);
             await using var app = await IniciarAsync(opcoes.ConnectionString);
             using var usuario = CriarCliente(app, "usuario");
             using var admin = CriarCliente(app, "admin");
@@ -892,6 +978,9 @@ public sealed class EtiquetasNegocioPostgresTests
         builder.Services.AddScoped<EtiquetasNegocioServico>();
         builder.Services.AddScoped<NegociosConsulta>();
         builder.Services.AddScoped<NegocioComando>();
+        builder.Services.AddScoped<AtividadeTipoServico>();
+        builder.Services.AddScoped<AtividadeAtalhosConsulta>();
+        builder.Services.AddScoped<AtividadeAtalhoComando>();
         builder.Services.AddScoped<ComteleServico>();
         builder.Services.AddScoped<ComteleSegredo>();
         builder.Services.AddScoped<WhatsAppServico>();
@@ -966,8 +1055,15 @@ public sealed class EtiquetasNegocioPostgresTests
         CREATE TABLE crm.importacao_negocio (negocio_id bigint, importacao_operacao_id bigint, encerrado_por_operacao_id bigint);
         CREATE TABLE crm.atividade (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(),
-            negocio_id bigint NOT NULL, usuario_id bigint DEFAULT 1, tipo text DEFAULT 'anotacao',
-            titulo text DEFAULT 'Atividade de teste', descricao text, ocorrido_em timestamptz DEFAULT now()
+            negocio_id bigint NOT NULL, usuario_id bigint DEFAULT 1, tipo varchar(30) NOT NULL DEFAULT 'anotacao',
+            titulo text DEFAULT 'Atividade de teste', descricao text, ocorrido_em timestamptz DEFAULT now(),
+            CONSTRAINT chk_atividade_tipo CHECK (tipo IN ('whatsapp', 'ligacao', 'pagamento', 'anotacao', 'sistema'))
+        );
+        CREATE TABLE crm.atividade_atalho (
+            id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(),
+            nome varchar(100) NOT NULL, tipo varchar(50) NOT NULL, titulo_padrao varchar(150) NOT NULL,
+            descricao_padrao text, ordem int NOT NULL DEFAULT 0, ativo bool NOT NULL DEFAULT true,
+            updated_at timestamptz DEFAULT now()
         );
         CREATE TABLE crm.negocio_historico (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, negocio_id bigint, usuario_id bigint,

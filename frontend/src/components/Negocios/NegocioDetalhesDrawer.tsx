@@ -1,10 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, Phone, FileText, MessageCircle, Plus, MessageSquare, Loader2, CreditCard, Trash2, ChevronRight, UserRound, ExternalLink } from 'lucide-react';
+import { X, Phone, MessageCircle, Plus, MessageSquare, Loader2, Trash2, ChevronRight, UserRound, ExternalLink } from 'lucide-react';
 import { getWebApoliceClienteUrl } from '../../config/webApolice';
 import { listarImportacoesNegocio, type NegocioDto, type EtapaDto, type NegocioImportacaoDto, type AtividadeDto } from '../../services/negociosService';
 import { TelefoneDoCliente } from '../Contatos/TelefoneDoCliente';
 import { EmailPrincipal } from '../Contatos/EmailPrincipal';
 import { DealHistoryTimeline } from './DealHistoryTimeline';
+import { FiltroTipoAtividade, IconeTipoAtividade, SeletorTipoAtividade } from './TipoAtividadeCampos';
+import { apresentacaoAtividade, resolverTipoSelecionado, tiposParaRegistro } from './tiposAtividade';
+import type { useTiposAtividade } from '../../hooks/useTiposAtividade';
 import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
 import { NegociosDoCliente } from './NegociosDoCliente';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
@@ -24,6 +27,7 @@ import { acaoOcultacaoNegocio, avisoNegocioOculto } from './ocultacaoNegocio';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
+  catalogoAtividades: ReturnType<typeof useTiposAtividade>;
   negociosCliente: NegocioDto[];
   negociosAtivosCliente: NegocioDto[];
   mesCobrancaDaTela: string;
@@ -82,6 +86,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   negocio,
   negociosCliente,
   negociosAtivosCliente,
+  catalogoAtividades,
   mesCobrancaDaTela,
   etapas,
   isOpen,
@@ -136,10 +141,19 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   const [atividades, setAtividades] = useState<AtividadeDto[]>([]);
   const [atividadeParaExcluir, setAtividadeParaExcluir] = useState<AtividadeDto | null>(null);
   const [loadingAtividades, setLoadingAtividades] = useState(false);
-  const [novaAtividadeTipo, setNovaAtividadeTipo] = useState('whatsapp');
+  const [tipoEscolhido, setNovaAtividadeTipo] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState<string | null>(null);
+  const { tipos, erro: erroTipos } = catalogoAtividades;
+  const tiposManuais = tiposParaRegistro(tipos);
+  const novaAtividadeTipo = resolverTipoSelecionado(tiposManuais, tipoEscolhido);
+  const atividadesVisiveis = filtroTipo === null
+    ? atividades
+    : atividades.filter(atividade => atividade.tipo === filtroTipo);
   const [novaAtividadeTitulo, setNovaAtividadeTitulo] = useState('');
   const [novaAtividadeDescricao, setNovaAtividadeDescricao] = useState('');
   const [salvandoAtividade, setSalvandoAtividade] = useState(false);
+  const [revisaoAtividades, setRevisaoAtividades] = useState(0);
+  const consultaAtividades = useRef(0);
 
   const [historico, setHistorico] = useState<any[]>([]);
   const [loadingHistorico, setLoadingHistorico] = useState(false);
@@ -151,15 +165,16 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const loadAtividades = async () => {
     if (!negocio) return;
+    const consulta = ++consultaAtividades.current;
     setLoadingAtividades(true);
     try {
       const { listarAtividades } = await import('../../services/negociosService');
       const data = await listarAtividades([negocio.publicId]);
-      setAtividades(data);
+      if (consulta === consultaAtividades.current) setAtividades(data);
     } catch (err) {
       console.error(err);
     } finally {
-      setLoadingAtividades(false);
+      if (consulta === consultaAtividades.current) setLoadingAtividades(false);
     }
   };
 
@@ -200,7 +215,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
     if (isOpen && activeTab === 'atividades' && negocio) {
       loadAtividades();
     }
-  }, [isOpen, activeTab, negocio?.publicId]);
+  }, [isOpen, activeTab, negocio?.publicId, revisaoAtividades]);
 
   const etiquetaPublicId = negocio?.etiqueta?.publicId;
 
@@ -226,7 +241,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const handleRegistrarAtividade = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!negocio || !novaAtividadeTitulo.trim()) return;
+    if (!negocio || !novaAtividadeTipo || !novaAtividadeTitulo.trim()) return;
 
     setSalvandoAtividade(true);
     try {
@@ -236,6 +251,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
         titulo: novaAtividadeTitulo,
         descricao: novaAtividadeDescricao,
       });
+      setFiltroTipo(null);
       setNovaAtividadeTitulo('');
       setNovaAtividadeDescricao('');
       setShowAddActivityForm(false);
@@ -413,7 +429,15 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
           )}
 
           {activeTab === 'voip' && (
-            <DiscadorVoipChamada key={negocio.publicId} negocio={negocio} usuarioId={user?.id} />
+            <DiscadorVoipChamada
+              key={negocio.publicId}
+              negocio={negocio}
+              usuarioId={user?.id}
+              onLigacaoIniciada={() => {
+                setRevisaoAtividades((revisao) => revisao + 1);
+                onAtividadeRegistrada?.();
+              }}
+            />
           )}
 
           {activeTab === 'negocios' && (
@@ -597,59 +621,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                     </button>
                   </div>
                   
-                  <div className="flex flex-col gap-2">
-                    <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Canal / Tipo de Contato</label>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setNovaAtividadeTipo('whatsapp')}
-                        className={`flex items-center justify-center gap-1.5 p-2 rounded-lg border text-[11px] font-bold transition-all ${
-                          novaAtividadeTipo === 'whatsapp'
-                            ? 'bg-emerald-500 border-emerald-500 text-white'
-                            : 'bg-white dark:bg-slate-900 border-emerald-500 text-emerald-500 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'
-                        }`}
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        WhatsApp
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNovaAtividadeTipo('ligacao')}
-                        className={`flex items-center justify-center gap-1.5 p-2 rounded-lg border text-[11px] font-bold transition-all ${
-                          novaAtividadeTipo === 'ligacao'
-                            ? 'bg-[#1FB6FF] border-[#1FB6FF] text-white'
-                            : 'bg-white dark:bg-slate-900 border-[#1FB6FF] text-[#1FB6FF] hover:bg-[#1FB6FF]/10'
-                        }`}
-                      >
-                        <Phone className="w-3.5 h-3.5" />
-                        Ligação
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNovaAtividadeTipo('pagamento')}
-                        className={`flex items-center justify-center gap-1.5 p-2 rounded-lg border text-[11px] font-bold transition-all ${
-                          novaAtividadeTipo === 'pagamento'
-                            ? 'bg-slate-500 border-slate-500 text-white'
-                            : 'bg-white dark:bg-slate-900 border-slate-500 text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <CreditCard className="w-3.5 h-3.5" />
-                        Pagamento
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setNovaAtividadeTipo('anotacao')}
-                        className={`flex items-center justify-center gap-1.5 p-2 rounded-lg border text-[11px] font-bold transition-all ${
-                          novaAtividadeTipo === 'anotacao'
-                            ? 'bg-amber-500 border-amber-500 text-white'
-                            : 'bg-white dark:bg-slate-900 border-amber-400 text-amber-600 hover:bg-amber-50'
-                        }`}
-                      >
-                        <FileText className="w-3.5 h-3.5" />
-                        Anotação
-                      </button>
-                    </div>
-                  </div>
+                  {erroTipos && <p role="alert" className="text-xs text-rose-600">Não foi possível carregar os tipos de atividade.</p>}
+                  <SeletorTipoAtividade tipos={tiposManuais} valor={novaAtividadeTipo} onChange={setNovaAtividadeTipo}
+                    desabilitado={salvandoAtividade} />
 
                   <div className="flex flex-col gap-2">
                     <label className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Título da Atividade *</label>
@@ -683,7 +657,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={salvandoAtividade || !novaAtividadeTitulo.trim()}
+                      disabled={salvandoAtividade || !novaAtividadeTipo || !novaAtividadeTitulo.trim()}
                       className="flex items-center gap-1.5 px-6 py-2 bg-[#5A52FF] hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-lg shadow-sm transition-colors cursor-pointer"
                     >
                       {salvandoAtividade && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
@@ -693,6 +667,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 </form>
               )}
 
+              {!!atividades.length && (
+                <FiltroTipoAtividade tipos={tipos} atividades={atividades} valor={filtroTipo} onChange={setFiltroTipo} />
+              )}
               {loadingAtividades ? (
                 <div className="py-10 flex flex-col items-center justify-center gap-3">
                   <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
@@ -712,18 +689,13 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                     </p>
                   </div>
                 </div>
+              ) : atividadesVisiveis.length === 0 ? (
+                <p className="text-xs text-slate-500">Nenhuma atividade deste tipo.</p>
               ) : (
                 <div className="relative flex flex-col">
-                  {atividades.map((ativ, index) => {
-                    const isLast = index === atividades.length - 1;
-                    const activityMeta = ativ.tipo === 'whatsapp'
-                      ? { label: 'WhatsApp', icon: MessageCircle, iconClass: 'bg-emerald-500 text-white', labelClass: 'text-emerald-600 dark:text-emerald-400' }
-                      : ativ.tipo === 'ligacao'
-                        ? { label: 'Ligação', icon: Phone, iconClass: 'bg-sky-500 text-white', labelClass: 'text-sky-600 dark:text-sky-400' }
-                        : ativ.tipo === 'pagamento'
-                          ? { label: 'Pagamento', icon: CreditCard, iconClass: 'bg-slate-600 text-white', labelClass: 'text-slate-600 dark:text-slate-300' }
-                          : { label: 'Anotação', icon: FileText, iconClass: 'bg-amber-500 text-white', labelClass: 'text-amber-600 dark:text-amber-400' };
-                    const ActivityIcon = activityMeta.icon;
+                  {atividadesVisiveis.map((ativ, index) => {
+                    const isLast = index === atividadesVisiveis.length - 1;
+                    const visual = apresentacaoAtividade(ativ, tipos);
                     const occurredAt = new Date(ativ.ocorridoEm).toLocaleString('pt-BR', {
                       timeZone: 'America/Sao_Paulo',
                       day: '2-digit',
@@ -739,15 +711,12 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                         <div className="absolute left-[15px] top-8 bottom-0 w-px bg-slate-200 dark:bg-slate-700" />
                       )}
 
-                      <div className={`absolute left-0 top-3 flex h-8 w-8 items-center justify-center rounded-full shadow-sm ring-4 ring-white dark:ring-slate-900 ${activityMeta.iconClass}`}>
-                        <ActivityIcon className="h-4 w-4" />
-                      </div>
-
+                      <IconeTipoAtividade {...visual} className="absolute left-0 top-3 size-8 shadow-sm ring-4 ring-white dark:ring-slate-900" />
                       <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 shadow-xs transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-slate-700">
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <span className={`block text-[10px] font-bold uppercase tracking-[0.08em] ${activityMeta.labelClass}`}>
-                              {activityMeta.label}
+                            <span className="block text-[10px] font-bold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">
+                              {visual.nome}
                             </span>
                             <h4 className="mt-0.5 break-words text-[13px] font-bold leading-snug text-slate-900 dark:text-slate-100">
                               {ativ.titulo}
@@ -840,6 +809,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
           atividade={atividadeParaExcluir}
           onClose={() => setAtividadeParaExcluir(null)}
           onExcluida={() => {
+            if (filtroTipo === atividadeParaExcluir.tipo) setFiltroTipo(null);
             setAtividades(atuais => atuais.filter(item => item.publicId !== atividadeParaExcluir.publicId));
             setAtividadeParaExcluir(null);
             void recarregarNegocioEHistorico();

@@ -71,6 +71,7 @@ builder.Services.AddScoped<CadastroClienteComando>();
 builder.Services.AddScoped<ProgridPlus.Api.Negocios.NegociosConsulta>();
 builder.Services.AddScoped<ProgridPlus.Api.Indicadores.IndicadoresServico>();
 builder.Services.AddScoped<ProgridPlus.Api.Negocios.EtiquetasNegocioServico>();
+builder.Services.AddScoped<ProgridPlus.Api.Negocios.AtividadeTipoServico>();
 builder.Services.AddScoped<ProgridPlus.Api.Negocios.AtividadeAtalhosConsulta>();
 
 // NegocioComando: serviço de escrita no schema crm (criação de negócios).

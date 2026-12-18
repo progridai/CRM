@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using ProgridPlus.Api.Negocios;
 using ProgridPlus.Api.Suporte;
 using ProgridPlus.Api.Voip;
 using ProgridPlus.Api.WhatsApp;
@@ -18,6 +19,7 @@ public sealed class CrmDbContext(DbContextOptions<CrmDbContext> options) : DbCon
         // Schema padrão para todas as entidades deste contexto.
         // Nenhuma entidade pode ser mapeada para outros schemas (ex: seguranca, public).
         modelBuilder.HasDefaultSchema("crm");
+        AtividadeTipo.Configurar(modelBuilder);
         SuporteModelo.Configurar(modelBuilder);
         WhatsAppVariavelMapeamento.Configurar(modelBuilder);
 
