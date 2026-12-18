@@ -5,8 +5,8 @@ const revelarNoKanban = 'opacity-0 group-hover/card:opacity-100 focus:opacity-10
 
 function MarcadorAdicionarEtiqueta({ emLote = false }: { emLote?: boolean }) {
   return (
-    <span className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded border border-dashed px-1.5 py-0.5 text-[10px] text-slate-600 dark:text-slate-300 ${
-      emLote ? 'border-indigo-300 dark:border-indigo-600' : 'border-slate-300 dark:border-slate-600'
+    <span className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded border border-dashed px-1.5 text-[10px] text-slate-600 dark:text-slate-300 ${
+      emLote ? 'h-4 border-indigo-300 dark:border-indigo-600' : 'border-slate-300 py-0.5 dark:border-slate-600'
     }`}>
       <Tag aria-hidden="true" className="size-2.5" />
       <Plus aria-hidden="true" className="size-2.5" />
@@ -66,7 +66,7 @@ export function BotaoEtiquetaGrupo({ aberto, aoClicar }: {
       onMouseDown={event => { event.preventDefault(); event.currentTarget.focus(); }}
       onDragStart={event => { event.preventDefault(); event.stopPropagation(); }}
       onClick={event => { event.stopPropagation(); aoClicar(); }}
-      className={`absolute -top-[3px] left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 ${aberto
+      className={`flex shrink-0 cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 ${aberto
         ? 'opacity-100'
         : `${revelarNoKanban} pointer-events-none group-hover/card:pointer-events-auto focus:pointer-events-auto [@media(hover:none)]:pointer-events-auto`}`}
     >

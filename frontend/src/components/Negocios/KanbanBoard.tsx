@@ -551,37 +551,46 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                               <h3 className="font-display font-semibold text-xs text-slate-900 dark:text-slate-100 tracking-tight truncate">
                                 {primeiro.nomeCliente}
                               </h3>
-                              <div className="flex min-w-0 items-center gap-1">
-                                {telefoneDoCartao && !primeiro.oculto ? (
-                                  <a
-                                    href={conversaAlerta ?? getWhatsAppLink(telefoneDoCartao)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={marcarAlertaVisto}
-                                    onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
-                                    className="group/phone mt-0.5 inline-flex min-w-0 max-w-full items-center gap-1.5 rounded px-1 py-0.5 -ml-1 text-[11px] font-medium tracking-tight text-slate-500 transition-all hover:bg-emerald-50/80 hover:text-emerald-600 dark:text-slate-400 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400"
-                                    title="Conversar no WhatsApp"
-                                    aria-label={`Conversar com ${primeiro.nomeCliente} no WhatsApp pelo número ${telefoneDoCartao}`}
-                                  >
-                                    <span className="truncate">{telefoneDoCartao}</span>
-                                    <span className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#25D366] text-white shadow-2xs transition-all duration-150 group-hover/phone:scale-110 group-hover/phone:bg-[#20bd5a] group-hover/phone:opacity-100 group-focus-visible/phone:opacity-100 ${alerta ? "opacity-100" : "opacity-0"}`}>
-                                      <MessageCircle className="h-2.5 w-2.5 fill-white/30 text-white" strokeWidth={2.4} />
-                                    </span>
-                                  </a>
-                                ) : (
-                                  <div className="mt-0.5 truncate text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400">
-                                    {primeiro.telefonePrincipal || 'Telefone não informado'}
-                                  </div>
-                                )}
-                                {alerta && !primeiro.oculto && (
-                                  <a href={conversaAlerta} target="_blank" rel="noopener noreferrer"
-                                    onClick={marcarAlertaVisto}
-                                    onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
-                                    title={detalhesAlerta} aria-label={detalhesAlerta}
-                                    className="relative mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-orange-600 hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-orange-500 dark:text-orange-400 dark:hover:bg-orange-950/60">
-                                    <Bell aria-hidden="true" className="size-3.5" />
-                                    <span aria-hidden="true" className="absolute right-0 top-0 size-1.5 rounded-full bg-orange-500 motion-safe:animate-pulse" />
-                                  </a>
+                              <div className={grupo.length > 1 ? "flex min-w-0 items-center justify-between gap-2" : "contents"}>
+                                <div className="flex min-w-0 items-center gap-1">
+                                  {telefoneDoCartao && !primeiro.oculto ? (
+                                    <a
+                                      href={conversaAlerta ?? getWhatsAppLink(telefoneDoCartao)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={marcarAlertaVisto}
+                                      onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
+                                      className="group/phone mt-0.5 inline-flex min-w-0 max-w-full items-center gap-1.5 rounded px-1 py-0.5 -ml-1 text-[11px] font-medium tracking-tight text-slate-500 transition-all hover:bg-emerald-50/80 hover:text-emerald-600 dark:text-slate-400 dark:hover:bg-emerald-950/40 dark:hover:text-emerald-400"
+                                      title="Conversar no WhatsApp"
+                                      aria-label={`Conversar com ${primeiro.nomeCliente} no WhatsApp pelo número ${telefoneDoCartao}`}
+                                    >
+                                      <span className="truncate">{telefoneDoCartao}</span>
+                                      <span className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#25D366] text-white shadow-2xs transition-all duration-150 group-hover/phone:scale-110 group-hover/phone:bg-[#20bd5a] group-hover/phone:opacity-100 group-focus-visible/phone:opacity-100 ${alerta ? "opacity-100" : "opacity-0"}`}>
+                                        <MessageCircle className="h-2.5 w-2.5 fill-white/30 text-white" strokeWidth={2.4} />
+                                      </span>
+                                    </a>
+                                  ) : (
+                                    <div className="mt-0.5 truncate text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400">
+                                      {primeiro.telefonePrincipal || 'Telefone não informado'}
+                                    </div>
+                                  )}
+                                  {alerta && !primeiro.oculto && (
+                                    <a href={conversaAlerta} target="_blank" rel="noopener noreferrer"
+                                      onClick={marcarAlertaVisto}
+                                      onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
+                                      title={detalhesAlerta} aria-label={detalhesAlerta}
+                                      className="relative mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-orange-600 hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-orange-500 dark:text-orange-400 dark:hover:bg-orange-950/60">
+                                      <Bell aria-hidden="true" className="size-3.5" />
+                                      <span aria-hidden="true" className="absolute right-0 top-0 size-1.5 rounded-full bg-orange-500 motion-safe:animate-pulse" />
+                                    </a>
+                                  )}
+                                </div>
+                                {grupo.length > 1 && (
+                                  <BotaoEtiquetaGrupo
+                                    aberto={etiquetaGrupoAberta?.clientePublicId === primeiro.clientePublicId &&
+                                      etiquetaGrupoAberta?.etapaCodigo === primeiro.etapaCodigo}
+                                    aoClicar={() => onGerenciarEtiqueta(grupo)}
+                                  />
                                 )}
                               </div>
                             </div>
@@ -922,14 +931,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                           )}
 
                           {/* Lista de Negócios (Linhas) */}
-                          <div className="relative flex flex-col mt-1">
-                            {grupo.length > 1 && (
-                              <BotaoEtiquetaGrupo
-                                aberto={etiquetaGrupoAberta?.clientePublicId === primeiro.clientePublicId &&
-                                  etiquetaGrupoAberta?.etapaCodigo === primeiro.etapaCodigo}
-                                aoClicar={() => onGerenciarEtiqueta(grupo)}
-                              />
-                            )}
+                          <div className="flex flex-col mt-1">
                             {grupo.map((negocio, idx) => (
                               <div
                                 key={negocio.publicId}
