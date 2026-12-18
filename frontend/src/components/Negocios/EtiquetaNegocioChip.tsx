@@ -10,7 +10,7 @@ function MarcadorAdicionarEtiqueta({ emLote = false }: { emLote?: boolean }) {
     }`}>
       <Tag aria-hidden="true" className="size-2.5" />
       <Plus aria-hidden="true" className="size-2.5" />
-      {emLote ? 'Tag todas' : 'Tag'}
+      {emLote ? 'Todos' : 'Tag'}
     </span>
   );
 }

@@ -525,6 +525,33 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                         </div>
                       );
 
+                      const agrupado = grupo.length > 1;
+                      const acoesCabecalho = (
+                        <div className={`relative ml-2 flex shrink-0 items-center gap-1 ${agrupado ? 'col-start-2 row-start-1 h-4' : ''}`}>
+                          <button
+                            type="button"
+                            data-activity-trigger
+                            onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'history')}
+                            className={`inline-flex ${agrupado ? 'h-5' : 'h-6'} items-center gap-1 rounded-md border px-1.5 text-[10px] font-semibold transition-colors ${openGroup === chave && panelMode === 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300'}`}
+                            title={`Ver histórico de atividades (${totalAtividades})`}
+                            aria-label={`Ver histórico de atividades de ${primeiro.nomeCliente}`}
+                          >
+                            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+                            <span>{totalAtividades}</span>
+                          </button>
+                          <button
+                            type="button"
+                            data-activity-trigger
+                            onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'menu')}
+                            className={`inline-flex ${agrupado ? 'h-5' : 'h-6'} w-6 items-center justify-center rounded-md border transition-colors ${openGroup === chave && panelMode !== 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400'}`}
+                            title="Adicionar atividade"
+                            aria-label={`Adicionar atividade para ${primeiro.nomeCliente}`}
+                          >
+                            <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+                          </button>
+                        </div>
+                      );
+
                       return (
                         <div
                           key={chave}
@@ -545,13 +572,16 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                 onCardClick(primeiro);
                               }
                             }}
-                            className="flex cursor-pointer items-start justify-between rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60"
+                            className={`cursor-pointer items-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/60 ${agrupado
+                              ? 'grid grid-cols-[minmax(0,1fr)_auto]'
+                              : 'flex justify-between'}`}
                           >
-                            <div className="min-w-0 flex-1">
-                              <h3 className="font-display font-semibold text-xs text-slate-900 dark:text-slate-100 tracking-tight truncate">
+                            <div className={agrupado ? 'contents' : 'min-w-0 flex-1'}>
+                              <h3 className="min-w-0 truncate font-display text-xs font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                                 {primeiro.nomeCliente}
                               </h3>
-                              <div className={grupo.length > 1 ? "flex min-w-0 items-center justify-between gap-2" : "contents"}>
+                              {agrupado && acoesCabecalho}
+                              <div className={agrupado ? 'col-span-2 flex min-w-0 items-center justify-between gap-2' : 'contents'}>
                                 <div className="flex min-w-0 items-center gap-1">
                                   {telefoneDoCartao && !primeiro.oculto ? (
                                     <a
@@ -564,13 +594,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                       title="Conversar no WhatsApp"
                                       aria-label={`Conversar com ${primeiro.nomeCliente} no WhatsApp pelo número ${telefoneDoCartao}`}
                                     >
-                                      <span className="truncate">{telefoneDoCartao}</span>
+                                      <span className={agrupado ? 'whitespace-nowrap' : 'truncate'}>{telefoneDoCartao}</span>
                                       <span className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#25D366] text-white shadow-2xs transition-all duration-150 group-hover/phone:scale-110 group-hover/phone:bg-[#20bd5a] group-hover/phone:opacity-100 group-focus-visible/phone:opacity-100 ${alerta ? "opacity-100" : "opacity-0"}`}>
                                         <MessageCircle className="h-2.5 w-2.5 fill-white/30 text-white" strokeWidth={2.4} />
                                       </span>
                                     </a>
                                   ) : (
-                                    <div className="mt-0.5 truncate text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400">
+                                    <div className={`mt-0.5 text-[11px] font-medium tracking-tight text-slate-500 dark:text-slate-400 ${agrupado ? 'whitespace-nowrap' : 'truncate'}`}>
                                       {primeiro.telefonePrincipal || 'Telefone não informado'}
                                     </div>
                                   )}
@@ -585,7 +615,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                     </a>
                                   )}
                                 </div>
-                                {grupo.length > 1 && (
+                                {agrupado && (
                                   <BotaoEtiquetaGrupo
                                     aberto={etiquetaGrupoAberta?.clientePublicId === primeiro.clientePublicId &&
                                       etiquetaGrupoAberta?.etapaCodigo === primeiro.etapaCodigo}
@@ -594,30 +624,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                 )}
                               </div>
                             </div>
-                            
-                            <div className="relative ml-2 flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                data-activity-trigger
-                                onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'history')}
-                                className={`inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[10px] font-semibold transition-colors ${openGroup === chave && panelMode === 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300'}`}
-                                title={`Ver histórico de atividades (${totalAtividades})`}
-                                aria-label={`Ver histórico de atividades de ${primeiro.nomeCliente}`}
-                              >
-                                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
-                                <span>{totalAtividades}</span>
-                              </button>
-                              <button
-                                type="button"
-                                data-activity-trigger
-                                onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'menu')}
-                                className={`inline-flex h-6 w-6 items-center justify-center rounded-md border transition-colors ${openGroup === chave && panelMode !== 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400'}`}
-                                title="Adicionar atividade"
-                                aria-label={`Adicionar atividade para ${primeiro.nomeCliente}`}
-                              >
-                                <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-                              </button>
-                            </div>
+                            {!agrupado && acoesCabecalho}
                           </div>
 
                           {/* Popover de Atividades */}
