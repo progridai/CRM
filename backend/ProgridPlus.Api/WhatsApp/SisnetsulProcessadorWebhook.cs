@@ -42,9 +42,11 @@ public sealed class SisnetsulProcessadorWebhook(IConfiguration config, ILogger<S
             RETURNING negocio_id
         )
         INSERT INTO crm.whatsapp_resposta_alerta
-            (webhook_evento_id, negocio_id, operador_id, ocorrido_em, numero, canal, agente, fila, protocolo, disparo_em)
-        SELECT @Id, h.negocio_id, o.id, @OcorridoEm, @Numero, @Canal, @Agente, @Fila, @Protocolo, d.enviado_em
+            (webhook_evento_id, negocio_id, operador_id, ocorrido_em, numero, canal, agente, fila, protocolo, disparo_em, respondido_em)
+        SELECT @Id, h.negocio_id, o.id, @OcorridoEm, @Numero, @Canal, @Agente, @Fila, @Protocolo, d.enviado_em, envio.enviado_em
         FROM historico h CROSS JOIN operador o CROSS JOIN disparo d
+        LEFT JOIN crm.whatsapp_resposta_envio envio ON envio.canal = @Canal AND envio.numero = @NumeroConversa
+            AND envio.enviado_em > @OcorridoEm
         WHERE @Atendimento;
         """;
 
@@ -67,21 +69,21 @@ public sealed class SisnetsulProcessadorWebhook(IConfiguration config, ILogger<S
         await using var conn = Conectar();
         await conn.OpenAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
-        var payload = await conn.QuerySingleOrDefaultAsync<string>(new CommandDefinition("""
-            SELECT payload::text FROM crm.sisnetsul_webhook_evento
+        var bruto = await conn.QuerySingleOrDefaultAsync<EventoBruto>(new CommandDefinition("""
+            SELECT payload::text AS Payload, recebido_em AS RecebidoEm FROM crm.sisnetsul_webhook_evento
             WHERE id = @id AND NOT processado FOR UPDATE SKIP LOCKED;
             """, new { id }, tx, cancellationToken: ct));
-        if (payload is null)
+        if (bruto is null)
             return await conn.ExecuteScalarAsync<bool>(new CommandDefinition(
                 "SELECT processado FROM crm.sisnetsul_webhook_evento WHERE id = @id;",
                 new { id }, tx, cancellationToken: ct));
 
-        var evento = SisnetsulEventoConversa.Ler(payload);
+        var evento = SisnetsulEventoConversa.Ler(bruto.Payload);
         string? chaveEvento = null;
-        if (evento is not null)
+        if (evento is not null && (!evento.MensagemEnviada || evento.OcorridoEm <= bruto.RecebidoEm))
         {
             // Atendimento e encerramento podem compartilhar o identificador da conversa.
-            var chave = (evento.Atendimento ? "atendimento:" : "encerramento:") + evento.Id;
+            var chave = evento.Tipo + ":" + evento.Id;
             await conn.ExecuteAsync(new CommandDefinition(
                 "SELECT pg_advisory_xact_lock(hashtextextended('crm.sisnetsul.webhook:' || @chave, 0));",
                 new { chave }, tx, cancellationToken: ct));
@@ -91,14 +93,27 @@ public sealed class SisnetsulProcessadorWebhook(IConfiguration config, ILogger<S
             if (!duplicado)
             {
                 chaveEvento = chave;
-                await conn.ExecuteAsync(new CommandDefinition(RegistrarEvento, new
+                if (evento.MensagemEnviada)
                 {
-                    Id = id,
-                    evento.Atendimento, evento.OcorridoEm, evento.Numero, evento.Canal, evento.Agente, evento.Fila, evento.Protocolo,
-                    Numeros = SisnetsulEventoConversa.VariantesTelefone(evento.Numero),
-                    Tipo = evento.Atendimento ? "whatsapp_resposta" : "whatsapp_encerramento",
-                    Descricao = evento.Atendimento ? "Cliente respondeu no WhatsApp" : "Conversa encerrada na Sisnetsul",
-                }, tx, cancellationToken: ct));
+                    await SisnetsulAlertas.RegistrarEnviosAsync(conn, tx, evento.Canal, [evento.Numero], evento.OcorridoEm, ct);
+                }
+                else
+                {
+                    var numeros = SisnetsulEventoConversa.VariantesTelefone(evento.Numero);
+                    var numeroConversa = SisnetsulAlertas.NumeroDaConversa(numeros);
+                    if (evento.Atendimento)
+                        await SisnetsulAlertas.BloquearConversaAsync(conn, tx, evento.Canal, numeroConversa, ct);
+
+                    await conn.ExecuteAsync(new CommandDefinition(RegistrarEvento, new
+                    {
+                        Id = id,
+                        evento.Atendimento, evento.OcorridoEm, evento.Numero, evento.Canal, evento.Agente, evento.Fila, evento.Protocolo,
+                        Numeros = numeros,
+                        NumeroConversa = numeroConversa,
+                        Tipo = evento.Atendimento ? "whatsapp_resposta" : "whatsapp_encerramento",
+                        Descricao = evento.Atendimento ? "Cliente respondeu no WhatsApp" : "Conversa encerrada na Sisnetsul",
+                    }, tx, cancellationToken: ct));
+                }
             }
         }
 
@@ -118,6 +133,8 @@ public sealed class SisnetsulProcessadorWebhook(IConfiguration config, ILogger<S
             """, new { depoisDe }, cancellationToken: ct));
         return ids.ToArray();
     }
+
+    private sealed record EventoBruto(string Payload, DateTime RecebidoEm);
 
     private NpgsqlConnection Conectar() => new(config.GetConnectionString("DefaultConnection"));
 }

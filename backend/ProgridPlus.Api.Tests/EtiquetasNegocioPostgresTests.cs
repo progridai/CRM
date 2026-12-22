@@ -886,6 +886,8 @@ public sealed class EtiquetasNegocioPostgresTests
                 CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
                 """);
             await db.ExecuteAsync(sql);
+            await db.ExecuteAsync(contexto.GetService<IMigrator>().GenerateScript(
+                "20261222130000_VincularAtividadesLigacaoVoip", "20261222140000_RegistrarRespostaWhatsApp"));
 
             var config = new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = opcoes.ConnectionString }).Build();
@@ -923,6 +925,35 @@ public sealed class EtiquetasNegocioPostgresTests
             await processador.ProcessarAsync(await Gravar(eventoAtendimento.Replace("atendimento-1", "atendimento-2")), ct);
             Assert.Single(await alertas.ListarAsync(1, false, false, ct));
 
+            const string canal = "551140002908";
+            var horaEnvio = new DateTime(2026, 12, 17, 17, 45, 0, DateTimeKind.Utc);
+            await using (var transacao = await db.BeginTransactionAsync(ct))
+            {
+                await SisnetsulAlertas.RegistrarEnviosAsync(db, transacao, canal, ["5184740807"], horaEnvio, ct);
+                await transacao.CommitAsync(ct);
+            }
+            Assert.Empty(await alertas.ListarAsync(1, false, false, ct));
+            Assert.Empty(await alertas.ListarAsync(1, false, true, ct));
+
+            await processador.ProcessarAsync(await Gravar(eventoAtendimento.Replace("atendimento-1", "atrasado")), ct);
+            Assert.Empty(await alertas.ListarAsync(1, false, true, ct));
+
+            await ProcessarAtendimento("atendimento-3", "17:50:26");
+            await ProcessarMensagem("entrada", "17:51:00", "false", canal);
+            await ProcessarMensagem("canal-diferente", "17:51:00", "true", "551140002909");
+            await ProcessarMensagem("saida-antiga", "17:49:00", "true", canal);
+            await ProcessarMensagem("saida-futura", "17:59:00", "true", canal, recebidoEm: "17:51:00");
+            Assert.Single(await alertas.ListarAsync(1, false, false, ct));
+            Assert.Equal(2, (await alertas.ListarAsync(1, false, true, ct)).Count);
+
+            await ProcessarMensagem("saida", "17:52:00", "true", canal);
+            Assert.Empty(await alertas.ListarAsync(1, false, false, ct));
+            Assert.Empty(await alertas.ListarAsync(1, false, true, ct));
+            await ProcessarAtendimento("atendimento-4", "17:53:00");
+            await ProcessarMensagem("saida", "17:52:00", "true", canal);
+            Assert.Single(await alertas.ListarAsync(1, false, false, ct));
+            Assert.Equal(2, (await alertas.ListarAsync(1, false, true, ct)).Count);
+
             await using var app = await IniciarAsync(opcoes.ConnectionString);
             using var admin = CriarCliente(app, "admin");
             admin.DefaultRequestHeaders.Host = HostHomologacao;
@@ -931,9 +962,20 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(HttpStatusCode.OK, simulada.StatusCode);
             Assert.Equal(2, (await alertas.ListarAsync(1, false, false, ct)).Count);
 
-            Task<long> Gravar(string payload) => db.QuerySingleAsync<long>(
-                "INSERT INTO crm.sisnetsul_webhook_evento (payload) VALUES (CAST(@payload AS jsonb)) RETURNING id;",
-                new { payload });
+            async Task ProcessarAtendimento(string id, string hora) =>
+                await processador.ProcessarAsync(await Gravar(eventoAtendimento.Replace("atendimento-1", id)
+                    .Replace("17:40:26", hora)), ct);
+
+            async Task ProcessarMensagem(string id, string hora, string fromMe, string canalMensagem, string recebidoEm = "18:00:00") =>
+                await processador.ProcessarAsync(await Gravar($$"""
+                    {"id":"{{id}}","data":"2026-12-17T{{hora}}Z","evento":"mensagem","dados":
+                      {"numero":"555184740807","canal":"{{canalMensagem}}","fromMe":{{fromMe}}} }
+                    """, recebidoEm), ct);
+
+            Task<long> Gravar(string payload, string recebidoEm = "18:00:00") => db.QuerySingleAsync<long>("""
+                INSERT INTO crm.sisnetsul_webhook_evento (payload, recebido_em)
+                VALUES (CAST(@payload AS jsonb), CAST(@recebidoEm AS timestamptz)) RETURNING id;
+                """, new { payload, recebidoEm = $"2026-12-17T{recebidoEm}Z" });
         }
         finally
         {

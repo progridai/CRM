@@ -274,6 +274,8 @@ public sealed partial class WhatsAppServico
             await transaction.CommitAsync(ct);
         }
 
+        // Use o início do envio para preservar respostas que chegarem enquanto o fornecedor confirma.
+        var envioIniciadoEm = DateTime.UtcNow;
         var respostas = await Task.WhenAll(disparos.Select((disparo, indice) =>
             SolicitarEnvioAsync(configuracao, template, titulo, campanhas[indice].Destinatarios, disparo.PublicId, ct)));
 
@@ -282,7 +284,7 @@ public sealed partial class WhatsAppServico
             var resposta = respostas[i];
             var destinatarios = campanhas[i].Destinatarios;
             await AtualizarResultadoAsync(connection, disparos[i].Id, StatusEnvio(resposta), resposta, destinatarios,
-                usuarioId, CancellationToken.None, individualComTelefones ? destinatarios[0].Numero : null);
+                usuarioId, configuracao.Canal.Trim(), envioIniciadoEm, CancellationToken.None, individualComTelefones ? destinatarios[0].Numero : null);
         }
 
         var resumo = await ObterResumoAsync(connection, disparos[0].PublicId, CancellationToken.None);
@@ -467,6 +469,8 @@ public sealed partial class WhatsAppServico
         SisnetsulDisparoResultado resultado,
         IReadOnlyList<WhatsAppDestinatarioPreparado> destinatarios,
         long usuarioId,
+        string canal,
+        DateTime envioIniciadoEm,
         CancellationToken ct,
         string? numeroIndividual)
     {
@@ -540,6 +544,9 @@ public sealed partial class WhatsAppServico
 
                 if (resultado.Sucesso)
                 {
+                    await SisnetsulAlertas.RegistrarEnviosAsync(connection, transaction, canal,
+                        destinatarios.Select(destinatario => destinatario.Numero), envioIniciadoEm, ct);
+
                     var negociosMovidos = await MoverParaContatoEmAndamentoAsync(
                         connection,
                         transaction,

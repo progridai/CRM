@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { detalharErroRequisicao, type ErroRequisicao } from '../components/Erros/erroRequisicao';
 import { listarAlertasSisnetsul, marcarAlertaSisnetsulVisto, type SisnetsulAlerta } from '../services/sisnetsulAlertasService';
 
-const ALERTAS_ALTERADOS = 'crm:sisnetsul-alertas-alterados';
+import { avisarAlteracaoAlertasSisnetsul, observarAlertasSisnetsul } from '../services/atualizacaoAlertasSisnetsul';
 
 export function useAlertasSisnetsul(kanban: boolean) {
   const [alertas, setAlertas] = useState<SisnetsulAlerta[]>([]);
@@ -28,15 +28,10 @@ export function useAlertasSisnetsul(kanban: boolean) {
         });
     }
 
-    atualizar();
-    const timer = window.setInterval(atualizar, 30_000);
-    window.addEventListener('focus', atualizar);
-    window.addEventListener(ALERTAS_ALTERADOS, atualizar);
+    const parar = observarAlertasSisnetsul(atualizar);
     return () => {
       consulta?.abort();
-      window.clearInterval(timer);
-      window.removeEventListener('focus', atualizar);
-      window.removeEventListener(ALERTAS_ALTERADOS, atualizar);
+      parar();
     };
   }, [kanban]);
 
@@ -44,7 +39,7 @@ export function useAlertasSisnetsul(kanban: boolean) {
     setErroVisto(undefined);
     try {
       await marcarAlertaSisnetsulVisto(id);
-      window.dispatchEvent(new Event(ALERTAS_ALTERADOS));
+      avisarAlteracaoAlertasSisnetsul();
     } catch (erro) {
       setErroVisto(detalharErroRequisicao(erro, 'Não foi possível marcar o alerta da Sisnetsul como visto.'));
     }

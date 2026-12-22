@@ -42,6 +42,25 @@ public sealed class SisnetsulEventoConversaTests
     }
 
     [Theory]
+    [InlineData("mensagem", "2026-12-17T18:00:00Z", """ "fromMe":true """, true)]
+    [InlineData("mensagem", "2026-12-17T15:00:00-03:00", """ "direcao":"outbound" """, true)]
+    [InlineData("mensagem", "2026-12-17T18:00:00Z", """ "fromMe":false """, false)]
+    [InlineData("mensagem", "2026-12-17T18:00:00Z", """ "fromMe":"true" """, false)]
+    [InlineData("mensagem", "2026-12-17T18:00:00Z", """ "fromMe":false,"direcao":"outbound" """, false)]
+    [InlineData("mensagem", "2026-12-17T18:00:00Z", """ "fromMe":true,"direcao":"inbound" """, false)]
+    [InlineData("mensagem", "2026-12-17T18:00:00", """ "fromMe":true """, false)]
+    [InlineData("status", "2026-12-17T18:00:00Z", """ "fromMe":true """, false)]
+    public void SaidaExigeTipoDeMensagemDirecaoExplicitaEDataComFuso(
+        string tipo, string data, string direcao, bool esperada)
+    {
+        var evento = SisnetsulEventoConversa.Ler($$"""
+            {"id":"msg-1","data":"{{data}}","evento":"{{tipo}}","dados":
+              {"numero":"5551984740807","canal":"551140002908",{{direcao}}} }
+            """);
+        Assert.Equal(esperada, evento?.MensagemEnviada == true);
+    }
+
+    [Theory]
     [InlineData("""{"teste":true}""")]
     [InlineData("""{"raw":""}""")]
     [InlineData("""{"id":"evento-123","evento":"mensagem","dados":{}}""")]

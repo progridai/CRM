@@ -25,12 +25,47 @@ public sealed class SisnetsulAlertas(IConfiguration config)
                 JOIN crm.negocio n ON n.id = a.negocio_id AND n.ativo AND n.deleted_at IS NULL
                 JOIN cadastro.cliente cl ON cl.id = n.cliente_id
                 JOIN core.pessoa p ON p.id = cl.pessoa_id
-                WHERE a.visto_em IS NULL AND (@kanban OR @administrador OR a.operador_id = @usuarioId)
+                WHERE a.visto_em IS NULL AND a.respondido_em IS NULL AND (@kanban OR @administrador OR a.operador_id = @usuarioId)
             ) pendentes
             WHERE ordem = 1
             ORDER BY OcorridoEm DESC, Id;
             """, new { usuarioId, administrador, kanban }, cancellationToken: ct));
         return linhas.AsList();
+    }
+
+    internal static string NumeroDaConversa(string[] numeros) => numeros.MinBy(numero => numero.Length)!;
+
+    // Serializa somente as mudanças do mesmo canal e número, inclusive com o webhook em paralelo ao envio.
+    internal static Task BloquearConversaAsync(NpgsqlConnection conn, NpgsqlTransaction tx,
+        string canal, string numero, CancellationToken ct) =>
+        conn.ExecuteAsync(new CommandDefinition("""
+            SELECT pg_advisory_xact_lock(hashtextextended('crm.sisnetsul.resposta:' || @canal || ':' || @numero, 0));
+            """, new { canal, numero }, tx, cancellationToken: ct));
+
+    internal static async Task RegistrarEnviosAsync(NpgsqlConnection conn, NpgsqlTransaction tx,
+        string canal, IEnumerable<string> destinatarios, DateTime enviadoEm, CancellationToken ct)
+    {
+        var conversas = destinatarios.Select(SisnetsulEventoConversa.VariantesTelefone)
+            .Where(numeros => numeros.Length > 0)
+            .DistinctBy(NumeroDaConversa)
+            .OrderBy(NumeroDaConversa, StringComparer.Ordinal);
+
+        foreach (var numeros in conversas)
+        {
+            var numero = NumeroDaConversa(numeros);
+            await BloquearConversaAsync(conn, tx, canal, numero, ct);
+            await conn.ExecuteAsync(new CommandDefinition("""
+                INSERT INTO crm.whatsapp_resposta_envio (canal, numero, enviado_em)
+                VALUES (@canal, @numero, @enviadoEm)
+                ON CONFLICT (canal, numero) DO UPDATE SET enviado_em = EXCLUDED.enviado_em
+                WHERE crm.whatsapp_resposta_envio.enviado_em < EXCLUDED.enviado_em;
+
+                UPDATE crm.whatsapp_resposta_alerta
+                SET respondido_em = @enviadoEm
+                WHERE canal = @canal AND numero = ANY(@numeros)
+                  AND visto_em IS NULL AND respondido_em IS NULL AND ocorrido_em < @enviadoEm;
+                """, new { canal, numero, numeros, enviadoEm }, tx, cancellationToken: ct));
+        }
     }
 
     internal async Task MarcarVistoAsync(Guid id, long usuarioId, CancellationToken ct)
@@ -41,7 +76,7 @@ public sealed class SisnetsulAlertas(IConfiguration config)
             FROM crm.whatsapp_resposta_alerta alvo
             JOIN crm.negocio origem ON origem.id = alvo.negocio_id AND origem.ativo AND origem.deleted_at IS NULL,
                  crm.negocio n
-            WHERE alvo.id = @id AND a.visto_em IS NULL
+            WHERE alvo.id = @id AND a.visto_em IS NULL AND a.respondido_em IS NULL
               AND a.webhook_evento_id = alvo.webhook_evento_id
               AND n.id = a.negocio_id AND n.cliente_id = origem.cliente_id;
             """, new { id, usuarioId }, cancellationToken: ct));
