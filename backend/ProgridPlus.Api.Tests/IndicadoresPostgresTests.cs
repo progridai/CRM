@@ -9,12 +9,14 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using ProgridPlus.Api.Controllers;
 using ProgridPlus.Api.Data;
+using ProgridPlus.Api.Data.Migrations;
 using ProgridPlus.Api.Indicadores;
 using ProgridPlus.Api.Seguranca;
 using ProgridPlus.Api.Voip;
@@ -61,7 +63,8 @@ public sealed class IndicadoresPostgresTests
                 SELECT id, negocio_id, usuario_id, criado_em, 'ligacao', @Titulo
                 FROM crm.voip_chamada WHERE status = 'aceito';
                 """, new { Titulo = VoipServico.TituloAtividade });
-
+            var migracaoVoip = new VincularAtividadesLigacaoVoip();
+            await db.ExecuteAsync(Assert.IsType<SqlOperation>(Assert.Single(migracaoVoip.UpOperations)).Sql);
 
             await using var app = await IniciarApp(opcoes.ConnectionString);
             using var anonimo = app.GetTestClient();
@@ -255,12 +258,54 @@ public sealed class IndicadoresPostgresTests
             Assert.Null(empresaRestaurada.MetaEspecifica);
             Assert.Null(empresaRestaurada.DiasParaMeta);
             Assert.Equal(110.50m, empresaRestaurada.Totais.Meta);
+
+            await VerificarAtividadesVoipAsync(db);
+            var comReplicas = await Consultar(admin, relatorio + "visao-geral" + periodo);
+            Assert.Equal(global.Contatos.Ligacao + 1, comReplicas.Contatos.Ligacao);
         }
         finally
         {
             await db.ExecuteAsync("DROP SCHEMA crm, seguranca, cadastro, core CASCADE;");
         }
     }
+
+    private static async Task VerificarAtividadesVoipAsync(NpgsqlConnection db)
+    {
+        await db.ExecuteAsync("""
+            INSERT INTO crm.negocio (id, cliente_id, etapa_id, ativo, deleted_at, ocultado_manualmente, created_at, valor, operador_id)
+            SELECT id, cliente, etapa, ativo, excluido::timestamptz, oculto, '2025-10-02 12:00Z', 0, 1
+            FROM (VALUES (11, 1, 1, true, NULL, false),
+                         (12, 1, 2, true, NULL, false),
+                         (13, 1, 3, true, NULL, false),
+                         (14, 1, 1, false, NULL, false),
+                         (15, 1, 1, true, '2025-10-02 12:00Z', false),
+                         (16, 1, 1, true, NULL, true),
+                         (17, 1, 1, true, NULL, false),
+                         (18, 2, 1, true, NULL, false)) AS parcela(id, cliente, etapa, ativo, excluido, oculto);
+            INSERT INTO crm.importacao_negocio VALUES (17,2,4);
+            """);
+
+        var legado = await db.QuerySingleAsync<Guid>(
+            "SELECT id FROM crm.voip_chamada WHERE status = 'aceito';");
+        var ligacao = new VoipServico.AtividadeLigacao(legado, 2, 1, 1, VoipServico.TituloAtividade,
+            "Ligação aceita pela Sisnetsul.", new DateTime(2025, 10, 2, 13, 1, 0, DateTimeKind.Utc));
+
+        Assert.Equal(1, await VoipServico.InserirAtividadesAsync(db, ligacao, default));
+        Assert.Equal(0, await VoipServico.InserirAtividadesAsync(db, ligacao, default));
+        Assert.Equal(new long[] { 2, 11 }, await ParcelasDaLigacao(db, legado));
+
+        // Uma nova ligação parte de uma parcela quitada e fica sem histórico.
+        // As parcelas abertas recebem as atividades e os Indicadores contam uma ligação.
+        var nova = ligacao with { ChamadaId = Guid.NewGuid(), NegocioId = 1, OcorridoEm = ligacao.OcorridoEm.AddMinutes(1) };
+        Assert.Equal(2, await VoipServico.InserirAtividadesAsync(db, nova, default));
+        Assert.Equal(0, await VoipServico.InserirAtividadesAsync(db, nova, default));
+        Assert.Equal(new long[] { 2, 11 }, await ParcelasDaLigacao(db, nova.ChamadaId));
+    }
+
+    private static Task<IEnumerable<long>> ParcelasDaLigacao(NpgsqlConnection db, Guid chamadaId) =>
+        db.QueryAsync<long>("""
+            SELECT negocio_id FROM crm.atividade WHERE voip_chamada_id = @chamadaId ORDER BY negocio_id;
+            """, new { chamadaId });
 
     private static async Task<RelatorioIndicadores> Consultar(HttpClient cliente, string rota) =>
         Assert.IsType<RelatorioIndicadores>(await cliente.GetFromJsonAsync<RelatorioIndicadores>(rota));
@@ -382,7 +427,7 @@ public sealed class IndicadoresPostgresTests
             (4, 'criado', NULL, 1, '2025-10-02 15:00Z'),
             (4, 'mudanca_etapa', 1, 3, '2025-10-03 15:00Z');
         CREATE TABLE crm.atividade (
-            public_id uuid DEFAULT gen_random_uuid(), negocio_id bigint, usuario_id bigint, ocorrido_em timestamptz,
+            public_id uuid UNIQUE DEFAULT gen_random_uuid(), negocio_id bigint, usuario_id bigint, ocorrido_em timestamptz,
             tipo text, titulo text, descricao text
         );
         INSERT INTO crm.atividade (negocio_id, usuario_id, ocorrido_em, tipo, titulo, descricao) VALUES

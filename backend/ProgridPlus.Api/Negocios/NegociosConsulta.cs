@@ -63,6 +63,12 @@ public sealed class NegociosConsulta
                         WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id)))
         """;
 
+    internal const string ParcelaAbertaVisivelSql = $"""
+        n.ativo = true AND n.deleted_at IS NULL
+        AND etapa.classificacao = 'aberta'
+        AND NOT {NegocioOcultoSql}
+        """;
+
     internal const string MotivoNegocioOculto = "O envio está bloqueado porque este negócio está oculto.";
     internal const string MotivoSelecaoComOcultos = "A seleção inclui um negócio oculto. Atualize a lista e revise a seleção.";
 

@@ -79,8 +79,16 @@ public sealed class IndicadoresServico(IConfiguration configuration)
             WHERE a.deleted_at IS NULL AND a.tipo IN ('ligacao', 'whatsapp')
               AND (a.tipo <> 'whatsapp' OR a.titulo <> 'Mensagem inicial enviada'
                 OR COALESCE(a.descricao, '') NOT LIKE 'Mensagem inicial aceita pela Sisnetsul%')
+              -- O histórico VoIP conta o aceite. Sem ele, conta apenas uma atividade da chamada.
               AND (a.tipo <> 'ligacao' OR NOT EXISTS (
-                  SELECT 1 FROM crm.voip_chamada v WHERE v.id = a.public_id AND v.status = 'aceito'
+                  SELECT 1 FROM crm.voip_chamada v
+                  WHERE v.id = COALESCE(a.voip_chamada_id, a.public_id) AND v.status = 'aceito'
+              ))
+              AND (a.voip_chamada_id IS NULL OR a.public_id = (
+                  SELECT replica.public_id FROM crm.atividade replica
+                  WHERE replica.voip_chamada_id = a.voip_chamada_id AND replica.deleted_at IS NULL
+                  ORDER BY (replica.public_id = a.voip_chamada_id) DESC, replica.negocio_id
+                  LIMIT 1
               ))
               AND a.ocorrido_em >= COALESCE(@Desde, '-infinity'::timestamptz) AND a.ocorrido_em < @Ate
             UNION ALL

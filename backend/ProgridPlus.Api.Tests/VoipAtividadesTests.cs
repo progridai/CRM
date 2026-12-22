@@ -42,7 +42,7 @@ public sealed class VoipAtividadesTests
         var chamada = Assert.Single(db.Set<VoipChamada>());
         Assert.Equal("aceito", chamada.Status);
         Assert.Equal(202, chamada.HttpStatus);
-        Assert.Equal(chamada.Id, atividade.PublicId);
+        Assert.Equal(chamada.Id, atividade.ChamadaId);
         Assert.Equal(chamada.CriadoEm, atividade.OcorridoEm);
         Assert.Equal(47, atividade.NegocioId);
         Assert.Equal(55, atividade.ClienteId);

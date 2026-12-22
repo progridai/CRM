@@ -726,10 +726,7 @@ public sealed partial class WhatsAppServico
                 FROM crm.negocio n
                 INNER JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
                 WHERE n.cliente_id = ANY(@Clientes)
-                  AND n.ativo = true
-                  AND n.deleted_at IS NULL
-                  AND etapa.classificacao = 'aberta'
-                  AND NOT {NegociosConsulta.NegocioOcultoSql}
+                  AND {NegociosConsulta.ParcelaAbertaVisivelSql}
                   AND NOT (n.public_id = ANY(@Ids))
                   {FiltroEstipulantes.Sql}
                 ORDER BY n.competencia_ano, n.competencia_mes, n.id;

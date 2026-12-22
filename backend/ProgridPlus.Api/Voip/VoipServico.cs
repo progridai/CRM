@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
 using ProgridPlus.Api.Data;
+using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.Voip;
 
@@ -58,14 +59,14 @@ public sealed class VoipServico(
         return await LigarAsync(request, usuario,
             (id, cancelamento) => BuscarNegocioAsync(db, id, cancelamento),
             (ramal, destino) => DispararAsync(db, ramal, destino, ct),
-            (atividade, cancelamento) => InserirAtividadeAsync(db, atividade, cancelamento), ct);
+            (atividade, cancelamento) => InserirAtividadesAsync(db, atividade, cancelamento), ct);
     }
 
     internal async Task<LigarVoipResposta> LigarAsync(
         LigarVoipRequest request, long usuario,
         Func<Guid, CancellationToken, Task<NegocioLigacao?>> buscarNegocio,
         Func<string, string, Task<int>> disparar,
-        Func<AtividadeLigacao, CancellationToken, Task> inserirAtividade, CancellationToken ct)
+        Func<AtividadeLigacao, CancellationToken, Task> inserirAtividades, CancellationToken ct)
     {
         var ramal = Digitos.Replace(request.Ramal ?? "", "");
         var destino = Digitos.Replace(request.Destino ?? "", "");
@@ -88,14 +89,14 @@ public sealed class VoipServico(
             try
             {
                 using var prazo = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                await inserirAtividade(new AtividadeLigacao(chamada.Id, negocio.NegocioId, negocio.ClienteId, usuario,
+                await inserirAtividades(new AtividadeLigacao(chamada.Id, negocio.NegocioId, negocio.ClienteId, usuario,
                     TituloAtividade, $"Ligação aceita pela Sisnetsul. Destino: {destino}. Ramal: {ramal}.", chamada.CriadoEm),
                     prazo.Token);
             }
             catch (Exception ex)
             {
                 logger.LogError(
-                    "Falha ao gravar a atividade VoIP. ChamadaId={ChamadaId} Tipo={TipoExcecao}",
+                    "Falha ao gravar as atividades VoIP. ChamadaId={ChamadaId} Tipo={TipoExcecao}",
                     chamada.Id, ex.GetType().Name);
             }
         }
@@ -130,13 +131,24 @@ public sealed class VoipServico(
             WHERE n.public_id = @id AND n.ativo AND n.deleted_at IS NULL;
             """, new { id }, cancellationToken: ct));
 
-    private static Task InserirAtividadeAsync(NpgsqlConnection db, AtividadeLigacao atividade, CancellationToken ct) =>
-        db.ExecuteAsync(new CommandDefinition("""
-            INSERT INTO crm.atividade (public_id, negocio_id, usuario_id, tipo, titulo, descricao, ocorrido_em)
-            SELECT @PublicId, n.id, @UsuarioId, @Tipo, @Titulo, @Descricao, @OcorridoEm
+    internal const string InserirAtividadesSql = $"""
+            INSERT INTO crm.atividade (public_id, voip_chamada_id, negocio_id, usuario_id, tipo, titulo, descricao, ocorrido_em)
+            SELECT CASE WHEN n.id = @NegocioId THEN @ChamadaId ELSE gen_random_uuid() END,
+                   @ChamadaId, n.id, @UsuarioId, @Tipo, @Titulo, @Descricao, @OcorridoEm
             FROM crm.negocio n
-            WHERE n.id = @NegocioId AND n.cliente_id = @ClienteId AND n.ativo AND n.deleted_at IS NULL;
-            """, atividade, cancellationToken: ct));
+            JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
+            WHERE n.cliente_id = @ClienteId
+              AND {NegociosConsulta.ParcelaAbertaVisivelSql}
+              AND EXISTS (
+                  SELECT 1 FROM crm.negocio origem
+                  WHERE origem.id = @NegocioId AND origem.cliente_id = n.cliente_id
+                    AND origem.ativo AND origem.deleted_at IS NULL
+              )
+            ON CONFLICT (voip_chamada_id, negocio_id) WHERE voip_chamada_id IS NOT NULL DO NOTHING;
+            """;
+
+    internal static Task<int> InserirAtividadesAsync(NpgsqlConnection db, AtividadeLigacao atividade, CancellationToken ct) =>
+        db.ExecuteAsync(new CommandDefinition(InserirAtividadesSql, atividade, cancellationToken: ct));
 
     public async Task<IReadOnlyList<VoipHistoricoDto>> HistoricoAsync(Guid clientePublicId, int pagina, CancellationToken ct)
     {
@@ -258,7 +270,7 @@ public sealed class VoipServico(
     internal sealed record NegocioLigacao(long NegocioId, long ClienteId);
 
     internal sealed record AtividadeLigacao(
-        Guid PublicId, long NegocioId, long ClienteId, long UsuarioId, string Titulo, string Descricao, DateTime OcorridoEm)
+        Guid ChamadaId, long NegocioId, long ClienteId, long UsuarioId, string Titulo, string Descricao, DateTime OcorridoEm)
     {
         public string Tipo => "ligacao";
     }
