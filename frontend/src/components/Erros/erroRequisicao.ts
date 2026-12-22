@@ -3,7 +3,7 @@ import { isAxiosError } from 'axios';
 export interface ErroRequisicao {
   mensagem: string;
   endpoint: string;
-  metodo: 'GET' | 'POST' | 'PUT';
+  metodo: 'GET' | 'POST' | 'PUT' | 'DELETE';
   status?: number;
   codigo?: string;
   mensagemBackend?: string;
@@ -23,7 +23,7 @@ interface CorpoErroApi {
 function textoSeguro(valor: unknown, limite = 1500) {
   if (typeof valor !== 'string' || !valor.trim()) return undefined;
   return valor.trim()
-    .replace(/\b(?:authorization|x-api-key|cookie|set-cookie)["']?\s*[:=][^\r\n]*/gi, '[credencial omitida]')
+    .replace(/\b(?:authorization|x-api-key|x-webhook-token|cookie|set-cookie)["']?\s*[:=][^\r\n]*/gi, '[credencial omitida]')
     .replace(/\b(?:bearer|basic)\s+[\w./+=-]+/gi, '[credencial omitida]')
     .replace(/\b(?:access_token|refresh_token|id_token|token|api[_-]?key|password|senha|secret)\s*[=:]\s*[^\s&,;]+/gi,
       '[credencial omitida]')
@@ -79,7 +79,7 @@ export function detalharErroRequisicao(
   const traceId = typeof id === 'string' && /^[a-z\d-]{1,100}(?::[a-z\d-]{1,24})?$/i.test(id) ? id : undefined;
   return {
     mensagem, endpoint: rota.split(/[?#]/, 1)[0],
-    metodo: metodo ?? (metodoCliente === 'POST' || metodoCliente === 'PUT' ? metodoCliente : 'GET'),
+    metodo: metodo ?? (metodoCliente === 'POST' || metodoCliente === 'PUT' || metodoCliente === 'DELETE' ? metodoCliente : 'GET'),
     status: falha?.response?.status, codigo: falha?.code?.match(/^[A-Z_0-9]{1,40}$/)?.[0],
     mensagemBackend, traceId, detalhesIntegracao: formatarDetalhesIntegracao(corpo?.detalhes), horario: new Date().toISOString(),
   };

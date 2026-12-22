@@ -13,6 +13,7 @@ using ProgridPlus.Api.Importacoes;
 using ProgridPlus.Api.Seguranca;
 using ProgridPlus.Api.Suporte;
 using ProgridPlus.Api.Voip;
+using ProgridPlus.Api.Webhooks;
 using ProgridPlus.Api.WhatsApp;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -66,6 +67,7 @@ builder.Services.AddScoped<ContatosConsulta>();
 builder.Services.AddScoped<ContatoTelefoneComando>();
 builder.Services.AddScoped<ContatoEmailComando>();
 builder.Services.AddScoped<CadastroClienteComando>();
+builder.Services.AddScoped<WebhookTokens>();
 
 // NegociosConsulta: executa queries de leitura no schema crm.
 builder.Services.AddScoped<ProgridPlus.Api.Negocios.NegociosConsulta>();
@@ -154,7 +156,10 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
         {
             OnMessageReceived = ctx =>
             {
-                if (ctx.HttpContext.GetEndpoint()?.Metadata.GetMetadata<SuporteAnonimoAttribute>() is not null)
+                var metadados = ctx.HttpContext.GetEndpoint()?.Metadata;
+                if (metadados?.GetMetadata<SuporteAnonimoAttribute>() is not null
+                    || metadados?.GetOrderedMetadata<IAuthorizeData>().Any(
+                        atributo => atributo.Policy == WebhookClientesAutenticacao.NomeEsquema) == true)
                     ctx.NoResult();
                 return Task.CompletedTask;
             },
@@ -167,7 +172,8 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
                 return Task.CompletedTask;
             }
         };
-    });
+    })
+    .AddScheme<AuthenticationSchemeOptions, WebhookClientesAutenticacao>(WebhookClientesAutenticacao.NomeEsquema, _ => { });
 builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
     .Configure<ILogger<KeycloakBackchannel>, IHttpContextAccessor>((options, logger, contexto) =>
     {
@@ -197,6 +203,9 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("Administrador", policy =>
         policy.RequireAuthenticatedUser()
               .AddRequirements(new CrmAcessoRequirement(exigirAcessoTotal: true)));
+
+    options.AddPolicy(WebhookClientesAutenticacao.NomeEsquema, policy =>
+        policy.AddAuthenticationSchemes(WebhookClientesAutenticacao.NomeEsquema).RequireAuthenticatedUser());
 
     options.AddPolicy("Assertiva", policy =>
         policy.RequireAuthenticatedUser()
