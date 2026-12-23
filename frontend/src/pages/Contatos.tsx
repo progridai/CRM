@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { listarContatos } from '../services/contatosService';
 import type { ContatoDto } from '../services/contatosService';
 import { formatCurrency } from '../utils';
+import { DetalhesClienteModal } from '../components/Contatos/DetalhesClienteModal';
 import { NovoClienteModal } from '../components/Contatos/NovoClienteModal';
 import { TelefoneDoCliente } from '../components/Contatos/TelefoneDoCliente';
 import { getWebApoliceClienteUrl } from '../config/webApolice';
@@ -68,6 +69,8 @@ export const ContatosPage: React.FC = () => {
   const [erro, setErro]             = useState<string | null>(null);
   const [novoClienteAberto, setNovoClienteAberto] = useState(false);
   const [nomeCadastrado, setNomeCadastrado] = useState('');
+  const [clienteDetalhesId, setClienteDetalhesId] = useState<string>();
+  const contatoDetalhes = contatos.find(contato => contato.clientePublicId === clienteDetalhesId);
   const [contatoAssertiva, setContatoAssertiva] = useState<ContatoDto | null>(null);
   const dialogAssertiva = useRef<HTMLDialogElement>(null);
   const mostrarAssertiva = user?.podeUsarAssertiva === true && contatoAssertiva !== null;
@@ -241,7 +244,16 @@ export const ContatosPage: React.FC = () => {
                   <tr key={c.pessoaId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors">
                     {/* Nome */}
                     <td className="px-3 py-2 pl-4 font-semibold text-slate-900 dark:text-slate-100 max-w-xs">
-                      <span className="block truncate leading-5">{formatNome(c.nome)}</span>
+                      <button type="button" aria-label={`Abrir detalhes de ${formatNome(c.nome)}`}
+                        onClick={() => setClienteDetalhesId(c.clientePublicId)}
+                        className="flex max-w-full items-center gap-1.5 text-left leading-5 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:text-indigo-300">
+                        <span className="truncate">{formatNome(c.nome)}</span>
+                        {c.observacaoCliente?.texto && (
+                          <span title={c.observacaoCliente.texto} className="shrink-0 text-slate-500 dark:text-slate-400">
+                            <FileText className="size-3.5" aria-hidden="true" />
+                          </span>
+                        )}
+                      </button>
                       {/* Badge tipo pessoa */}
                       <span className={`block w-fit mt-0.5 text-[9px] font-medium px-1.5 py-px rounded-full ${
                         c.tipoPessoa === 2
@@ -366,6 +378,14 @@ export const ContatosPage: React.FC = () => {
         </div>
       )}
 
+      {contatoDetalhes && (
+        <DetalhesClienteModal key={contatoDetalhes.clientePublicId} contato={contatoDetalhes}
+          nome={formatNome(contatoDetalhes.nome)} documento={formatDocumento(contatoDetalhes.documento, contatoDetalhes.tipoPessoa)}
+          onClose={() => setClienteDetalhesId(undefined)}
+          onObservacaoSalva={observacaoCliente => setContatos(atuais => atuais.map(contato =>
+            contato.clientePublicId === contatoDetalhes.clientePublicId ? { ...contato, observacaoCliente } : contato))}
+        />
+      )}
       {novoClienteAberto && <NovoClienteModal onClose={() => setNovoClienteAberto(false)}
         onCreated={cliente => { setNomeCadastrado(cliente.nome); void carregar(); }} />}
       <dialog ref={dialogAssertiva} aria-labelledby="contato-assertiva-titulo" onClose={() => setContatoAssertiva(null)}

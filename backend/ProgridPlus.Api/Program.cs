@@ -66,6 +66,7 @@ builder.Services.AddScoped<SegurancaConsulta>();
 builder.Services.AddScoped<ContatosConsulta>();
 builder.Services.AddScoped<ContatoTelefoneComando>();
 builder.Services.AddScoped<ContatoEmailComando>();
+builder.Services.AddScoped<ClienteObservacaoComando>();
 builder.Services.AddScoped<CadastroClienteComando>();
 builder.Services.AddScoped<WebhookTokens>();
 

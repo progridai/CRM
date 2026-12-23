@@ -1,3 +1,5 @@
+using ProgridPlus.Api.Contatos;
+using System.Text.Json.Serialization;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Dapper;
@@ -151,7 +153,7 @@ public sealed class NegociosConsulta
         ),
         """;
 
-    private static string QueryNegocios(string? ctesDoRecorte = null, string filtroFinal = "") => $"""
+    private static string QueryNegocios(string? ctesDoRecorte = null, string filtroFinal = "", bool observacaoCliente = false) => $"""
         WITH {ctesDoRecorte ?? $"meses_cobranca AS ({ResumoVinculosMensaisSql}),"}
         ultima_recuperacao AS (
             SELECT h.negocio_id, MAX(h.ocorrido_em) AS recuperado_em
@@ -227,7 +229,7 @@ public sealed class NegociosConsulta
             COALESCE(atv.total, 0) AS AtividadesCount,
             etiqueta.public_id AS PublicId,
             etiqueta.nome AS Nome,
-            etiqueta.cor AS Cor
+            etiqueta.cor AS Cor{(observacaoCliente ? ", obs.texto AS Texto, obs.atualizado_em AS AtualizadoEm, autor_obs.nome AS AtualizadoPor" : "")}
         {OrigemNegociosSql}
         {(ctesDoRecorte is not null ? "INNER JOIN negocios_base r ON r.id = n.id" : "")}
         LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
@@ -238,6 +240,10 @@ public sealed class NegociosConsulta
         LEFT JOIN atividades atv ON atv.negocio_id = n.id
         LEFT JOIN telefone tel ON tel.pessoa_id = cl.pessoa_id
         LEFT JOIN email em ON em.pessoa_id = p.id
+        {(observacaoCliente ? """
+        LEFT JOIN crm.cliente_observacao obs ON obs.cliente_id = n.cliente_id AND n.public_id = @NegocioPublicId
+        LEFT JOIN seguranca.usuario autor_obs ON autor_obs.id = obs.atualizado_por_usuario_id
+        """ : "")}
         WHERE {NegocioAtivoSql}
         {filtroFinal}
         ORDER BY n.created_at DESC;
@@ -246,7 +252,7 @@ public sealed class NegociosConsulta
     private static readonly string QueryNegociosPorMes = QueryNegocios(CtesDoRecorte($"{FiltroMesCobrancaSql} {FiltroEstipulantes.Sql}"));
     private static readonly string QueryNegociosOcultos = QueryNegocios(CtesDoRecorte($"AND {NegocioOcultoSql} {FiltroEstipulantes.Sql}"));
     private static readonly string QueryNegociosSemMes = QueryNegocios(CtesDoRecorte($"{FiltroSemMesSql} {FiltroEstipulantes.Sql}"));
-    private static readonly string QueryCarteiraCliente = QueryNegocios(CtesDoRecorte(FiltroClienteDoNegocioSql));
+    private static readonly string QueryCarteiraCliente = QueryNegocios(CtesDoRecorte(FiltroClienteDoNegocioSql), observacaoCliente: true);
     // Pedidos amplos usam uma agregação por tabela, sem materializar a carteira repetidamente.
     private static readonly string QueryTodosNegocios = QueryNegocios(filtroFinal: FiltroEstipulantes.Sql);
     private static readonly string QueryNegociosVisiveis = QueryNegocios(filtroFinal: $"AND NOT {OcultoNoResumoSql} {FiltroEstipulantes.Sql}");
@@ -303,8 +309,19 @@ public sealed class NegociosConsulta
         return ConsultarNegociosAsync(sql, new { Estipulantes = filtro, IncluirOcultos = incluirOcultos }, ct);
     }
 
-    public Task<IReadOnlyList<NegocioListaDto>> ListarCarteiraClienteAsync(Guid negocioPublicId, CancellationToken ct) =>
-        ConsultarNegociosAsync(QueryCarteiraCliente, new { NegocioPublicId = negocioPublicId }, ct);
+    public async Task<IReadOnlyList<NegocioListaDto>> ListarCarteiraClienteAsync(Guid negocioPublicId, CancellationToken ct)
+    {
+        await using var conn = new NpgsqlConnection(_connectionString);
+        var consulta = new CommandDefinition(QueryCarteiraCliente, new { NegocioPublicId = negocioPublicId }, cancellationToken: ct);
+        var rows = await conn.QueryAsync<NegocioListaDto, EtiquetaNegocioDto, ClienteObservacaoDto, NegocioListaDto>(
+            consulta, (negocio, etiqueta, observacao) =>
+            {
+                negocio.Etiqueta = etiqueta;
+                negocio.ObservacaoCliente = observacao;
+                return negocio;
+            }, splitOn: "PublicId,Texto");
+        return rows.AsList();
+    }
 
     private async Task<IReadOnlyList<NegocioListaDto>> ConsultarNegociosAsync(
         string sql, object? parametros, CancellationToken ct)
@@ -458,4 +475,6 @@ public sealed class NegocioListaDto
     public string? NomeOperador { get; set; }
     public int AtividadesCount { get; set; }
     public EtiquetaNegocioDto? Etiqueta { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ClienteObservacaoDto? ObservacaoCliente { get; set; }
 }

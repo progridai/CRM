@@ -22,6 +22,19 @@ export async function criarCliente(cliente: CriarClienteRequest): Promise<Client
   return data;
 }
 
+export interface ClienteObservacao {
+  texto: string;
+  atualizadoEm: string;
+  atualizadoPor: string | null;
+}
+
+export async function salvarObservacaoCliente(clienteId: string, texto: string | null): Promise<ClienteObservacao | null> {
+  const { data } = await api.put<{ observacao: ClienteObservacao | null }>(
+    `/api/contatos/${encodeURIComponent(clienteId)}/observacao`, { texto },
+  );
+  return data.observacao;
+}
+
 export interface ContatoDto {
   pessoaId: number;
   clientePublicId: string;
@@ -35,6 +48,7 @@ export interface ContatoDto {
   statusGeral: string;
   statusCodigo: string;
   statusCorHex?: string;
+  observacaoCliente?: ClienteObservacao | null;
 }
 
 export type TipoTelefone = 'CELULAR' | 'TELEFONE';

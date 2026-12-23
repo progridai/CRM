@@ -117,6 +117,24 @@ public class ContatosController : ControllerBase
         }
     }
 
+    [HttpPut("{clienteId:guid}/observacao")]
+    public async Task<IActionResult> AtualizarObservacao(Guid clienteId, AtualizarObservacaoClienteRequest request,
+        [FromServices] ClienteObservacaoComando comando, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return Unauthorized(new { message = "Usuário não identificado." });
+
+        try
+        {
+            var (encontrado, observacao) = await comando.AtualizarAsync(clienteId, request.Texto, usuarioId, ct);
+            return encontrado ? Ok(new { observacao }) : NotFound(new { message = "Cliente não encontrado." });
+        }
+        catch (ArgumentException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message });
+        }
+    }
+
     [HttpGet("{clienteId:guid}/email")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<ActionResult<ContatoEmailDto>> ObterEmail(Guid clienteId, CancellationToken ct)

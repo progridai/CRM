@@ -1,3 +1,4 @@
+import type { ClienteObservacao } from './contatosService';
 import type { EtiquetaNegocio } from '../components/Negocios/etiquetasNegocio';
 import { api } from './api';
 
@@ -52,6 +53,7 @@ export interface NegocioDto {
   motivoOcultacao?: string | null;
   origem?: string;
   notas?: string;
+  observacaoCliente?: ClienteObservacao | null;
   dataVencimento?: string;
   dataFimCobranca: string | null;
   recuperadoEm?: string;

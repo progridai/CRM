@@ -332,6 +332,12 @@ export const NegociosPage: React.FC = () => {
           onUpdateEtapa={(id, etapa) => handleDropCards([id], etapa)}
           onAtividadeRegistrada={carregarDados}
           onTelefonesAtualizados={carregarDados}
+          onObservacaoClienteSalva={observacaoCliente => setCarteiraCliente(atual => atual && ({
+            ...atual,
+            itens: atual.itens.map(negocio => negocio.publicId === selectedNegocio.publicId
+              ? { ...negocio, observacaoCliente }
+              : negocio),
+          }))}
           onResponsavelAtualizado={carregarDados}
         />
       )}

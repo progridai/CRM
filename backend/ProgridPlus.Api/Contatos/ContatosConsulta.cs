@@ -74,8 +74,13 @@ public sealed class ContatosConsulta
             COALESCE(totais.total_em_debito, 0) AS TotalEmDebito,
             COALESCE(ultimo_negocio.etapa_nome, 'Sem negócio') AS StatusGeral,
             COALESCE(ultimo_negocio.etapa_codigo, '') AS StatusCodigo,
-            ultimo_negocio.etapa_cor_hex AS StatusCorHex
+            ultimo_negocio.etapa_cor_hex AS StatusCorHex,
+            obs.texto AS ObservacaoTexto,
+            obs.atualizado_em AS ObservacaoAtualizadoEm,
+            autor.nome AS ObservacaoAtualizadoPor
         FROM contatos_selecionados contato
+        LEFT JOIN crm.cliente_observacao obs ON obs.cliente_id = contato.ClienteId
+        LEFT JOIN seguranca.usuario autor ON autor.id = obs.atualizado_por_usuario_id
         LEFT JOIN LATERAL (
             SELECT JSONB_AGG(
                 JSONB_BUILD_OBJECT(
@@ -375,7 +380,10 @@ public sealed class ContatosConsulta
             row.TotalEmDebito,
             row.StatusGeral ?? "Sem negócio",
             row.StatusCodigo ?? string.Empty,
-            row.StatusCorHex);
+            row.StatusCorHex,
+            row.ObservacaoTexto is { } texto && row.ObservacaoAtualizadoEm is { } atualizadoEm
+                ? new ClienteObservacaoDto { Texto = texto, AtualizadoEm = atualizadoEm, AtualizadoPor = row.ObservacaoAtualizadoPor }
+                : null);
     }
 
     private sealed class ContatoRow
@@ -391,5 +399,8 @@ public sealed class ContatosConsulta
         public string? StatusGeral       { get; init; }
         public string? StatusCodigo      { get; init; }
         public string? StatusCorHex      { get; init; }
+        public string? ObservacaoTexto { get; init; }
+        public DateTime? ObservacaoAtualizadoEm { get; init; }
+        public string? ObservacaoAtualizadoPor { get; init; }
     }
 }

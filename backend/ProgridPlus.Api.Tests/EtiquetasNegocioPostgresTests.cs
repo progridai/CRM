@@ -1,3 +1,4 @@
+using ProgridPlus.Api.Contatos;
 using ProgridPlus.Api.Comtele;
 using System.Net;
 using System.Net.Http.Json;
@@ -270,6 +271,7 @@ public sealed class EtiquetasNegocioPostgresTests
         await db.ExecuteAsync(SchemaInicialSql);
         try
         {
+            await ExecutarOperacoesAsync(db, new CriarObservacaoCliente().UpOperations);
             const string anterior = "20261217160000_ProcessarWebhookSisnetsul";
             const string ocultacaoManual = "20261217170000_AdicionarOcultacaoManualNegocio";
             var contextoOpcoes = new DbContextOptionsBuilder<CrmDbContext>()
@@ -729,6 +731,7 @@ public sealed class EtiquetasNegocioPostgresTests
         await db.ExecuteAsync(SchemaInicialSql);
         try
         {
+            await ExecutarOperacoesAsync(db, new CriarObservacaoCliente().UpOperations);
             await ExecutarOperacoesAsync(db, new AdicionarOcultacaoManualNegocio().UpOperations);
             await db.ExecuteAsync("""
                 ALTER TABLE crm.atividade ADD COLUMN deleted_at timestamptz;
@@ -797,6 +800,129 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(0L, await db.QuerySingleAsync<long>("SELECT count(*) FROM crm.atividade;"));
             var carteira = await admin.GetFromJsonAsync<NegocioListaDto[]>($"/api/negocios/{primeiro}/carteira-cliente");
             Assert.Equal(0, Assert.Single(carteira!, n => n.PublicId == primeiro).AtividadesCount);
+        }
+        finally
+        {
+            await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
+        }
+    }
+
+    [Fact]
+    public async Task ObservacaoClienteUsaAcessoCrmEValidaTextoSemExigirAdmin()
+    {
+        await using var app = await IniciarAsync("Host=localhost;Database=crm_teste");
+        using var anonimo = app.GetTestClient();
+        using var semAcesso = CriarCliente(app, "sem-acesso");
+        using var usuario = CriarCliente(app, "usuario");
+        var rota = $"/api/contatos/{Guid.NewGuid()}/observacao";
+        var longa = new AtualizarObservacaoClienteRequest(new string('a', 2001));
+        using var naoAutenticado = await anonimo.PutAsJsonAsync(rota, longa);
+        Assert.Equal(HttpStatusCode.Unauthorized, naoAutenticado.StatusCode);
+        using var proibido = await semAcesso.PutAsJsonAsync(rota, longa);
+        Assert.Equal(HttpStatusCode.Forbidden, proibido.StatusCode);
+        using var invalida = await usuario.PutAsJsonAsync(rota, longa);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalida.StatusCode);
+    }
+
+    [EtiquetasPostgresLocalFact]
+    public async Task ObservacaoClienteECompartilhadaPorCompetenciasAtuaisEFuturasESemReplicarNotas()
+    {
+        var socket = Environment.GetEnvironmentVariable(VariavelSocket)!;
+        Assert.StartsWith("/tmp/crm-etiquetas-pg.", socket);
+        Assert.True(File.Exists(Path.Combine(socket, $".s.PGSQL.{Porta}")));
+        var opcoes = new NpgsqlConnectionStringBuilder
+        {
+            Host = socket, Port = Porta, Database = "etiquetas_negocio_test", Username = Environment.UserName,
+        };
+        await using var db = new NpgsqlConnection(opcoes.ConnectionString);
+        await db.OpenAsync();
+        await db.ExecuteAsync(SchemaInicialSql);
+        try
+        {
+            const string migration = "20261223120000_CriarObservacaoCliente";
+            var contextoOpcoes = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseNpgsql(opcoes.ConnectionString, pg => pg.MigrationsHistoryTable("__efmigrationshistory", "crm")).Options;
+            await using var contexto = new CrmDbContext(contextoOpcoes);
+            Assert.Contains(migration, contexto.Database.GetMigrations());
+            var anteriores = contexto.Database.GetMigrations().TakeWhile(id => id != migration).ToArray();
+            await db.ExecuteAsync("""
+                CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
+                INSERT INTO crm.__efmigrationshistory
+                SELECT id, '10.0.12' FROM unnest(@anteriores::text[]) AS anterior(id);
+                """, new { anteriores });
+            await contexto.Database.MigrateAsync(migration);
+            Assert.Contains(migration, await contexto.Database.GetAppliedMigrationsAsync());
+
+            await db.ExecuteAsync("""
+                ALTER TABLE core.pessoa ADD COLUMN deleted_at timestamptz, ADD COLUMN tipo_pessoa int DEFAULT 1,
+                    ADD COLUMN nome_normalizado text, ADD COLUMN documento_principal_limpo text;
+                ALTER TABLE core.pessoa_contato ADD COLUMN observacao text, ADD COLUMN valor_normalizado text;
+                ALTER TABLE crm.negocio_etapa ADD COLUMN nome text, ADD COLUMN cor_hex text;
+                ALTER TABLE crm.atividade ADD COLUMN deleted_at timestamptz;
+                CREATE TABLE crm.etiqueta_negocio (id bigint, public_id uuid, nome text, cor text);
+                ALTER TABLE crm.negocio ADD COLUMN etiqueta_id bigint,
+                    ADD COLUMN ocultado_manualmente boolean NOT NULL DEFAULT false,
+                    ADD COLUMN ocultado_em timestamptz, ADD COLUMN ocultado_por bigint,
+                    ADD COLUMN motivo_ocultacao varchar(500);
+                UPDATE crm.negocio SET notas = 'Nota da primeira parcela' WHERE id = 1;
+                UPDATE crm.negocio SET notas = 'Nota da segunda parcela' WHERE id = 2;
+                INSERT INTO core.pessoa (id, nome) VALUES (2, 'Outro cliente fictício');
+                INSERT INTO cadastro.cliente VALUES (2, gen_random_uuid(), 2);
+                """);
+
+            await using var app = await IniciarAsync(opcoes.ConnectionString);
+            using var usuario = CriarCliente(app, "usuario");
+            using var admin = CriarCliente(app, "admin");
+            var cliente = await db.QuerySingleAsync<Guid>("SELECT public_id FROM cadastro.cliente WHERE id = 1;");
+            var negocioIds = (await db.QueryAsync<Guid>("SELECT public_id FROM crm.negocio ORDER BY id;")).ToArray();
+            var rota = $"/api/contatos/{cliente}/observacao";
+            using var inexistente = await usuario.PutAsJsonAsync($"/api/contatos/{Guid.NewGuid()}/observacao",
+                new AtualizarObservacaoClienteRequest("Texto fictício"));
+            Assert.Equal(HttpStatusCode.NotFound, inexistente.StatusCode);
+
+            const string texto = "Só atende após 18h.\nLigar na sexta-feira.";
+            using var criada = await usuario.PutAsJsonAsync(rota, new AtualizarObservacaoClienteRequest($"  {texto}  "));
+            criada.EnsureSuccessStatusCode();
+            var detalhe = (await usuario.GetFromJsonAsync<ContatoDto>($"/api/contatos/por-cliente/{cliente}"))!;
+            Assert.Equal(texto, detalhe.ObservacaoCliente?.Texto);
+            Assert.Equal("Operadora Teste", detalhe.ObservacaoCliente?.AtualizadoPor);
+            Assert.NotEqual(default, detalhe.ObservacaoCliente!.AtualizadoEm);
+            var lista = (await usuario.GetFromJsonAsync<ContatosPaginadosDto>("/api/contatos"))!;
+            Assert.Equal(texto, Assert.Single(lista.Itens, item => item.ClientePublicId == cliente).ObservacaoCliente?.Texto);
+            Assert.Null(Assert.Single(lista.Itens, item => item.ClientePublicId != cliente).ObservacaoCliente);
+
+            async Task<NegocioListaDto> Abrir(Guid id)
+            {
+                var carteira = (await usuario.GetFromJsonAsync<NegocioListaDto[]>($"/api/negocios/{id}/carteira-cliente"))!;
+                Assert.All(carteira.Where(item => item.PublicId != id), item => Assert.Null(item.ObservacaoCliente));
+                return Assert.Single(carteira, item => item.PublicId == id);
+            }
+
+            Assert.Equal(texto, (await Abrir(negocioIds[0])).ObservacaoCliente?.Texto);
+            Assert.Equal(texto, (await Abrir(negocioIds[1])).ObservacaoCliente?.Texto);
+            var futuro = await db.QuerySingleAsync<Guid>("""
+                INSERT INTO crm.negocio (id, competencia_mes, competencia_ano) VALUES (3, 1, 2027) RETURNING public_id;
+                """);
+            Assert.Equal(texto, (await Abrir(futuro)).ObservacaoCliente?.Texto);
+
+            using var atualizada = await admin.PutAsJsonAsync(rota, new AtualizarObservacaoClienteRequest("Preferir mensagem."));
+            atualizada.EnsureSuccessStatusCode();
+            var novaObservacao = (await Abrir(negocioIds[1])).ObservacaoCliente!;
+            Assert.Equal("Preferir mensagem.", novaObservacao.Texto);
+            Assert.Equal("Admin Teste", novaObservacao.AtualizadoPor);
+            Assert.True(novaObservacao.AtualizadoEm >= detalhe.ObservacaoCliente.AtualizadoEm);
+            Assert.Equal(1L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.cliente_observacao;"));
+
+            using var limpa = await usuario.PutAsJsonAsync(rota, new AtualizarObservacaoClienteRequest(" \t "));
+            limpa.EnsureSuccessStatusCode();
+            var listaAposLimpeza = (await usuario.GetFromJsonAsync<ContatosPaginadosDto>("/api/contatos"))!;
+            Assert.Null(Assert.Single(listaAposLimpeza.Itens, item => item.ClientePublicId == cliente).ObservacaoCliente);
+            Assert.Null((await usuario.GetFromJsonAsync<ContatoDto>($"/api/contatos/por-cliente/{cliente}"))!.ObservacaoCliente);
+            Assert.Null((await Abrir(futuro)).ObservacaoCliente);
+            Assert.Null((await Abrir(futuro)).Notas);
+            Assert.Equal("Nota da primeira parcela", (await Abrir(negocioIds[0])).Notas);
+            Assert.Equal("Nota da segunda parcela", (await Abrir(negocioIds[1])).Notas);
+            Assert.Equal(0L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.cliente_observacao;"));
         }
         finally
         {
@@ -1018,6 +1144,11 @@ public sealed class EtiquetasNegocioPostgresTests
         builder.Configuration["ConnectionStrings:DefaultConnection"] = conexao;
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<EtiquetasNegocioServico>();
+        builder.Services.AddScoped<ContatosConsulta>();
+        builder.Services.AddScoped<ContatoTelefoneComando>();
+        builder.Services.AddScoped<ContatoEmailComando>();
+        builder.Services.AddScoped<CadastroClienteComando>();
+        builder.Services.AddScoped<ClienteObservacaoComando>();
         builder.Services.AddScoped<NegociosConsulta>();
         builder.Services.AddScoped<NegocioComando>();
         builder.Services.AddScoped<AtividadeTipoServico>();

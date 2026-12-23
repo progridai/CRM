@@ -1,3 +1,5 @@
+import type { ClienteObservacao } from '../../services/contatosService';
+import { ObservacaoDoCliente } from '../Contatos/ObservacaoDoCliente';
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Phone, MessageCircle, Plus, MessageSquare, Loader2, Trash2, ChevronRight, UserRound, ExternalLink } from 'lucide-react';
 import { getWebApoliceClienteUrl } from '../../config/webApolice';
@@ -38,6 +40,7 @@ interface NegocioDetalhesDrawerProps {
   onUpdateEtapa: (negocioPublicId: string, etapaCodigo: string) => Promise<boolean>;
   onAtividadeRegistrada?: () => void;
   onTelefonesAtualizados: () => Promise<void> | void;
+  onObservacaoClienteSalva: (observacao: ClienteObservacao | null) => void;
   onResponsavelAtualizado: () => Promise<void> | void;
 }
 
@@ -95,6 +98,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   onUpdateEtapa,
   onAtividadeRegistrada,
   onTelefonesAtualizados,
+  onObservacaoClienteSalva,
   onResponsavelAtualizado,
 }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
@@ -388,6 +392,11 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
               </div>
             </div>
           </div>
+
+          {activeTab === 'geral' && (
+            <ObservacaoDoCliente key={negocio.clientePublicId} clienteId={negocio.clientePublicId}
+              observacao={negocio.observacaoCliente} onSalvo={onObservacaoClienteSalva} />
+          )}
 
           <div className="w-full border-t border-slate-200 dark:border-slate-700" aria-hidden="true" />
 

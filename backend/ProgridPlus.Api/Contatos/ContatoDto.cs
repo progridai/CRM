@@ -1,8 +1,7 @@
 namespace ProgridPlus.Api.Contatos;
 
 /// <summary>
-/// Representa um cliente (cadastro.cliente → core.pessoa) retornado pelo autocomplete.
-/// Os dados vêm exclusivamente dos schemas core e cadastro (somente leitura).
+/// Representa um cliente do cadastro compartilhado e seus dados exibidos no CRM.
 /// </summary>
 public sealed record ContatoDto(
     Guid   ClientePublicId,    // cadastro.cliente.public_id — identificador preferencial
@@ -16,7 +15,8 @@ public sealed record ContatoDto(
     decimal TotalEmDebito,
     string StatusGeral,
     string StatusCodigo,
-    string? StatusCorHex
+    string? StatusCorHex,
+    ClienteObservacaoDto? ObservacaoCliente = null
 );
 
 public sealed record ContatoTelefoneDto(
