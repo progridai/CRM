@@ -82,7 +82,6 @@ public sealed class ContatosConsulta
             obs.atualizado_em AS ObservacaoAtualizadoEm,
             autor.nome AS ObservacaoAtualizadoPor
         FROM contatos_selecionados contato
-        CROSS JOIN (SELECT COALESCE(@Periodo, {CicloCobranca.AtualSql}) AS periodo) ciclo
         LEFT JOIN crm.cliente_observacao obs ON obs.cliente_id = contato.ClienteId
         LEFT JOIN seguranca.usuario autor ON autor.id = obs.atualizado_por_usuario_id
         LEFT JOIN LATERAL (
@@ -117,7 +116,7 @@ public sealed class ContatosConsulta
             JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
             WHERE n.cliente_id = contato.ClienteId
               AND {NegociosConsulta.ParcelaAbertaVisivelSql}
-              AND {CicloCobranca.NoPeriodoOuSemCiclo("n", "ciclo.periodo")}
+              AND (@Periodo IS NULL OR {CicloCobranca.NoPeriodo("n", "@Periodo")})
         ) totais ON true
         LEFT JOIN LATERAL (
             SELECT
@@ -131,7 +130,7 @@ public sealed class ContatosConsulta
               AND n.ativo = true
               AND n.deleted_at IS NULL
               AND NOT {NegociosConsulta.NegocioOcultoSql}
-              AND {CicloCobranca.NoPeriodoOuSemCiclo("n", "ciclo.periodo")}
+              AND (@Periodo IS NULL OR {CicloCobranca.NoPeriodo("n", "@Periodo")})
             ORDER BY n.created_at DESC, n.id DESC
             LIMIT 1
         ) ultimo_negocio ON true

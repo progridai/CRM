@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Dapper;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -894,8 +895,11 @@ public sealed class EtiquetasNegocioPostgresTests
 
             var contatos = (await usuario.GetFromJsonAsync<ContatosPaginadosDto>("/api/contatos"))!;
             var contato = Assert.Single(contatos.Itens, item => item.ClientePublicId == negocio.ClientePublicId);
-            Assert.Equal(220m, contato.TotalEmDebito);
-            Assert.Equal(2, contato.NegociosEmAberto);
+            Assert.Equal(300m, contato.TotalEmDebito);
+            Assert.Equal(3, contato.NegociosEmAberto);
+            var detalheCompleto = await usuario.GetFromJsonAsync<ContatoDto>(
+                $"/api/contatos/por-cliente/{contato.ClientePublicId}");
+            Assert.Equal(300m, detalheCompleto!.ParcelasAbertas!.Sum(parcela => parcela.Valor));
             var listaAnterior = (await usuario.GetFromJsonAsync<ContatosPaginadosDto>("/api/contatos?mesCobranca=2026-11"))!;
             Assert.Equal(80m, Assert.Single(listaAnterior.Itens, item => item.ClientePublicId == contato.ClientePublicId).TotalEmDebito);
             var detalhe = (await usuario.GetFromJsonAsync<ContatoDto>(
@@ -1322,6 +1326,51 @@ public sealed class EtiquetasNegocioPostgresTests
     }
 
     [EtiquetasPostgresLocalFact]
+    public Task DesempenhoPorUsuarioEResumoUsamOMesDeCobranca() =>
+        ComBancoImportacaoAsync(async (db, config) =>
+        {
+            await db.ExecuteAsync("""
+                INSERT INTO crm.negocio (valor, operador_id, etapa_id, updated_at)
+                VALUES (100, 1, 1, NULL), (80, 1, 2, '2027-01-01'),
+                       (200, 2, 1, NULL), (150, 2, 2, '2026-11-01'),
+                       (900, 1, 2, NULL), (700, 1, 1, NULL);
+                UPDATE crm.negocio SET ocultado_manualmente = true, ocultado_em = now(), ocultado_por = 2
+                WHERE id = 5;
+                INSERT INTO crm.importacao_operacao (ano_cobranca, mes_cobranca, resultado)
+                VALUES (2026, 11, 'SUCESSO'), (2026, 12, 'SUCESSO'), (2026, 12, 'SUCESSO');
+                INSERT INTO crm.importacao_negocio (negocio_id, importacao_operacao_id, encerrado_por_operacao_id, aba, linha)
+                VALUES (1,1,NULL,'A',1), (2,1,NULL,'A',2), (3,2,NULL,'A',3), (4,2,NULL,'A',4),
+                       (4,3,NULL,'A',4), (5,2,NULL,'A',5), (6,2,3,'A',6);
+                """);
+            await using var app = await IniciarAsync(db.ConnectionString);
+            using var usuario = CriarCliente(app, "usuario");
+            const string rota = "/api/users";
+            var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            async Task Verificar(string filtro, long responsavel, decimal valor)
+            {
+                var resposta = await usuario.GetFromJsonAsync<System.Text.Json.JsonElement>(rota + filtro);
+                var itens = resposta.GetProperty("itens").Deserialize<UsuarioListaDto[]>(json)!;
+                var item = Assert.Single(itens, u => u.UsuarioId == responsavel);
+                Assert.Equal(1, item.PosicoesEmAberto);
+                Assert.Equal(1, item.PosicoesRecuperadas);
+                Assert.Equal(valor, item.RecuperadoNoMes);
+                var resumo = resposta.GetProperty("resumo").Deserialize<UsuarioResumoDto>(json);
+                Assert.Equal(new UsuarioResumoDto(1, 1, valor), resumo);
+                Assert.All(itens.Where(u => u.UsuarioId != responsavel), u =>
+                {
+                    Assert.Equal(0, u.PosicoesEmAberto);
+                    Assert.Equal(0, u.PosicoesRecuperadas);
+                    Assert.Equal(0, u.RecuperadoNoMes);
+                });
+            }
+            await Verificar("", 2, 150m);
+            await Verificar("?mesCobranca=2026-12", 2, 150m);
+            await Verificar("?mesCobranca=2026-11", 1, 80m);
+            using var invalido = await usuario.GetAsync(rota + "?mesCobranca=2026-13");
+            Assert.Equal(HttpStatusCode.BadRequest, invalido.StatusCode);
+        });
+
+    [EtiquetasPostgresLocalFact]
     public Task ImportacaoEAtividadesSeparamDezembroDeJaneiro() =>
         ComBancoImportacaoAsync(async (db, config) =>
         {
@@ -1653,6 +1702,7 @@ public sealed class EtiquetasNegocioPostgresTests
         builder.Services.AddScoped<ClienteObservacaoComando>();
         builder.Services.AddScoped<NegociosConsulta>();
         builder.Services.AddScoped<NegocioComando>();
+        builder.Services.AddScoped<SegurancaConsulta>();
         builder.Services.AddScoped<ImportacaoNegociosServico>();
         builder.Services.AddScoped<ImportacaoOperacoesServico>();
         builder.Services.AddScoped<AtividadeTipoServico>();
@@ -1711,7 +1761,7 @@ public sealed class EtiquetasNegocioPostgresTests
         CREATE SCHEMA core;
         CREATE SCHEMA cadastro;
         CREATE SCHEMA crm;
-        CREATE TABLE seguranca.usuario (id bigint PRIMARY KEY, nome text);
+        CREATE TABLE seguranca.usuario (id bigint PRIMARY KEY, nome text, public_id uuid DEFAULT gen_random_uuid(), email text);
         INSERT INTO seguranca.usuario VALUES (1, 'Operadora Teste'), (2, 'Admin Teste');
         CREATE TABLE core.pessoa (id bigint PRIMARY KEY, nome text, data_nascimento date, documento_principal text);
         INSERT INTO core.pessoa VALUES (1, 'Cliente fictício', NULL, NULL);

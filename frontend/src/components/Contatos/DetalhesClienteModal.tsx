@@ -1,5 +1,4 @@
 import { formatCurrency } from '../../utils';
-import { formatarPeriodo } from '../Negocios/negociosIndicators';
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -10,13 +9,11 @@ interface Props {
   contato: ContatoDto;
   nome: string;
   documento: string;
-  mesCobranca?: string;
-  rotuloMes?: string;
   onClose: () => void;
   onObservacaoSalva: (observacao: ClienteObservacao | null) => void;
 }
 
-export function DetalhesClienteModal({ contato, nome, documento, mesCobranca, rotuloMes, onClose, onObservacaoSalva }: Props) {
+export function DetalhesClienteModal({ contato, nome, documento, onClose, onObservacaoSalva }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titulo = useId();
 
@@ -30,11 +27,11 @@ export function DetalhesClienteModal({ contato, nome, documento, mesCobranca, ro
   const [erroParcelas, setErroParcelas] = useState(false);
   useEffect(() => {
     const consulta = new AbortController();
-    obterContatoPorCliente(contato.clientePublicId, consulta.signal, mesCobranca)
+    obterContatoPorCliente(contato.clientePublicId, consulta.signal)
       .then(dados => { if (!consulta.signal.aborted) setParcelas(dados.parcelasAbertas ?? []); })
       .catch(() => { if (!consulta.signal.aborted) setErroParcelas(true); });
     return () => consulta.abort();
-  }, [contato.clientePublicId, mesCobranca]);
+  }, [contato.clientePublicId]);
 
   return createPortal(
     <dialog ref={dialog} aria-labelledby={titulo} onCancel={event => { event.preventDefault(); onClose(); }}
@@ -50,7 +47,6 @@ export function DetalhesClienteModal({ contato, nome, documento, mesCobranca, ro
         </button>
       </header>
       <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
-        {mesCobranca && `${rotuloMes ?? formatarPeriodo(mesCobranca)} · `}
         {contato.negociosEmAberto ?? 0} negócios em aberto · {formatCurrency(contato.totalEmDebito)}
       </p>
       {erroParcelas && <p role="alert" className="mb-3 text-xs text-rose-600">Não foi possível carregar as parcelas em aberto.</p>}

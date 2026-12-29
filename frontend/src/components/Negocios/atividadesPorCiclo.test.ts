@@ -4,7 +4,7 @@ import type { AtividadeCiclo, NegocioDto } from '../../services/negociosService'
 import { agruparAtividadesPorCiclo, cicloAnterior, resumirContagemAtividades } from './atividadesPorCiclo.ts';
 import { parametrosCarteira, resolverFiltrosNegocios, resolverMesCobranca } from './negociosIndicators.ts';
 
-test('Negócios e Contatos começam no ciclo mais recente e enviam o mês anterior quando escolhido', () => {
+test('Negócios e Usuários começam no ciclo mais recente e enviam o mês anterior quando escolhido', () => {
   const meses = ['2026-12', '2026-11'];
   assert.equal(resolverMesCobranca(meses), '2026-12');
   assert.equal(resolverMesCobranca(meses, '2026-11'), '2026-11');

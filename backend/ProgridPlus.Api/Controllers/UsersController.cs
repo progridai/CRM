@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Seguranca;
+using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.Controllers;
 
@@ -27,9 +28,13 @@ public class UsersController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> Listar(
         [FromQuery] string busca = "",
-        CancellationToken ct    = default)
+        CancellationToken ct    = default,
+        [FromQuery] string? mesCobranca = null)
     {
-        var todosUsuarios = await _seguranca.ListarUsuariosAsync(ct);
+        if (!CicloCobranca.TentarLerMes(mesCobranca, out var periodo))
+            return BadRequest(new { message = "Informe o mês de cobrança no formato AAAA-MM." });
+
+        var todosUsuarios = await _seguranca.ListarUsuariosAsync(ct, periodo);
         busca = (busca ?? string.Empty).Trim();
 
         IReadOnlyList<UsuarioListaDto> usuarios = string.IsNullOrEmpty(busca)

@@ -457,8 +457,6 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
           {activeTab === 'negocios' && (
             <NegociosDoCliente
               meses={meses}
-              fechamentos={fechamentos}
-              mesMaisRecente={mesMaisRecente}
               mes={mesCarteira}
               onMesChange={onMesCobrancaChange}
               negocios={negociosDoPeriodo}

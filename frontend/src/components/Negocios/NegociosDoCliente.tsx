@@ -1,12 +1,9 @@
-import { rotuloMesCobranca, type FechamentoCobranca } from './fechamentoCobranca';
 import type { EtapaDto, NegocioDto } from '../../services/negociosService';
 import { formatCurrency } from '../../utils';
 import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
 
 interface NegociosDoClienteProps {
   meses: string[];
-  fechamentos?: FechamentoCobranca[];
-  mesMaisRecente?: string;
   mes: string | undefined;
   onMesChange: (mes: string) => void;
   negocios: NegocioDto[];
@@ -16,7 +13,7 @@ interface NegociosDoClienteProps {
 }
 
 export function NegociosDoCliente({
-  meses, mes, fechamentos, mesMaisRecente, onMesChange, negocios, etapasPorCodigo, quantidadeEmAberto, totalEmAberto,
+  meses, mes, onMesChange, negocios, etapasPorCodigo, quantidadeEmAberto, totalEmAberto,
 }: NegociosDoClienteProps) {
   if (!mes) {
     return <p className="rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
@@ -36,11 +33,11 @@ export function NegociosDoCliente({
             Mês de cobrança
             <select value={mes} onChange={event => onMesChange(event.target.value)}
               className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-              {meses.map(periodo => <option key={periodo} value={periodo}>{rotuloMesCobranca(periodo, fechamentos, mesMaisRecente)}</option>)}
+              {meses.map(periodo => <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>)}
             </select>
           </label>
         ) : (
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">Mês de cobrança · {rotuloMesCobranca(mes, fechamentos, mesMaisRecente)}</span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">Mês de cobrança · {formatarPeriodo(mes)}</span>
         )}
       </div>
 

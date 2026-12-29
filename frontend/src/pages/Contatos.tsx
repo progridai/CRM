@@ -1,12 +1,8 @@
-import { rotuloMesCobranca, type FechamentoCobranca } from '../components/Negocios/fechamentoCobranca';
-import { listarMesesCobrancaNegocios } from '../services/negociosService';
-import { resolverMesCobranca } from '../components/Negocios/negociosIndicators';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, User, Phone, FileText, Loader2, AlertCircle, RefreshCw, ExternalLink, Plus, X } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { listarContatos } from '../services/contatosService';
 import type { ContatoDto } from '../services/contatosService';
-import { formatCurrency } from '../utils';
 import { DetalhesClienteModal } from '../components/Contatos/DetalhesClienteModal';
 import { NovoClienteModal } from '../components/Contatos/NovoClienteModal';
 import { TelefoneDoCliente } from '../components/Contatos/TelefoneDoCliente';
@@ -68,25 +64,6 @@ export const ContatosPage: React.FC = () => {
   const [contatos, setContatos]     = useState<ContatoDto[]>([]);
   const [total, setTotal]           = useState(0);
   const [pagina, setPagina]         = useState(1);
-  const [fechamentos, setFechamentos] = useState<FechamentoCobranca[]>([]);
-  const [meses, setMeses] = useState<string[]>();
-  const [mesSolicitado, setMesSolicitado] = useState<string>();
-  const [erroMeses, setErroMeses] = useState(false);
-  const mesCobranca = resolverMesCobranca(meses ?? [], mesSolicitado);
-  useEffect(() => {
-    const consulta = new AbortController();
-    listarMesesCobrancaNegocios(consulta.signal)
-      .then(({ meses, fechamentos }) => {
-        if (consulta.signal.aborted) return;
-        setMeses(meses);
-        setFechamentos(fechamentos ?? []);
-      })
-      .catch(() => {
-        if (!consulta.signal.aborted) { setErroMeses(true); setMeses([]); }
-      });
-    return () => consulta.abort();
-  }, []);
-
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro]             = useState<string | null>(null);
   const [novoClienteAberto, setNovoClienteAberto] = useState(false);
@@ -125,14 +102,13 @@ export const ContatosPage: React.FC = () => {
   // ── Carregamento ─────────────────────────────────────────────────────────
   const consultaContatos = useRef<AbortController | null>(null);
   const carregar = useCallback(async () => {
-    if (!meses) return;
     consultaContatos.current?.abort();
     const consulta = new AbortController();
     consultaContatos.current = consulta;
     setCarregando(true);
     setErro(null);
     try {
-      const resultado = await listarContatos(busca, pagina, TAMANHO_PAGINA, consulta.signal, mesCobranca);
+      const resultado = await listarContatos(busca, pagina, TAMANHO_PAGINA, consulta.signal);
       if (consulta.signal.aborted) return;
       setContatos(resultado.itens);
       setTotal(resultado.total);
@@ -141,7 +117,7 @@ export const ContatosPage: React.FC = () => {
     } finally {
       if (!consulta.signal.aborted) setCarregando(false);
     }
-  }, [busca, pagina, meses, mesCobranca]);
+  }, [busca, pagina]);
 
   useEffect(() => { void carregar(); return () => consultaContatos.current?.abort(); }, [carregar]);
 
@@ -181,15 +157,6 @@ export const ContatosPage: React.FC = () => {
                        outline-none focus:border-indigo-500 shadow-2xs transition-colors"
           />
         </div>
-        <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-2 text-xs dark:border-slate-700">
-          Mês de Cobrança
-          <select value={mesCobranca ?? ''} disabled={!meses || !meses.length}
-            onChange={event => { setMesSolicitado(event.target.value); setPagina(1); }}
-            className="bg-transparent font-semibold dark:[color-scheme:dark]">
-            {!mesCobranca && <option value="">{erroMeses ? 'Catálogo indisponível' : meses ? 'Sem mês de cobrança' : 'Carregando…'}</option>}
-            {meses?.map(mes => <option key={mes} value={mes}>{rotuloMesCobranca(mes, fechamentos, meses[0])}</option>)}
-          </select>
-        </label>
         <button type="button" onClick={() => setNovoClienteAberto(true)}
           className="inline-flex h-9 shrink-0 items-center gap-2 rounded-xl bg-indigo-600 px-3 text-sm font-semibold text-white hover:bg-indigo-700">
           <Plus aria-hidden="true" className="size-4" /> Novo cliente
@@ -256,14 +223,13 @@ export const ContatosPage: React.FC = () => {
                 </th>
                 <th className="px-3 py-2">Origem</th>
                 <th className="px-3 py-2">Status Geral</th>
-                <th className="px-3 py-2">Total em Débito</th>
                 <th className="px-3 py-2 text-left whitespace-nowrap">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {contatos.length === 0 ? (
                 <tr>
-                    <td colSpan={7} className="py-16 text-center text-sm text-slate-400 dark:text-slate-500">
+                    <td colSpan={6} className="py-16 text-center text-sm text-slate-400 dark:text-slate-500">
                     {busca
                       ? `Nenhum contato encontrado para "${busca}".`
                       : 'Nenhum contato cadastrado.'}
@@ -347,14 +313,6 @@ export const ContatosPage: React.FC = () => {
                       )}
                     </td>
 
-                    {/* Negócios em aberto no ciclo selecionado */}
-                    <td className="px-3 py-2 font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                      {formatCurrency(c.totalEmDebito ?? 0)}
-                      <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">
-                        {c.negociosEmAberto ?? 0} em aberto
-                      </span>
-                    </td>
-
                     {/* Ações externas */}
                     <td className="px-3 py-2">
                       <div className="flex flex-wrap items-center justify-start gap-2">
@@ -427,8 +385,7 @@ export const ContatosPage: React.FC = () => {
 
       {contatoDetalhes && (
         <DetalhesClienteModal key={contatoDetalhes.clientePublicId} contato={contatoDetalhes}
-          rotuloMes={mesCobranca && rotuloMesCobranca(mesCobranca, fechamentos, meses?.[0])}
-          mesCobranca={mesCobranca} nome={formatNome(contatoDetalhes.nome)} documento={formatDocumento(contatoDetalhes.documento, contatoDetalhes.tipoPessoa)}
+          nome={formatNome(contatoDetalhes.nome)} documento={formatDocumento(contatoDetalhes.documento, contatoDetalhes.tipoPessoa)}
           onClose={() => setClienteDetalhesId(undefined)}
           onObservacaoSalva={observacaoCliente => setContatos(atuais => atuais.map(contato =>
             contato.clientePublicId === contatoDetalhes.clientePublicId ? { ...contato, observacaoCliente } : contato))}

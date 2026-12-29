@@ -14,6 +14,8 @@ import { useNavigate } from 'react-router-dom';
 import { ErroRequisicaoAviso } from '../components/Erros/ErroRequisicaoAviso';
 import { detalharErroRequisicao, type ErroRequisicao } from '../components/Erros/erroRequisicao';
 import { listarUsuarios } from '../services/usuariosService';
+import { listarMesesCobrancaNegocios } from '../services/negociosService';
+import { formatarPeriodo, resolverMesCobranca } from '../components/Negocios/negociosIndicators';
 import type { UsuarioDto, UsuarioResumoDto } from '../services/usuariosService';
 import { formatCurrency } from '../utils';
 import { getWebApoliceNovoUsuarioUrl, getWebApoliceUsuarioUrl } from '../config/webApolice';
@@ -50,7 +52,11 @@ export const UsuariosPage: React.FC = () => {
   const [buscaInput, setBuscaInput] = useState('');
   const [usuarios, setUsuarios]     = useState<UsuarioDto[]>([]);
   const [total, setTotal]           = useState(0);
-  const [carregando, setCarregando] = useState(false);
+  const [carregando, setCarregando] = useState(true);
+  const [meses, setMeses] = useState<string[]>();
+  const [mesEscolhido, setMesEscolhido] = useState<string>();
+  const mesCobranca = resolverMesCobranca(meses ?? [], mesEscolhido);
+  const consultaAtual = useRef<AbortController | null>(null);
   const [erro, setErro]             = useState<ErroRequisicao | null>(null);
   const [resumo, setResumo] = useState<UsuarioResumoDto>({
     posicoesEmAberto: 0,
@@ -70,10 +76,21 @@ export const UsuariosPage: React.FC = () => {
   };
 
   const carregar = useCallback(async () => {
+    consultaAtual.current?.abort();
+    const consulta = new AbortController();
+    consultaAtual.current = consulta;
     setCarregando(true);
     setErro(null);
+    let carregandoCatalogo = false;
     try {
-      const resultado = await listarUsuarios(busca);
+      if (!meses) {
+        const catalogo = await listarMesesCobrancaNegocios(consulta.signal);
+        carregandoCatalogo = true;
+        if (!consulta.signal.aborted) setMeses(catalogo.meses);
+        return;
+      }
+      const resultado = await listarUsuarios(busca, mesCobranca, consulta.signal);
+      if (consulta.signal.aborted) return;
       setUsuarios(resultado.itens);
       setTotal(resultado.total);
       setResumo(resultado.resumo ?? {
@@ -82,13 +99,18 @@ export const UsuariosPage: React.FC = () => {
         recuperadoNoMes: 0,
       });
     } catch (falha) {
-      setErro(detalharErroRequisicao(falha, 'Não foi possível carregar os usuários.', '/api/users', 'GET'));
+      if (consulta.signal.aborted) return;
+      setErro(detalharErroRequisicao(falha, 'Não foi possível carregar os usuários.',
+        meses ? '/api/users' : '/api/negocios/meses-cobranca', 'GET'));
     } finally {
-      setCarregando(false);
+      if (!consulta.signal.aborted && !carregandoCatalogo) setCarregando(false);
     }
-  }, [busca]);
+  }, [busca, meses, mesCobranca]);
 
-  useEffect(() => { carregar(); }, [carregar]);
+  useEffect(() => {
+    void carregar();
+    return () => consultaAtual.current?.abort();
+  }, [carregar]);
 
   return (
     <div className="flex flex-col gap-6 max-w-6xl mx-auto">
@@ -147,7 +169,7 @@ export const UsuariosPage: React.FC = () => {
               Posições em aberto
             </span>
             <span className="font-display text-2xl font-extrabold text-amber-600 dark:text-amber-400">
-              {resumo.posicoesEmAberto}
+              {carregando || erro ? '…' : resumo.posicoesEmAberto}
             </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5 font-medium">
               Em andamento
@@ -165,7 +187,7 @@ export const UsuariosPage: React.FC = () => {
               Posições recuperadas
             </span>
             <span className="font-display text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">
-              {resumo.posicoesRecuperadas}
+              {carregando || erro ? '…' : resumo.posicoesRecuperadas}
             </span>
             <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block mt-0.5 font-medium">
               Acordos quitados
@@ -183,7 +205,7 @@ export const UsuariosPage: React.FC = () => {
               Recuperado no mês
             </span>
             <span className="font-display text-xl font-extrabold text-indigo-600 dark:text-indigo-400">
-              {formatCurrency(resumo.recuperadoNoMes)}
+              {carregando || erro ? '…' : formatCurrency(resumo.recuperadoNoMes)}
             </span>
             <span className="text-[11px] text-slate-500 dark:text-slate-400 block mt-0.5 font-medium">
               Volume conciliado
@@ -212,11 +234,20 @@ export const UsuariosPage: React.FC = () => {
       {/* ── Tabela ── */}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs overflow-hidden">
         {/* Cabeçalho da tabela */}
-        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex flex-wrap items-center gap-3">
           <h2 className="font-display text-sm font-bold text-slate-800 dark:text-slate-200">
             Desempenho por Usuário
           </h2>
-          <span className="text-xs text-slate-400 dark:text-slate-500">
+          <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+            Mês de Cobrança
+            <select className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-semibold dark:border-slate-700 dark:bg-slate-900"
+              value={mesCobranca ?? ''} disabled={!meses?.length}
+              onChange={event => { setCarregando(true); setMesEscolhido(event.target.value); }}>
+              {!mesCobranca && <option value="">{meses ? 'Sem mês de cobrança' : erro ? 'Indisponível' : 'Carregando…'}</option>}
+              {meses?.map(mes => <option value={mes} key={mes}>{formatarPeriodo(mes)}</option>)}
+            </select>
+          </label>
+          <span className="ml-auto text-xs text-slate-400 dark:text-slate-500">
             {carregando ? '…' : `${usuarios.length} ${usuarios.length === 1 ? 'usuário' : 'usuários'}`}
           </span>
         </div>

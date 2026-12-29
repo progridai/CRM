@@ -1,6 +1,6 @@
+import { formatarPeriodo } from './negociosIndicators';
 import { Loader2, Search, Send } from 'lucide-react';
 import type { useSelecaoNegociosDisparo } from '../../hooks/useSelecaoNegociosDisparo';
-import { rotuloMesCobranca, type FechamentoCobranca } from './fechamentoCobranca';
 
 import { NegociosOriginFilter } from './NegociosOriginFilter';
 import { formatarCompetenciasDisparo } from './gruposDisparo';
@@ -9,13 +9,12 @@ interface SelecaoNegociosDisparoProps {
   selecao: ReturnType<typeof useSelecaoNegociosDisparo>;
   onReview: (ids: string[]) => void;
   limite?: number;
-  fechamentos?: FechamentoCobranca[];
   apenasMesAtual?: boolean;
   bloquearRevisao?: boolean;
   carregando?: boolean;
 }
 
-export function SelecaoNegociosDisparo({ selecao, onReview, limite, fechamentos, apenasMesAtual, bloquearRevisao, carregando: carregandoLista }: SelecaoNegociosDisparoProps) {
+export function SelecaoNegociosDisparo({ selecao, onReview, limite, apenasMesAtual, bloquearRevisao, carregando: carregandoLista }: SelecaoNegociosDisparoProps) {
   const {
     etapas, chavesSelecionadas, gruposSelecionados, selectedIdsParaDisparo, mesCobranca, mesesCobranca, changeMesCobranca,
     search, setSearch, stage, changeStage, operator, operators, changeOperator, stageCounts, totalNoRecorte,
@@ -42,7 +41,7 @@ export function SelecaoNegociosDisparo({ selecao, onReview, limite, fechamentos,
           {(!apenasMesAtual || !mesesCobranca.length) && <option value="">Todos os meses de cobrança</option>}
           {mesesCobranca.map((periodo) => (
             <option key={periodo} value={periodo} disabled={apenasMesAtual && periodo !== mesesCobranca[0]}>
-              {rotuloMesCobranca(periodo, fechamentos, mesesCobranca[0])}
+              {formatarPeriodo(periodo)}
             </option>
           ))}
         </select>

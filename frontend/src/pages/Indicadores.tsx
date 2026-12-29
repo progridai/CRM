@@ -1,4 +1,4 @@
-import { rotuloMesCobranca } from '../components/Negocios/fechamentoCobranca';
+import { formatarPeriodo } from '../components/Negocios/negociosIndicators';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BarChart3, CircleHelp, Download, SlidersHorizontal, Target, X } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
@@ -287,9 +287,9 @@ export function IndicadoresPage() {
               aria-label="Mês de Cobrança" value={mesSelecionado} onChange={e => selecionarMes(e.target.value)} disabled={!opcoes}>
               {!mesSelecionado && <option value="" disabled>Carregando…</option>}
               <option value="Todos">Todos</option>
-              {opcoes?.mesesCobranca.map(mes => <option key={mes} value={mes}>{rotuloMesCobranca(mes, opcoes.fechamentos, opcoes.mesesCobranca[0])}</option>)}
+              {opcoes?.mesesCobranca.map(mes => <option key={mes} value={mes}>{formatarPeriodo(mes)}</option>)}
               {mesSelecionado && mesSelecionado !== 'Todos' && !opcoes?.mesesCobranca.includes(mesSelecionado) &&
-                <option value={mesSelecionado}>{rotuloMesCobranca(mesSelecionado, opcoes?.fechamentos, opcoes?.mesesCobranca[0])}</option>}
+                <option value={mesSelecionado}>{formatarPeriodo(mesSelecionado)}</option>}
             </select>
           </label>
           <button type="button" className={`${botao} h-8 px-2.5 py-1 text-xs aria-expanded:border-indigo-300 aria-expanded:text-indigo-700 dark:aria-expanded:border-indigo-800 dark:aria-expanded:text-indigo-300`}

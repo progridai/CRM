@@ -254,7 +254,6 @@ export const NegociosPage: React.FC = () => {
         etapas={etapas}
         filters={filters}
         mesesCobranca={catalogoMeses ?? []}
-        fechamentos={fechamentos}
         estadoMeses={catalogoMeses ? 'pronto' : erroMeses ? 'erro' : 'carregando'}
         onFiltersChange={alteracoes => setFiltrosEscolhidos(atuais => ({ ...atuais, ...alteracoes }))}
         onLimparFiltros={() => setFiltrosEscolhidos({})}

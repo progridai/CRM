@@ -1,4 +1,5 @@
 using Dapper;
+using ProgridPlus.Api.Negocios;
 using Npgsql;
 
 namespace ProgridPlus.Api.Seguranca;
@@ -136,17 +137,8 @@ public sealed class SegurancaConsulta
         WHERE u.keycloak_sub = @sub;
         """;
 
-    private const string QueryListarUsuarios = """
-        WITH ultima_recuperacao AS (
-            SELECT
-                h.negocio_id,
-                MAX(h.ocorrido_em) AS recuperado_em
-            FROM crm.negocio_historico h
-            INNER JOIN crm.negocio_etapa etapa_historico
-                ON etapa_historico.id = h.etapa_nova_id
-               AND etapa_historico.classificacao = 'fechada_positiva'
-            GROUP BY h.negocio_id
-        )
+    private static readonly string QueryListarUsuarios = $"""
+        WITH ciclo AS (SELECT COALESCE(@Periodo, {CicloCobranca.AtualSql}) AS periodo)
         SELECT
             u.id                    AS UsuarioId,
             u.public_id             AS UsuarioPublicId,
@@ -162,25 +154,19 @@ public sealed class SegurancaConsulta
             COALESCE(
                 SUM(n.valor) FILTER (
                     WHERE etapa_atual.classificacao = 'fechada_positiva'
-                      AND DATE_TRUNC(
-                            'month',
-                            COALESCE(ur.recuperado_em, n.updated_at) AT TIME ZONE 'America/Sao_Paulo'
-                          ) = DATE_TRUNC(
-                            'month',
-                            CURRENT_TIMESTAMP AT TIME ZONE 'America/Sao_Paulo'
-                          )
                 ),
                 0
             ) AS RecuperadoNoMes
         FROM seguranca.usuario u
+        CROSS JOIN ciclo
         LEFT JOIN crm.negocio n
             ON n.operador_id = u.id
            AND n.ativo = true
            AND n.deleted_at IS NULL
+           AND NOT {NegociosConsulta.NegocioOcultoSql}
+           AND {CicloCobranca.NoPeriodoOuSemCiclo("n", "ciclo.periodo")}
         LEFT JOIN crm.negocio_etapa etapa_atual
             ON etapa_atual.id = n.etapa_id
-        LEFT JOIN ultima_recuperacao ur
-            ON ur.negocio_id = n.id
         WHERE u.ativo = true
         GROUP BY u.id, u.public_id, u.nome, u.username, u.email
         ORDER BY u.nome;
@@ -191,11 +177,11 @@ public sealed class SegurancaConsulta
     /// Somente leitura — o CRM nunca altera seguranca.*.
     /// </summary>
     public async Task<IReadOnlyList<UsuarioListaDto>> ListarUsuariosAsync(
-        CancellationToken ct = default)
+        CancellationToken ct = default, DateOnly? mesCobranca = null)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
         var rows = await conn.QueryAsync<UsuarioListaDto>(
-            new CommandDefinition(QueryListarUsuarios, cancellationToken: ct));
+            new CommandDefinition(QueryListarUsuarios, new { Periodo = CicloCobranca.Numero(mesCobranca) }, cancellationToken: ct));
         return rows.AsList();
     }
 

@@ -34,9 +34,12 @@ export interface UsuariosResponseDto {
 
 export async function listarUsuarios(
   busca = '',
+  mesCobranca?: string,
+  signal?: AbortSignal,
 ): Promise<UsuariosResponseDto> {
   const params = new URLSearchParams({ busca });
-  const { data } = await api.get<UsuariosResponseDto>(`/api/users?${params}`);
+  if (mesCobranca) params.set('mesCobranca', mesCobranca);
+  const { data } = await api.get<UsuariosResponseDto>(`/api/users?${params}`, { signal });
   return data;
 }
 
