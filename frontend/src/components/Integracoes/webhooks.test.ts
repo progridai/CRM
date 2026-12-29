@@ -33,6 +33,7 @@ test('aba Webhooks, documentação e rotas administrativas', async t => {
     const { IntegracoesPage } = await server.ssrLoadModule('/src/pages/Integracoes.tsx');
     const { definirAdmin } = await server.ssrLoadModule('virtual:perfil-webhooks');
     const { WebhooksConfiguracao } = await server.ssrLoadModule('/src/components/Integracoes/WebhooksConfiguracao.tsx');
+    const { copiarPromptWebhookClientes } = await server.ssrLoadModule('/src/components/Integracoes/promptWebhookClientes.ts');
     const { api, setTokenProvider } = await server.ssrLoadModule('/src/services/api.ts');
     const servico = await server.ssrLoadModule('/src/services/webhooksService.ts');
 
@@ -56,6 +57,7 @@ test('aba Webhooks, documentação e rotas administrativas', async t => {
         assert.match(html, /Authorization: Bearer &lt;seu-token&gt;/);
         assert.match(html, /Um cliente[\s\S]*&quot;tipoPessoa&quot;[\s\S]*Lote de clientes[\s\S]*&quot;clientes&quot;/);
         assert.match(html, /Copiar endereço/);
+        assert.match(html, /Copiar prompt para IA/);
         assert.match(html, /Nome do serviço[\s\S]*Gerar token/);
         assert.doesNotMatch(html, /Copiar token/);
       } finally {
@@ -88,6 +90,35 @@ test('aba Webhooks, documentação e rotas administrativas', async t => {
         { metodo: 'post', url: '/api/integracoes/webhooks/tokens', dados: { nome: credencial.nome } },
         { metodo: 'delete', url: '/api/integracoes/webhooks/tokens/id-teste', dados: undefined },
       ]);
+    });
+
+    await t.test('copia o contrato para o ambiente atual sem token emitido, sessão ou credenciais da URL', async () => {
+      const tokenEmitido = 'segredo-ficticio';
+      const sessao = 'sessao-ficticia';
+      const credencial = 'credencial-ficticia-da-url';
+      api.defaults.baseURL = `https://usuario:${credencial}@api.homologacao.test/gateway/`;
+      api.defaults.params = { token: tokenEmitido, sessao };
+      const pagina = 'https://crm.homologacao.test/integracoes';
+      const endereco = servico.enderecoWebhookClientes(pagina);
+      assert.equal(endereco, 'https://api.homologacao.test/gateway/api/webhooks/clientes');
+
+      let copiado = '';
+      await copiarPromptWebhookClientes(endereco, {
+        writeText: async (texto: string) => { copiado = texto; },
+      });
+      assert.ok(copiado.includes(`POST ${endereco}`));
+      assert.match(copiado, /Content-Type: application\/json/);
+      assert.match(copiado, /X-Webhook-Token: <seu-token>/);
+      assert.match(copiado, /Authorization: Bearer <seu-token>/);
+      assert.match(copiado, /ja_existente e não atualiza os dados/);
+      assert.match(copiado, /não há limite explícito/i);
+      assert.match(copiado, /"clientes": \[/);
+      assert.match(copiado, /traceId/);
+      for (const segredo of [tokenEmitido, sessao, credencial]) {
+        assert.ok(!copiado.includes(segredo));
+      }
+      delete api.defaults.baseURL;
+      delete api.defaults.params;
     });
   } finally {
     await server.close();

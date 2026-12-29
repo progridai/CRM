@@ -21,7 +21,12 @@ export interface WebhookTokenCriado {
 }
 
 export function enderecoWebhookClientes(pagina: string) {
-  return new URL(api.getUri({ url: ROTA_WEBHOOK_CLIENTES }), pagina).href;
+  const endereco = new URL(api.getUri({ url: ROTA_WEBHOOK_CLIENTES }), pagina);
+  endereco.username = '';
+  endereco.password = '';
+  endereco.search = '';
+  endereco.hash = '';
+  return endereco.href;
 }
 
 export async function listarTokensWebhook(signal?: AbortSignal) {

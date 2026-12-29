@@ -393,11 +393,6 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
             </div>
           </div>
 
-          {activeTab === 'geral' && (
-            <ObservacaoDoCliente key={negocio.clientePublicId} clienteId={negocio.clientePublicId}
-              observacao={negocio.observacaoCliente} onSalvo={onObservacaoClienteSalva} />
-          )}
-
           <div className="w-full border-t border-slate-200 dark:border-slate-700" aria-hidden="true" />
 
           <div role="tablist" aria-label="Seções da ficha do cliente" className="flex flex-wrap gap-2">
@@ -463,139 +458,151 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
           
           {activeTab === 'geral' && (
             <div className="flex flex-col gap-6">
-            {/* Resumo Cadastral Grid */}
-            <section className="flex flex-col gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Dados Operacionais
-              </span>
+              <section aria-labelledby="dados-cliente-ficha" className="flex flex-col gap-2">
+                <h3 id="dados-cliente-ficha" className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Dados do cliente
+                </h3>
 
-              <div className="grid grid-cols-2 gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800">
-                
-                <TelefoneDoCliente
-                  key={`telefone-${negocio.clientePublicId}`}
-                  clientePublicId={negocio.clientePublicId}
-                  telefone={negocio.telefonePrincipal}
-                  whatsAppHabilitado={!negocio.oculto}
-                  onSaved={onTelefonesAtualizados}
-                />
+                <div className="grid grid-cols-2 gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800">
 
-                {/* Documento */}
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Documento (CPF/CNPJ)</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="font-mono text-xs font-medium text-slate-800 dark:text-slate-200">
-                      {negocio.documento || '—'}
-                    </span>
+                  <TelefoneDoCliente
+                    key={`telefone-${negocio.clientePublicId}`}
+                    clientePublicId={negocio.clientePublicId}
+                    telefone={negocio.telefonePrincipal}
+                    whatsAppHabilitado={!negocio.oculto}
+                    onSaved={onTelefonesAtualizados}
+                  />
+
+                  {/* Documento */}
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Documento (CPF/CNPJ)</span>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="font-mono text-xs font-medium text-slate-800 dark:text-slate-200">
+                        {negocio.documento || '—'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <EmailPrincipal key={`email-${negocio.clientePublicId}`} clienteId={negocio.clientePublicId}
+                    email={negocio.emailPrincipal} onSaved={onTelefonesAtualizados} />
+
+                  <div className="col-span-2">
+                    <ObservacaoDoCliente key={negocio.clientePublicId} clienteId={negocio.clientePublicId}
+                      observacao={negocio.observacaoCliente} onSalvo={onObservacaoClienteSalva} />
                   </div>
                 </div>
+              </section>
 
-                <EmailPrincipal key={`email-${negocio.clientePublicId}`} clienteId={negocio.clientePublicId}
-                  email={negocio.emailPrincipal} onSaved={onTelefonesAtualizados} />
+              <section aria-labelledby="dados-negocio-ficha" className="flex flex-col gap-2">
+                <h3 id="dados-negocio-ficha" className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Dados do negócio
+                </h3>
+                <div className="grid grid-cols-2 gap-3 bg-slate-50/80 dark:bg-slate-800/40 p-4 rounded-xl border border-slate-200/60 dark:border-slate-800">
 
-                <div className="col-span-2 flex items-center gap-2">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Etiqueta</span>
-                  <BotaoEtiquetaNegocio etiqueta={negocio.etiqueta} rotulo="Gerenciar etiqueta do negócio"
-                    aoClicar={() => onGerenciarEtiqueta(negocio)} />
-                </div>
+                  <div className="col-span-2 flex items-center gap-2">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Etiqueta</span>
+                    <BotaoEtiquetaNegocio etiqueta={negocio.etiqueta} rotulo="Gerenciar etiqueta do negócio"
+                      aoClicar={() => onGerenciarEtiqueta(negocio)} />
+                  </div>
 
-                {/* Matrícula */}
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Matrícula</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      {negocio.referencia || '—'}
+                  {/* Matrícula */}
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Matrícula</span>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        {negocio.referencia || '—'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Competência */}
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Competência</span>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                        {formatarPeriodo(getCompetenceValue(negocio))}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Meses de cobrança</span>
+                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                      {negocio.mesesCobranca.map(formatarPeriodo).join(', ') ||
+                        (negocio.oculto ? 'Sem cargas ativas' : 'Sem vínculos com cargas')}
                     </span>
                   </div>
-                </div>
 
-                {/* Competência */}
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Competência</span>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                      {formatarPeriodo(getCompetenceValue(negocio))}
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Idade</span>
+                    <span className="mt-0.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                      {negocio.idadeCliente == null ? 'Não informado' : `${negocio.idadeCliente} ${negocio.idadeCliente === 1 ? 'ano' : 'anos'}`}
                     </span>
                   </div>
-                </div>
 
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Meses de cobrança</span>
-                  <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                    {negocio.mesesCobranca.map(formatarPeriodo).join(', ') ||
-                      (negocio.oculto ? 'Sem cargas ativas' : 'Sem vínculos com cargas')}
-                  </span>
-                </div>
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
+                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                      {negocio.dataVencimento ? formatarData(negocio.dataVencimento) : '—'}
+                    </span>
+                  </div>
 
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Idade</span>
-                  <span className="mt-0.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                    {negocio.idadeCliente == null ? 'Não informado' : `${negocio.idadeCliente} ${negocio.idadeCliente === 1 ? 'ano' : 'anos'}`}
-                  </span>
-                </div>
-
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Data de Vencimento</span>
-                  <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                    {negocio.dataVencimento ? formatarData(negocio.dataVencimento) : '—'}
-                  </span>
-                </div>
-
-                <ResponsavelAtualNegocio
-                  key={`responsavel-${negocio.publicId}`}
-                  negocio={negocio}
-                  podeAlterar={user?.isAdmin === true}
-                  onAtualizado={recarregarNegocioEHistorico}
-                />
-
-                <div className="flex flex-col">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">Data fim da cobrança</span>
-                  <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                    {negocio.dataFimCobranca ? formatarData(negocio.dataFimCobranca) : '—'}
-                  </span>
-                </div>
-
-                {acaoOcultacao && (
-                  <ControleOcultacaoNegocio
+                  <ResponsavelAtualNegocio
+                    key={`responsavel-${negocio.publicId}`}
                     negocio={negocio}
-                    negociosAtivos={negociosAtivosCliente}
-                    acao={acaoOcultacao}
+                    podeAlterar={user?.isAdmin === true}
                     onAtualizado={recarregarNegocioEHistorico}
                   />
-                )}
 
-                <OrigemDoNegocio
-                  key={`origem-${negocio.publicId}`}
-                  negocio={negocio}
-                  podeAlterar={user?.isAdmin === true}
-                  onAtualizado={recarregarNegocioEHistorico}
-                />
+                  <div className="flex flex-col">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Data fim da cobrança</span>
+                    <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
+                      {negocio.dataFimCobranca ? formatarData(negocio.dataFimCobranca) : '—'}
+                    </span>
+                  </div>
 
-                {/* Mudar Etapa do Pipeline */}
-                <label className="flex flex-col col-span-2 mt-2">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">Mudar Etapa do Pipeline</span>
-                  <select
-                    aria-label="Alterar etapa do pipeline"
-                    value={negocio.etapaCodigo}
-                    onChange={(event) => void alterarEtapa(event.target.value)}
-                    disabled={salvandoEtapa || etapas.length === 0}
-                    className="w-full h-9 px-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-80"
-                  >
-                    {!etapaAtual && <option value={negocio.etapaCodigo} disabled>Etapa atual indisponível</option>}
-                    {etapas.map(etapa => <option key={etapa.publicId} value={etapa.codigo}>{etapa.nome}</option>)}
-                  </select>
-                  {salvandoEtapa && <span role="status" className="mt-1 text-xs text-slate-500 dark:text-slate-400">Salvando etapa…</span>}
-                  {erroEtapa && <span role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">Não foi possível mover o negócio.</span>}
-                </label>
+                  {acaoOcultacao && (
+                    <ControleOcultacaoNegocio
+                      negocio={negocio}
+                      negociosAtivos={negociosAtivosCliente}
+                      acao={acaoOcultacao}
+                      onAtualizado={recarregarNegocioEHistorico}
+                    />
+                  )}
 
-                <ObservacoesDoNegocio
-                  key={`observacoes-${negocio.publicId}`}
-                  negocio={negocio}
-                  onAtualizado={recarregarNegocioEHistorico}
-                />
+                  <OrigemDoNegocio
+                    key={`origem-${negocio.publicId}`}
+                    negocio={negocio}
+                    podeAlterar={user?.isAdmin === true}
+                    onAtualizado={recarregarNegocioEHistorico}
+                  />
 
-              </div>
-            </section>
-          </div>
+                  {/* Mudar Etapa do Pipeline */}
+                  <label className="flex flex-col col-span-2 mt-2">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 mb-1">Mudar Etapa do Pipeline</span>
+                    <select
+                      aria-label="Alterar etapa do pipeline"
+                      value={negocio.etapaCodigo}
+                      onChange={(event) => void alterarEtapa(event.target.value)}
+                      disabled={salvandoEtapa || etapas.length === 0}
+                      className="w-full h-9 px-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-80"
+                    >
+                      {!etapaAtual && <option value={negocio.etapaCodigo} disabled>Etapa atual indisponível</option>}
+                      {etapas.map(etapa => <option key={etapa.publicId} value={etapa.codigo}>{etapa.nome}</option>)}
+                    </select>
+                    {salvandoEtapa && <span role="status" className="mt-1 text-xs text-slate-500 dark:text-slate-400">Salvando etapa…</span>}
+                    {erroEtapa && <span role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">Não foi possível mover o negócio.</span>}
+                  </label>
+
+                  <ObservacoesDoNegocio
+                    key={`observacoes-${negocio.publicId}`}
+                    negocio={negocio}
+                    onAtualizado={recarregarNegocioEHistorico}
+                  />
+
+                </div>
+              </section>
+            </div>
           )}
 
           {activeTab === 'atividades' && (

@@ -1,23 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Copy, KeyRound, Webhook } from 'lucide-react';
-import type { CriarClienteRequest } from '../../services/contatosService';
 import {
   criarTokenWebhook, enderecoWebhookClientes, listarTokensWebhook, revogarTokenWebhook,
   ROTA_TOKENS_WEBHOOK, type WebhookToken, type WebhookTokenCriado,
 } from '../../services/webhooksService';
+import { copiarPromptWebhookClientes, exemploCliente, exemploEmpresa } from './promptWebhookClientes';
 import { ErroRequisicaoAviso } from '../Erros/ErroRequisicaoAviso';
 import { detalharErroRequisicao, type ErroRequisicao } from '../Erros/erroRequisicao';
 
 const cartao = 'space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900';
 const botao = 'inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800';
 const codigo = 'overflow-x-auto rounded-lg bg-slate-100 p-3 text-xs dark:bg-slate-950';
-const exemploCliente: CriarClienteRequest = {
-  tipoPessoa: 'F', documento: '529.982.247-25', nome: 'Cliente Exemplo', dataNascimento: '1990-01-01',
-};
-const exemploEmpresa: CriarClienteRequest = {
-  tipoPessoa: 'J', documento: '11.222.333/0001-81', nome: 'Empresa Exemplo', dataNascimento: '2010-05-20',
-};
-
 function formatarData(valor: string | null) {
   return valor ? new Date(valor).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—';
 }
@@ -31,6 +24,7 @@ export function WebhooksConfiguracao() {
   const [operacao, setOperacao] = useState<string | null>(null);
   const [erro, setErro] = useState<ErroRequisicao | null>(null);
   const [aviso, setAviso] = useState('');
+  const [avisoPrompt, setAvisoPrompt] = useState('');
   const endereco = enderecoWebhookClientes(window.location.href);
 
   useEffect(() => {
@@ -90,12 +84,27 @@ export function WebhooksConfiguracao() {
     }
   }
 
+  async function copiarPrompt() {
+    try {
+      await copiarPromptWebhookClientes(endereco, navigator.clipboard);
+      setAvisoPrompt('Prompt copiado');
+    } catch {
+      setAvisoPrompt('Não foi possível copiar o prompt. Tente novamente.');
+    }
+  }
+
   return (
     <div className="space-y-5 text-slate-800 dark:text-slate-100">
       <section className={cartao} aria-labelledby="webhook-clientes">
-        <h2 id="webhook-clientes" className="flex items-center gap-2 font-display text-base font-bold">
-          <Webhook className="h-5 w-5 text-indigo-600" /> Cadastro de clientes
-        </h2>
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="webhook-clientes" className="flex items-center gap-2 font-display text-base font-bold">
+            <Webhook className="h-5 w-5 text-indigo-600" /> Cadastro de clientes
+          </h2>
+          <button type="button" className={`ml-auto ${botao}`} onClick={() => void copiarPrompt()}>
+            <Copy className="h-4 w-4" aria-hidden="true" /> Copiar prompt para IA
+          </button>
+        </header>
+        <p role="status" className="text-right text-xs text-slate-600 empty:hidden dark:text-slate-300">{avisoPrompt}</p>
         <div className="flex flex-wrap items-center gap-2">
           <code className="min-w-0 break-all rounded-lg bg-slate-100 p-2 text-xs dark:bg-slate-950">{endereco}</code>
           <button type="button" className={botao} onClick={() => void copiar(endereco, 'Endereço copiado.')}>

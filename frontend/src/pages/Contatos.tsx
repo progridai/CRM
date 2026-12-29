@@ -244,16 +244,23 @@ export const ContatosPage: React.FC = () => {
                   <tr key={c.pessoaId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors">
                     {/* Nome */}
                     <td className="px-3 py-2 pl-4 font-semibold text-slate-900 dark:text-slate-100 max-w-xs">
-                      <button type="button" aria-label={`Abrir detalhes de ${formatNome(c.nome)}`}
-                        onClick={() => setClienteDetalhesId(c.clientePublicId)}
-                        className="flex max-w-full items-center gap-1.5 text-left leading-5 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:text-indigo-300">
-                        <span className="truncate">{formatNome(c.nome)}</span>
-                        {c.observacaoCliente?.texto && (
-                          <span title={c.observacaoCliente.texto} className="shrink-0 text-slate-500 dark:text-slate-400">
-                            <FileText className="size-3.5" aria-hidden="true" />
-                          </span>
-                        )}
-                      </button>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <button type="button" aria-label={`Abrir detalhes de ${formatNome(c.nome)}`}
+                          onClick={() => setClienteDetalhesId(c.clientePublicId)}
+                          className="min-w-0 truncate text-left leading-5 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:text-indigo-300">
+                          {formatNome(c.nome)}
+                        </button>
+                        <button type="button" aria-label={`Ver observações de ${formatNome(c.nome)}`}
+                          title={c.observacaoCliente?.texto || 'Ver observações'}
+                          onClick={() => setClienteDetalhesId(c.clientePublicId)}
+                          className={`inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-indigo-900/50 ${
+                            c.observacaoCliente?.texto
+                              ? 'text-indigo-600 dark:text-indigo-300'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}>
+                          <FileText className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                       {/* Badge tipo pessoa */}
                       <span className={`block w-fit mt-0.5 text-[9px] font-medium px-1.5 py-px rounded-full ${
                         c.tipoPessoa === 2
