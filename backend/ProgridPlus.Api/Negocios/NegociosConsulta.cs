@@ -53,15 +53,17 @@ public sealed class NegociosConsulta
     internal const string OcultoNoResumoSql = "(n.ocultado_manualmente OR (mc.negocio_id IS NOT NULL AND mc.meses IS NULL))";
 
     // Para buscar poucos negócios por ID, usa o índice dos vínculos por negócio.
-    internal const string NegocioOcultoSql = $"""
-        (n.ocultado_manualmente OR (EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
-                 WHERE {ImportacaoMensalSql} AND i.negocio_id = n.id
+    internal static readonly string NegocioOcultoSql = Oculto("n");
+
+    internal static string Oculto(string negocio) => $"""
+        ({negocio}.ocultado_manualmente OR (EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
+                 WHERE {ImportacaoMensalSql} AND i.negocio_id = {negocio}.id
                    AND i.encerrado_por_operacao_id IS NOT NULL)
         AND NOT EXISTS (SELECT 1 {OrigemMesesCobrancaSql}
-                        WHERE {ImportacaoAbertaSql} AND i.negocio_id = n.id)))
+                        WHERE {ImportacaoAbertaSql} AND i.negocio_id = {negocio}.id)))
         """;
 
-    internal const string ParcelaAbertaVisivelSql = $"""
+    internal static readonly string ParcelaAbertaVisivelSql = $"""
         n.ativo = true AND n.deleted_at IS NULL
         AND etapa.classificacao = 'aberta'
         AND NOT {NegocioOcultoSql}
@@ -152,7 +154,7 @@ public sealed class NegociosConsulta
             JOIN (SELECT DISTINCT cliente_id FROM negocios_base) clientes ON clientes.cliente_id = n.cliente_id
             JOIN crm.atividade a ON a.negocio_id = n.id AND a.deleted_at IS NULL
             WHERE n.ativo AND n.deleted_at IS NULL
-              AND {CicloCobranca.PrimeiroPeriodo("n")} < {PeriodoAtividadesSql}
+              AND {CicloCobranca.PeriodoAtividade("n")} < {PeriodoAtividadesSql}
             GROUP BY n.cliente_id
         ),
         """;
@@ -175,8 +177,8 @@ public sealed class NegociosConsulta
             {(ctesDoRecorte is not null ? "INNER JOIN negocios_base r ON r.id = a.negocio_id" : "")}
             {(contarCiclos || detalheCarteira ? "JOIN crm.negocio n ON n.id = a.negocio_id" : "")}
             WHERE a.deleted_at IS NULL
-            {(contarCiclos ? $"AND ({PeriodoAtividadesSql} IS NULL OR {CicloCobranca.PrimeiroPeriodo("n")} = {PeriodoAtividadesSql})"
-                : detalheCarteira ? $"AND (@Periodo IS NULL OR {CicloCobranca.PrimeiroPeriodo("n")} = @Periodo)" : "")}
+            {(contarCiclos ? $"AND ({PeriodoAtividadesSql} IS NULL OR {CicloCobranca.PeriodoAtividade("n")} = {PeriodoAtividadesSql})"
+                : detalheCarteira ? $"AND (@Periodo IS NULL OR {CicloCobranca.PeriodoAtividade("n")} = @Periodo)" : "")}
             GROUP BY a.negocio_id
         ),
         telefone AS (
@@ -379,7 +381,7 @@ public sealed class NegociosConsulta
         INNER JOIN seguranca.usuario u ON u.id = a.usuario_id
         INNER JOIN crm.negocio n ON n.id = a.negocio_id
         WHERE n.public_id = ANY(@NegocioIds) AND a.deleted_at IS NULL
-          AND (@Periodo IS NULL OR {CicloCobranca.PrimeiroPeriodo("n")} = @Periodo)
+          AND (@Periodo IS NULL OR {CicloCobranca.PeriodoAtividade("n")} = @Periodo)
         ORDER BY a.ocorrido_em DESC, a.id DESC;
         """;
 
@@ -396,7 +398,7 @@ public sealed class NegociosConsulta
 
     private static readonly string QueryAtividadesAnteriores = $"""
         WITH carteira AS (
-            SELECT n.id, n.operador_id, {CicloCobranca.PrimeiroPeriodo("n")} AS periodo
+            SELECT n.id, n.operador_id, {CicloCobranca.PeriodoAtividade("n")} AS periodo
             FROM crm.negocio n
             WHERE {NegocioAtivoSql} {FiltroClienteDoNegocioSql}
         ),

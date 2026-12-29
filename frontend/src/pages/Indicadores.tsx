@@ -375,6 +375,9 @@ export function IndicadoresPage() {
           <button type="button" className={botao} onClick={() => { iniciarConsulta(); setAtualizacao(v => v + 1); }}>Tentar novamente</button>
         </>}
         {carregando && <p role="status" className="px-1 py-4 text-sm text-slate-500 dark:text-slate-400">Carregando indicadores…</p>}
+        {relatorio?.mesCobranca === 'Todos' && <p className="text-sm text-slate-600 dark:text-slate-300">
+          Os totais somam os negócios de todos os meses. Uma dívida importada em mais de um mês pode aparecer mais de uma vez.
+        </p>}
         {relatorio && aba === 'visao-geral' && <>
           {relatorio.totais.negocios === 0 && <p className="text-sm text-slate-600 dark:text-slate-300">
             Nenhum negócio no recorte. Revise o Mês de Cobrança e os filtros ativos.

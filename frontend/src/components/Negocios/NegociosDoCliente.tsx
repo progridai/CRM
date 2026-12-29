@@ -40,7 +40,7 @@ export function NegociosDoCliente({
             </select>
           </label>
         ) : (
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">Mês de cobrança · {formatarPeriodo(mes)}</span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400">Mês de cobrança · {rotuloMesCobranca(mes, fechamentos, mesMaisRecente)}</span>
         )}
       </div>
 

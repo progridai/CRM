@@ -6,7 +6,7 @@ import { formatCurrency } from '../../utils';
 import { CobradorAvatar } from './CobradorAvatar';
 import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import type { NegociosSort } from '../../types';
-import { formatarPeriodo, getCompetenceValue } from './negociosIndicators';
+import { mesDoNegocio, formatarPeriodo, getCompetenceValue } from './negociosIndicators';
 import { PaginacaoNegocios } from './PaginacaoNegocios';
 
 const POR_PAGINA = 60;
@@ -15,10 +15,10 @@ const compararNomes = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric:
 interface NegociosListViewProps {
   negocios: NegocioDto[];
   etapas: EtapaDto[];
+  mostrarMes: boolean;
   onSelectNegocio: (negocio: NegocioDto) => void;
   onUpdateEtapa: (negocioPublicId: string, etapaCodigo: string) => void;
   sortMode: NegociosSort;
-  somenteLeitura?: boolean;
 }
 
 const formatPhone = (phone?: string) => {
@@ -43,10 +43,10 @@ const withOpacity = (color: string, opacity: string) =>
 export const NegociosListView: React.FC<NegociosListViewProps> = ({
   negocios,
   etapas,
+  mostrarMes,
   onSelectNegocio,
   onUpdateEtapa,
   sortMode,
-  somenteLeitura = false,
 }) => {
   const { getWhatsAppLink } = useWhatsAppLink();
   const [paginaAtual, setPagina] = useState(0);
@@ -94,6 +94,7 @@ export const NegociosListView: React.FC<NegociosListViewProps> = ({
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {sortedNegocios.slice(inicio, inicio + POR_PAGINA).map((negocio) => {
+              const mes = mostrarMes ? mesDoNegocio(negocio) : undefined;
               const etapaAtual = etapas.find((etapa) => etapa.codigo === negocio.etapaCodigo);
               const stageColor = etapaAtual?.corHex || '#64748b';
               const nomeOperador = negocio.nomeOperador?.trim() || 'Sem responsável';
@@ -109,6 +110,9 @@ export const NegociosListView: React.FC<NegociosListViewProps> = ({
                       <span className="max-w-64 truncate font-semibold transition-colors hover:text-indigo-600 dark:hover:text-indigo-400">
                         {negocio.nomeCliente}
                       </span>
+                      {mostrarMes && <span className="text-[10px] text-slate-500">
+                        {mes ? formatarPeriodo(mes) : 'Sem mês'}
+                      </span>}
                       {negocio.referencia && (
                         <span className="shrink-0 font-mono text-[10px] text-slate-400 dark:text-slate-500">
                           #{negocio.referencia}
@@ -118,7 +122,7 @@ export const NegociosListView: React.FC<NegociosListViewProps> = ({
                   </td>
 
                   <td className="p-3">
-                    {negocio.telefonePrincipal && !negocio.oculto && !somenteLeitura ? (
+                    {negocio.telefonePrincipal && !negocio.oculto ? (
                       <a
                         href={getWhatsAppLink(negocio.telefonePrincipal)}
                         target="_blank"
@@ -156,7 +160,6 @@ export const NegociosListView: React.FC<NegociosListViewProps> = ({
                     <select
                       aria-label={`Alterar etapa de ${negocio.nomeCliente}`}
                       value={negocio.etapaCodigo}
-                      disabled={somenteLeitura}
                       onChange={(event) => onUpdateEtapa(negocio.publicId, event.target.value)}
                       className="max-w-52 cursor-pointer rounded-full border px-2 py-1 text-[11px] font-semibold outline-none"
                       style={{

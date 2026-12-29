@@ -1,4 +1,4 @@
-import type { FechamentoCobranca } from './fechamentoCobranca';
+import { rotuloMesCobranca, type FechamentoCobranca } from './fechamentoCobranca';
 import { AbasAtividadesCiclo, HistoricoAtividadesAnteriores, type AbaAtividadesCiclo } from './HistoricoAtividadesPorCiclo';
 import { carteiraClienteDoCiclo } from './negociosIndicators';
 import type { ClienteObservacao } from '../../services/contatosService';
@@ -26,23 +26,25 @@ import { ResponsavelAtualNegocio } from './ResponsavelAtualNegocio';
 import { ValorDoNegocio } from './ValorDoNegocio';
 import { OrigemDoNegocio } from './OrigemDoNegocio';
 import { ObservacoesDoNegocio } from './ObservacoesDoNegocio';
-import { BotaoEtiquetaNegocio, EtiquetaNegocioChip } from './EtiquetaNegocioChip';
+import { BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 import { ControleOcultacaoNegocio } from './ControleOcultacaoNegocio';
 import { acaoOcultacaoNegocio, avisoNegocioOculto } from './ocultacaoNegocio';
 
 interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
+  abrirVoip?: boolean;
   catalogoAtividades: ReturnType<typeof useTiposAtividade>;
   negociosCliente: NegocioDto[];
   mesCobranca?: string;
+  mesCarteira?: string;
   fechamentos?: FechamentoCobranca[];
   mesMaisRecente?: string;
-  somenteLeitura?: boolean;
   onMesCobrancaChange: (mes: string) => void;
   etapas: EtapaDto[];
   isOpen: boolean;
   onClose: () => void;
   onGerenciarEtiqueta: (negocio: NegocioDto) => void;
+  onOpenWhatsApp: (negocio: NegocioDto) => void;
   onUpdateEtapa: (negocioPublicId: string, etapaCodigo: string) => Promise<boolean>;
   onAtividadeRegistrada?: () => void;
   onTelefonesAtualizados: () => Promise<void> | void;
@@ -93,17 +95,19 @@ function AbaPill({
 
 export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   negocio,
+  abrirVoip,
   negociosCliente,
   catalogoAtividades,
   mesCobranca: mes,
+  mesCarteira,
   fechamentos,
   mesMaisRecente,
-  somenteLeitura = false,
   onMesCobrancaChange,
   etapas,
   isOpen,
   onClose,
   onGerenciarEtiqueta,
+  onOpenWhatsApp,
   onUpdateEtapa,
   onAtividadeRegistrada,
   onTelefonesAtualizados,
@@ -113,10 +117,10 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   const { getWhatsAppLink } = useWhatsAppLink();
   const { user } = useAuth();
   const clienteId = negocio?.clientePublicId;
-  const exibirAssertiva = !somenteLeitura && !!clienteId && user?.podeUsarAssertiva === true;
+  const exibirAssertiva = !!clienteId && user?.podeUsarAssertiva === true;
   const exibirSms = !!clienteId && user?.podeUsarComtele === true;
-  const exibirDiscador = !somenteLeitura && user?.podeUsarDiscadorVoip === true;
-  const [aba, setActiveTab] = useState<AbaFicha>('geral');
+  const exibirDiscador = !negocio?.oculto && user?.podeUsarDiscadorVoip === true;
+  const [aba, setActiveTab] = useState<AbaFicha>(abrirVoip ? 'voip' : 'geral');
   const activeTab = (aba === 'assertiva' && !exibirAssertiva) || (aba === 'voip' && !exibirDiscador)
     || (aba === 'sms' && !exibirSms) ? 'geral' : aba;
   const [showAddActivityForm, setShowAddActivityForm] = useState(false);
@@ -282,8 +286,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const etapasPorCodigo = new Map(etapas.map(etapa => [etapa.codigo, etapa]));
   const etapaAtual = etapasPorCodigo.get(negocio.etapaCodigo);
-  const meses = [...new Set([...negocio.mesesCobranca, ...(mes ? [mes] : [])])].sort().reverse();
-  const { negociosDoPeriodo, abertos, totalEmAberto } = carteiraClienteDoCiclo(negociosCliente, etapas, mes);
+  const meses = [...negocio.mesesCobranca].sort().reverse();
+  const { negociosDoPeriodo, abertos, totalEmAberto } = carteiraClienteDoCiclo(negociosCliente, etapas, mesCarteira);
 
   return (
     <>
@@ -322,13 +326,13 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
               <ValorDoNegocio
                 key={negocio.publicId}
                 negocio={negocio}
-                podeAlterar={!somenteLeitura && user?.isAdmin === true}
+                podeAlterar={user?.isAdmin === true}
                 onAtualizado={recarregarNegocioEHistorico}
               />
-              {(negociosDoPeriodo.length > 1 || (mes && !negocio.mesesCobranca.includes(mes))) && (
+              {(negociosDoPeriodo.length > 1) && (
                 <div>
                   <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
-                    Total em aberto do cliente{mes && ` · ${formatarPeriodo(mes)}`}
+                    Total em aberto do cliente{mesCarteira && ` · ${formatarPeriodo(mesCarteira)}`}
                   </span>
                   <span className="font-display text-2xl font-bold tracking-tight text-slate-800 dark:text-slate-100">
                     {formatCurrency(totalEmAberto)}
@@ -364,7 +368,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   </a>
                 )}
 
-                {!somenteLeitura && !negocio.oculto && negocio.telefonePrincipal?.trim() && (
+                {!negocio.oculto && negocio.telefonePrincipal?.trim() && (
                   <a
                     href={getWhatsAppLink(negocio.telefonePrincipal)}
                     target="_blank"
@@ -372,8 +376,16 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                     className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#25D366] px-3 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#20bd5a]"
                   >
                     <MessageCircle className="h-3.5 w-3.5 fill-white/20" />
-                    <span>WhatsApp</span>
+                    <span>Abrir conversa</span>
                   </a>
+                )}
+
+                {!negocio.oculto && (
+                  <button type="button" onClick={() => onOpenWhatsApp(negocio)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-600 px-3 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                    <MessageCircle className="size-3.5" aria-hidden="true" />
+                    Enviar WhatsApp
+                  </button>
                 )}
 
                 {exibirDiscador && (
@@ -427,7 +439,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
             <AssertivaFicha key={clienteId} clienteId={clienteId} onEmailAdicionado={onTelefonesAtualizados} />
           )}
           {activeTab === 'sms' && clienteId && (
-            <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} envioBloqueado={somenteLeitura || negocio.oculto} />
+            <SmsFicha key={negocio.publicId} negocioId={negocio.publicId} clienteId={clienteId} envioBloqueado={negocio.oculto} />
           )}
 
           {activeTab === 'voip' && (
@@ -447,7 +459,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
               meses={meses}
               fechamentos={fechamentos}
               mesMaisRecente={mesMaisRecente}
-              mes={mes}
+              mes={mesCarteira}
               onMesChange={onMesCobrancaChange}
               negocios={negociosDoPeriodo}
               etapasPorCodigo={etapasPorCodigo}
@@ -469,7 +481,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                     key={`telefone-${negocio.clientePublicId}`}
                     clientePublicId={negocio.clientePublicId}
                     telefone={negocio.telefonePrincipal}
-                    whatsAppHabilitado={!somenteLeitura && !negocio.oculto}
+                    whatsAppHabilitado={!negocio.oculto}
                     onSaved={onTelefonesAtualizados}
                   />
 
@@ -501,10 +513,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
                   <div className="col-span-2 flex items-center gap-2">
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">Etiqueta</span>
-                    {somenteLeitura ? (negocio.etiqueta && <EtiquetaNegocioChip etiqueta={negocio.etiqueta} />) : (
-                      <BotaoEtiquetaNegocio etiqueta={negocio.etiqueta} rotulo="Gerenciar etiqueta do negócio"
-                        aoClicar={() => onGerenciarEtiqueta(negocio)} />
-                    )}
+                    <BotaoEtiquetaNegocio etiqueta={negocio.etiqueta} rotulo="Gerenciar etiqueta do negócio"
+                      aoClicar={() => onGerenciarEtiqueta(negocio)} />
                   </div>
 
                   {/* Matrícula */}
@@ -530,8 +540,9 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   <div className="flex flex-col">
                     <span className="text-[11px] text-slate-500 dark:text-slate-400">Meses de cobrança</span>
                     <span className="mt-0.5 text-xs font-medium text-slate-800 dark:text-slate-200">
-                      {negocio.mesesCobranca.map(formatarPeriodo).join(', ') ||
+                      {negocio.mesesCobranca.map(periodo => rotuloMesCobranca(periodo, fechamentos, mesMaisRecente)).join(', ') ||
                         (negocio.oculto ? 'Sem cargas ativas' : 'Sem vínculos com cargas')}
+                      {meses.length > 1 && <p>Ficha compartilhada. As alterações valem para todos os vínculos e as atividades aparecem em {formatarPeriodo(meses[0])}.</p>}
                     </span>
                   </div>
 
@@ -552,7 +563,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   <ResponsavelAtualNegocio
                     key={`responsavel-${negocio.publicId}`}
                     negocio={negocio}
-                    podeAlterar={!somenteLeitura && user?.isAdmin === true}
+                    podeAlterar={user?.isAdmin === true}
                     onAtualizado={recarregarNegocioEHistorico}
                   />
 
@@ -563,7 +574,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                     </span>
                   </div>
 
-                  {!somenteLeitura && acaoOcultacao && (
+                  {acaoOcultacao && (
                     <ControleOcultacaoNegocio
                       negocio={negocio}
                       acao={acaoOcultacao}
@@ -574,7 +585,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   <OrigemDoNegocio
                     key={`origem-${negocio.publicId}`}
                     negocio={negocio}
-                    podeAlterar={!somenteLeitura && user?.isAdmin === true}
+                    podeAlterar={user?.isAdmin === true}
                     onAtualizado={recarregarNegocioEHistorico}
                   />
 
@@ -585,7 +596,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                       aria-label="Alterar etapa do pipeline"
                       value={negocio.etapaCodigo}
                       onChange={(event) => void alterarEtapa(event.target.value)}
-                      disabled={somenteLeitura || salvandoEtapa || etapas.length === 0}
+                      disabled={salvandoEtapa || etapas.length === 0}
                       className="w-full h-9 px-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-80"
                     >
                       {!etapaAtual && <option value={negocio.etapaCodigo} disabled>Etapa atual indisponível</option>}
@@ -598,7 +609,6 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   <ObservacoesDoNegocio
                     key={`observacoes-${negocio.publicId}`}
                     negocio={negocio}
-                    somenteLeitura={somenteLeitura}
                     onAtualizado={recarregarNegocioEHistorico}
                   />
 
@@ -614,7 +624,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 <HistoricoAtividadesAnteriores key={`${negocio.publicId}-${mes}`}
                   negocioId={negocio.publicId} mesCobranca={mes} />
               ) : <>
-              {!somenteLeitura && (!showAddActivityForm ? (
+              {!showAddActivityForm ? (
                 <button
                   type="button"
                   onClick={() => setShowAddActivityForm(true)}
@@ -688,7 +698,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                     </button>
                   </div>
                 </form>
-              ))}
+              )}
 
               {!!atividades.length && (
                 <FiltroTipoAtividade tipos={tipos} atividades={atividades} valor={filtroTipo} onChange={setFiltroTipo} />
@@ -708,7 +718,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                       Nenhuma atividade registrada
                     </p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal">
-                      Este cliente ainda não possui interações de contato registradas. {!somenteLeitura && ' Use o botão de registro acima.'}
+                      Este cliente ainda não possui interações de contato registradas. Use o botão de registro acima.
                     </p>
                   </div>
                 </div>
@@ -749,7 +759,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                             <time className="max-w-[82px] text-right text-[10px] font-medium leading-tight text-slate-400 dark:text-slate-500">
                               {occurredAt}
                             </time>
-                            {!somenteLeitura && ativ.podeExcluir && (
+                            {ativ.podeExcluir && (
                               <button
                                 type="button"
                                 onClick={() => setAtividadeParaExcluir(ativ)}

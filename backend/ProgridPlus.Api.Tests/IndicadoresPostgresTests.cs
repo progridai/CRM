@@ -301,15 +301,16 @@ public sealed class IndicadoresPostgresTests
         Assert.Equal(0, await VoipServico.InserirAtividadesAsync(db, ligacao, default));
         Assert.Equal(new long[] { 2, 11 }, await ParcelasDaLigacao(db, legado));
 
-        // Uma nova ligação parte de uma parcela quitada e fica sem histórico.
-        // As parcelas abertas recebem as atividades e os Indicadores contam uma ligação.
+        // A parcela quitada do ciclo anterior recebe a ligação sem afetar novembro.
         var anterior = ligacao with { ChamadaId = Guid.NewGuid(), NegocioId = 1 };
-        Assert.Equal(0, await VoipServico.InserirAtividadesAsync(db, anterior, default));
+        Assert.Equal(1, await VoipServico.InserirAtividadesAsync(db, anterior, default));
+        Assert.Equal(new long[] { 1 }, await ParcelasDaLigacao(db, anterior.ChamadaId));
 
+        // A origem quitada e as parcelas abertas do mesmo ciclo recebem a atividade.
         var nova = ligacao with { ChamadaId = Guid.NewGuid(), NegocioId = 12, OcorridoEm = ligacao.OcorridoEm.AddMinutes(1) };
-        Assert.Equal(2, await VoipServico.InserirAtividadesAsync(db, nova, default));
+        Assert.Equal(3, await VoipServico.InserirAtividadesAsync(db, nova, default));
         Assert.Equal(0, await VoipServico.InserirAtividadesAsync(db, nova, default));
-        Assert.Equal(new long[] { 2, 11 }, await ParcelasDaLigacao(db, nova.ChamadaId));
+        Assert.Equal(new long[] { 2, 11, 12 }, await ParcelasDaLigacao(db, nova.ChamadaId));
     }
 
     private static Task<IEnumerable<long>> ParcelasDaLigacao(NpgsqlConnection db, Guid chamadaId) =>

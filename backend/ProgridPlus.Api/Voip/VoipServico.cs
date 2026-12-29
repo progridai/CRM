@@ -138,13 +138,14 @@ public sealed class VoipServico(
             FROM crm.negocio n
             JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
             WHERE n.cliente_id = @ClienteId
-              AND {NegociosConsulta.ParcelaAbertaVisivelSql}
-              AND {CicloCobranca.Operavel("n")}
+              AND n.ativo AND n.deleted_at IS NULL AND NOT {NegociosConsulta.NegocioOcultoSql}
+              AND (n.id = @NegocioId OR etapa.classificacao = 'aberta')
               AND EXISTS (
                   SELECT 1 FROM crm.negocio origem
                   WHERE origem.id = @NegocioId AND origem.cliente_id = n.cliente_id
                     AND origem.ativo AND origem.deleted_at IS NULL
-                    AND NOT origem.ocultado_manualmente AND {CicloCobranca.Operavel("origem")}
+                    AND NOT {NegociosConsulta.Oculto("origem")}
+                    AND {CicloCobranca.MesmoCiclo("n", "origem")}
               )
             ON CONFLICT (voip_chamada_id, negocio_id) WHERE voip_chamada_id IS NOT NULL DO NOTHING;
             """;

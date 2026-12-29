@@ -99,7 +99,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         if (!string.Equals(revisao, analise.Revisao, StringComparison.Ordinal))
             throw new InvalidOperationException("A análise mudou. Revise o arquivo e a distribuição antes de confirmar.");
         if (analise.MesAFechar is { } mesAFechar && !string.Equals(mesFechamentoAceito, mesAFechar, StringComparison.Ordinal))
-            throw new ArgumentException("Marque Entendi para confirmar o fechamento do mês de cobrança anterior.");
+            throw new ArgumentException("Marque Entendi para confirmar o fechamento do mês de cobrança anterior para importação.");
         if (plano.Registros.Length == 0 || analise.SemDistribuicao > 0)
             throw new InvalidOperationException("A carga precisa de negócios aptos e distribuição completa.");
         if (modo == "substituir" && analise.Rejeitados > 0)
@@ -244,7 +244,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         if (fechamento is not null)
             throw new ArgumentException(FechamentosCobranca.MensagemMesFechado(fechamento));
         if (periodo < cicloAtual)
-            throw new ArgumentException("Não é possível importar em um mês anterior ao ciclo atual. Não há registro de quem fechou este mês nem da data do fechamento.");
+            throw new ArgumentException("Mês anterior fechado para importação. Não há registro de quem fechou este mês nem da data do fechamento.");
 
         int? periodoAFechar = periodo > cicloAtual ? cicloAtual : null;
         var mesAFechar = periodoAFechar is int anterior ? FechamentosCobranca.MesIso(anterior) : null;

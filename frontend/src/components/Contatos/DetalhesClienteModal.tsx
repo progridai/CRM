@@ -11,11 +11,12 @@ interface Props {
   nome: string;
   documento: string;
   mesCobranca?: string;
+  rotuloMes?: string;
   onClose: () => void;
   onObservacaoSalva: (observacao: ClienteObservacao | null) => void;
 }
 
-export function DetalhesClienteModal({ contato, nome, documento, mesCobranca, onClose, onObservacaoSalva }: Props) {
+export function DetalhesClienteModal({ contato, nome, documento, mesCobranca, rotuloMes, onClose, onObservacaoSalva }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titulo = useId();
 
@@ -49,7 +50,7 @@ export function DetalhesClienteModal({ contato, nome, documento, mesCobranca, on
         </button>
       </header>
       <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
-        {mesCobranca && `${formatarPeriodo(mesCobranca)} · `}
+        {mesCobranca && `${rotuloMes ?? formatarPeriodo(mesCobranca)} · `}
         {contato.negociosEmAberto ?? 0} negócios em aberto · {formatCurrency(contato.totalEmDebito)}
       </p>
       {erroParcelas && <p role="alert" className="mb-3 text-xs text-rose-600">Não foi possível carregar as parcelas em aberto.</p>}

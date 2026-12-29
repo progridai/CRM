@@ -40,6 +40,6 @@ internal static class FechamentosCobranca
         var mes = DateOnly.ParseExact(fechamento.Mes + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture);
         var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(fechamento.FechadoEm, DateTimeKind.Utc), SaoPaulo);
         return FormattableString.Invariant(
-            $"O mês de cobrança {mes:MM/yyyy} foi fechado em {local:dd/MM/yyyy} às {local:HH:mm} por {fechamento.FechadoPor}. Não é possível importar nesse mês.");
+            $"O mês de cobrança {mes:MM/yyyy} foi fechado para importação em {local:dd/MM/yyyy} às {local:HH:mm} por {fechamento.FechadoPor}. Não é possível importar nesse mês.");
     }
 }

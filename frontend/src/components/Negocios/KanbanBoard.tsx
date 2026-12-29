@@ -1,7 +1,8 @@
 import { isAxiosError } from 'axios';
+import { useAuth } from '../../auth/AuthProvider';
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, X, MessageCircle, MessageSquare, Plus, FileText, ChevronDown, ChevronLeft, Trash2, Bell, History } from 'lucide-react';
+import { Loader2, X, MessageCircle, MessageSquare, Plus, FileText, ChevronDown, ChevronLeft, Trash2, Bell, History, Phone } from 'lucide-react';
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
 import { FiltroTipoAtividade, IconeTipoAtividade, SeletorTipoAtividade } from './TipoAtividadeCampos';
 import { apresentacaoAtividade, resolverTipoSelecionado, tiposParaRegistro } from './tiposAtividade';
@@ -11,27 +12,28 @@ import { useWhatsAppLink } from '../../hooks/useWhatsAppLink';
 import { normalizarTelefoneWhatsApp } from '../../utils';
 import { CobradorAvatar } from './CobradorAvatar';
 import type { NegociosSort } from '../../types';
-import { BotaoEtiquetaGrupo, BotaoEtiquetaNegocio, EtiquetaNegocioChip } from './EtiquetaNegocioChip';
+import { BotaoEtiquetaGrupo, BotaoEtiquetaNegocio } from './EtiquetaNegocioChip';
 import { agruparAtividades } from './agrupamentoAtividades';
 import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
 import { alertaMaisRecenteDoGrupo, compararRespostasSisnetsul, detalhesRespostaSisnetsul, linkConversaSisnetsul } from './alertasSisnetsul';
 import type { SisnetsulAlerta } from '../../services/sisnetsulAlertasService';
 
 import { AbasAtividadesCiclo, HistoricoAtividadesAnteriores, type AbaAtividadesCiclo } from './HistoricoAtividadesPorCiclo';
+import { mesDoNegocio, formatarPeriodo } from './negociosIndicators';
 import { resumirContagemAtividades } from './atividadesPorCiclo';
 
 interface KanbanBoardProps {
   etapas: EtapaDto[];
   mesCobranca?: string;
-  somenteLeitura: boolean;
+  mostrarMes: boolean;
   alertasPorNegocio: ReadonlyMap<string, SisnetsulAlerta>;
   onAlertaVisto: (id: string) => void;
   atalhos: QuickActivityTemplates;
   catalogoAtividades: ReturnType<typeof useTiposAtividade>;
   negocios: NegocioDto[];
-  onCardClick: (negocio: NegocioDto) => void;
+  onCardClick: (negocio: NegocioDto, abrirVoip?: boolean) => void;
   onGerenciarEtiqueta: (negocios: NegocioDto[]) => void;
-  etiquetaGrupoAberta?: Pick<NegocioDto, 'clientePublicId' | 'etapaCodigo'>;
+  etiquetaGrupoAberta?: NegocioDto;
   onDropCard: (negocioPublicIds: string[], novaEtapaCodigo: string) => void;
   onOpenWhatsApp: (negocio: NegocioDto) => void;
   onAtividadeRegistrada?: () => void;
@@ -133,7 +135,8 @@ function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: 
   );
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, somenteLeitura, negocios, atalhos, catalogoAtividades, alertasPorNegocio, onAlertaVisto, onCardClick, onGerenciarEtiqueta, etiquetaGrupoAberta, onDropCard, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, mostrarMes, negocios, atalhos, catalogoAtividades, alertasPorNegocio, onAlertaVisto, onCardClick, onGerenciarEtiqueta, etiquetaGrupoAberta, onDropCard, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+  const { user } = useAuth();
   const { getWhatsAppLink } = useWhatsAppLink();
   const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
@@ -173,9 +176,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
     for (const negocio of negocios) {
       const { etapaCodigo, clientePublicId } = negocio;
       const coluna = porEtapa.get(etapaCodigo) ?? { clientes: new Map<string, NegocioDto[]>(), totalValor: 0, quantidade: 0 };
-      const grupo = coluna.clientes.get(clientePublicId) ?? [];
+      const chave = mostrarMes ? `${clientePublicId}|${mesDoNegocio(negocio) ?? ""}` : clientePublicId;
+      const grupo = coluna.clientes.get(chave) ?? [];
       grupo.push(negocio);
-      coluna.clientes.set(clientePublicId, grupo);
+      coluna.clientes.set(chave, grupo);
       coluna.totalValor += negocio.valor;
       coluna.quantidade++;
       porEtapa.set(etapaCodigo, coluna);
@@ -206,7 +210,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
       });
       return [codigo, { grupos, totalValor: coluna.totalValor, quantidade: coluna.quantidade }] as const;
     }));
-  }, [negocios, etapas, sortMode, primeiroMesRecente, alertasParaOrdenar]);
+  }, [negocios, etapas, sortMode, primeiroMesRecente, alertasParaOrdenar, mostrarMes]);
 
   const atividadesAgrupadas = useMemo(() => groupAtividades ? agruparAtividades(groupAtividades) : null, [groupAtividades]);
   const atividadesVisiveis = filtroTipo === null
@@ -392,7 +396,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
               key={etapa.codigo}
               className="flex w-[346px] shrink-0 px-2"
               onDragOver={handleDragOver}
-              onDrop={somenteLeitura ? undefined : (e) => handleDrop(e, etapa.codigo)}
+              onDrop={(e) => handleDrop(e, etapa.codigo)}
               aria-label={`Área de destino da etapa ${etapa.nome}`}
             >
               <section
@@ -437,6 +441,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
                       const { desteMes: totalAtividades, anteriores } = resumirContagemAtividades(grupo);
                       const resumoAtividades = `${totalAtividades} atividades neste mês de cobrança · ${anteriores} em meses anteriores`;
                       const primeiro = grupo[0];
+                      const mesGrupo = mostrarMes ? mesDoNegocio(primeiro) : undefined;
                       const alerta = alertasParaOrdenar ? alertaParaOrdenacao : alertaMaisRecenteDoGrupo(grupo, alertasPorNegocio);
                       const telefonePrincipal = primeiro.telefonePrincipal;
                       const telefoneDoCartao = alerta && alerta.numero !== normalizarTelefoneWhatsApp(telefonePrincipal ?? '')
@@ -556,25 +561,23 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
                               <History aria-hidden="true" className="size-3" /> {anteriores}
                             </button>
                           )}
-                          {!somenteLeitura && (
-                            <button
-                              type="button"
-                              data-activity-trigger
-                              onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'menu')}
-                              className={`inline-flex ${agrupado ? 'h-5' : 'h-6'} w-6 items-center justify-center rounded-md border transition-colors ${openGroup === chave && panelMode !== 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400'}`}
-                              title="Adicionar atividade"
-                              aria-label={`Adicionar atividade para ${primeiro.nomeCliente}`}
-                            >
-                              <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            data-activity-trigger
+                            onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'menu')}
+                            className={`inline-flex ${agrupado ? 'h-5' : 'h-6'} w-6 items-center justify-center rounded-md border transition-colors ${openGroup === chave && panelMode !== 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:border-indigo-800 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400'}`}
+                            title="Adicionar atividade"
+                            aria-label={`Adicionar atividade para ${primeiro.nomeCliente}`}
+                          >
+                            <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+                          </button>
                         </div>
                       );
 
                       return (
                         <div
                           key={chave}
-                          draggable={!somenteLeitura}
+                          draggable
                           onDragStart={(e) => handleDragStart(e, idsGrupo)}
                           className={`group/card relative shrink-0 gap-2 rounded-xl border border-slate-200/80 bg-white p-3 shadow-2xs transition-all duration-150 hover:border-slate-300 hover:shadow-md active:cursor-grabbing cursor-grab dark:border-slate-800/90 dark:bg-slate-900/90 dark:hover:border-slate-700 ${agrupado
                             ? 'grid grid-cols-[minmax(7.25rem,max-content)_minmax(0,1fr)_max-content]'
@@ -601,12 +604,15 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
                               <div className={agrupado ? 'col-span-full flex min-w-0 items-start justify-between' : 'contents'}>
                                 <h3 className="min-w-0 truncate font-display text-xs font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                                   {primeiro.nomeCliente}
+                                  {mostrarMes && <span className="ml-1 text-[10px] font-normal">
+                                    {mesGrupo ? formatarPeriodo(mesGrupo) : 'Sem mês'}
+                                  </span>}
                                 </h3>
                                 {agrupado && acoesCabecalho}
                               </div>
                               <div className={agrupado ? 'col-span-full grid min-w-0 grid-cols-subgrid items-center' : 'contents'}>
                                 <div className="flex min-w-0 items-center gap-1">
-                                  {telefoneDoCartao && !primeiro.oculto && !somenteLeitura ? (
+                                  {telefoneDoCartao && !primeiro.oculto ? (
                                     <a
                                       href={conversaAlerta ?? getWhatsAppLink(telefoneDoCartao)}
                                       target="_blank"
@@ -627,7 +633,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
                                       {primeiro.telefonePrincipal || 'Telefone não informado'}
                                     </div>
                                   )}
-                                  {alerta && !primeiro.oculto && !somenteLeitura && (
+                                  {alerta && !primeiro.oculto && (
                                     <a href={conversaAlerta} target="_blank" rel="noopener noreferrer"
                                       onClick={marcarAlertaVisto}
                                       onAuxClick={event => { if (event.button === 1) marcarAlertaVisto(event); }}
@@ -638,10 +644,11 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
                                     </a>
                                   )}
                                 </div>
-                                {agrupado && !somenteLeitura && (
+                                {agrupado && (
                                   <BotaoEtiquetaGrupo
                                     aberto={etiquetaGrupoAberta?.clientePublicId === primeiro.clientePublicId &&
-                                      etiquetaGrupoAberta?.etapaCodigo === primeiro.etapaCodigo}
+                                      etiquetaGrupoAberta?.etapaCodigo === primeiro.etapaCodigo &&
+                                      (!mostrarMes || mesDoNegocio(etiquetaGrupoAberta) === mesGrupo)}
                                     aoClicar={() => onGerenciarEtiqueta(grupo)}
                                   />
                                 )}
@@ -738,7 +745,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
                                                 <time className="shrink-0 text-[9px] font-medium text-slate-400">
                                                   {new Date(ativ.ocorridoEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })}
                                                 </time>
-                                                {!somenteLeitura && ativ.podeExcluir && destinos.length === 1 && (
+                                                {ativ.podeExcluir && destinos.length === 1 && (
                                                   <button
                                                     type="button"
                                                     onClick={event => { event.stopPropagation(); setAtividadeParaExcluir(ativ); }}
@@ -805,6 +812,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
                                       </span>
                                     </button>
 
+                                    {!primeiro.oculto && user?.podeUsarDiscadorVoip && (
+                                      <button type="button" onClick={() => {
+                                        setOpenGroup(null);
+                                        onCardClick(primeiro, true);
+                                      }} className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800">
+                                        <Phone className="size-4" /> Discador VoIP
+                                      </button>
+                                    )}
                                     {!primeiro.oculto && (
                                       <button
                                         type="button"
@@ -971,7 +986,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
                             {grupo.map((negocio, idx) => (
                               <div
                                 key={negocio.publicId}
-                                draggable={!somenteLeitura}
+                                draggable
                                 onDragStart={(e) => {
                                   e.stopPropagation();
                                   handleDragStart(e, negocio.publicId);
@@ -999,14 +1014,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, s
                                   </span>
                                 </div>
                                 <div className={`flex min-w-0 ${agrupado ? '' : 'mx-2 flex-1 justify-center'}`}>
-                                  {somenteLeitura ? (negocio.etiqueta && <EtiquetaNegocioChip etiqueta={negocio.etiqueta} />) : (
                                   <BotaoEtiquetaNegocio
                                     etiqueta={negocio.etiqueta}
                                     rotulo={`Gerenciar etiqueta de ${negocio.nomeCliente}, negócio ${idx + 1}`}
                                     aoClicar={() => onGerenciarEtiqueta([negocio])}
                                     noKanban
                                   />
-                                  )}
                                 </div>
                                 <span className="shrink-0 justify-self-end font-display text-[13px] font-bold tracking-tight text-slate-900 dark:text-slate-100">
                                   {formatCurrency(negocio.valor)}

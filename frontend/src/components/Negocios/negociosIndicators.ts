@@ -107,7 +107,7 @@ export function filterNegocios(
       : !negocio.oculto && (filters.mesCobranca === DEFAULT_NEGOCIOS_FILTERS.mesCobranca ||
         (filters.mesCobranca === NEGOCIOS_SEM_MES
           ? negocio.mesesCobranca.length === 0
-          : negocio.mesesCobranca.includes(filters.mesCobranca)));
+          : mesDoNegocio(negocio) === filters.mesCobranca));
 
     const matchesFimCobranca = filters.fimCobranca === 'Todas' ||
       (filters.fimCobranca === 'Sem data' && negocio.dataFimCobranca == null) ||
@@ -169,6 +169,10 @@ export function computeIndicators(
     targetAmount,
     targetPercent,
   };
+}
+
+export function mesDoNegocio(negocio: NegocioDto) {
+  return negocio.mesesCobranca.reduce<string | undefined>((ultimo, mes) => !ultimo || mes > ultimo ? mes : ultimo, undefined);
 }
 
 export function carteiraClienteDoCiclo(negocios: NegocioDto[], etapas: EtapaDto[], mes?: string) {

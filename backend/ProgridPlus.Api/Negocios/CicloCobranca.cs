@@ -33,12 +33,16 @@ internal static class CicloCobranca
     internal static int? Numero(DateOnly? periodo) =>
         periodo is { } mes ? mes.Year * 100 + mes.Month : null;
 
-    // Negócios legados compartilhados não identificam o ciclo da atividade.
-    // Atribua uma única vez ao primeiro ciclo vinculado ao negócio.
-    internal static string PrimeiroPeriodo(string negocio) => $"""
-        (SELECT MIN({PeriodoSql}) {VinculosSql}
+    // Um ID compartilhado tem uma única ficha. Use o último vínculo aberto,
+    // ou o último histórico se todos já foram encerrados.
+    internal static string PeriodoAtividade(string negocio) => $"""
+        (SELECT COALESCE(MAX({PeriodoSql}) FILTER (WHERE i.encerrado_por_operacao_id IS NULL), MAX({PeriodoSql}))
+         {VinculosSql}
          WHERE {OperacaoMensalSql} AND i.negocio_id = {negocio}.id)
         """;
+
+    internal static string MesmoCiclo(string negocio, string origem) =>
+        $"({PeriodoAtividade(negocio)} IS NOT DISTINCT FROM {PeriodoAtividade(origem)})";
 
     internal static string NoPeriodo(string negocio, string periodo, bool aberto = true) => $"""
         EXISTS (SELECT 1 {VinculosSql}
@@ -59,11 +63,8 @@ internal static class CicloCobranca
         ({NoPeriodo(negocio, periodo)} OR ({periodo} IS NULL AND {SemPeriodo(negocio)}))
         """;
 
-    // Há negócios legados com o mesmo ID em vários meses. Uma escrita nesses IDs
-    // alteraria também a ficha dos ciclos anteriores.
+    // Campanhas e alertas automáticos continuam restritos ao ciclo atual sem vínculos compartilhados.
     internal static string Operavel(string negocio) => $"""
         ({NoPeriodoOuSemCiclo(negocio, AtualSql)} AND NOT {TemOutroPeriodo(negocio, AtualSql)})
         """;
-    internal static string PermiteAlteracaoManual(string negocio) =>
-        $"({SemPeriodo(negocio)} OR {Operavel(negocio)})";
 }

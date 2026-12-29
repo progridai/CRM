@@ -1,3 +1,4 @@
+import type { FechamentoCobranca } from '../components/Negocios/fechamentoCobranca';
 import { ErroRequisicaoAviso } from '../components/Erros/ErroRequisicaoAviso';
 import { detalharErroRequisicao, type ErroRequisicao } from '../components/Erros/erroRequisicao';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -25,6 +26,7 @@ export function SmsRoute() {
 function SmsPage() {
   const [aba, setAba] = useState<'novo' | 'historico'>('novo');
   const cargaAtual = useRef<AbortController>(null);
+  const [fechamentos, setFechamentos] = useState<FechamentoCobranca[]>([]);
   const [mesesCobranca, setMesesCobranca] = useState<string[] | null>(null);
   const [mesEscolhido, setMesEscolhido] = useState<string>();
   const [mesCobranca, setMesCobranca] = useState('');
@@ -53,6 +55,7 @@ function SmsPage() {
         if (signal.aborted) return;
         mes = resolverMesCobrancaDisparo(catalogo, escolha);
         if (escolha !== undefined && escolha !== mes) setMesEscolhido(undefined);
+        setFechamentos(catalogo.fechamentos ?? []);
         setMesesCobranca(catalogo.meses);
         setEtapas(filas);
         setMesCobranca(mes);
@@ -153,7 +156,7 @@ function SmsPage() {
       {erro && <ErroRequisicaoAviso erro={erro} />}
       {carregando && (aba === 'historico' || mesesCobranca === null) && <p role="status" className="text-sm text-slate-500">Carregando…</p>}
       {aba === 'novo' && mesesCobranca !== null && (
-        <SelecaoNegociosDisparo selecao={selecao} limite={LIMITE_NEGOCIOS_SMS} onReview={(negocioIds) => setPendentes({ negocioIds, estipulantes: selecao.estipulantesSelecionados })} carregando={carregando} />
+        <SelecaoNegociosDisparo fechamentos={fechamentos} selecao={selecao} limite={LIMITE_NEGOCIOS_SMS} onReview={(negocioIds) => setPendentes({ negocioIds, estipulantes: selecao.estipulantesSelecionados })} carregando={carregando} />
       )}
       {!carregando && aba === 'historico' && (
         <section className={caixaSms}>

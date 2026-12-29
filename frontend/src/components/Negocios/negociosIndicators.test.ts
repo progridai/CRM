@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { NegocioDto } from '../../services/negociosService';
-import { carteiraClienteDoCiclo, computeIndicators, filterNegocios, manterOrigensDoRecorte, parametrosCarteira, resolverFiltrosNegocios } from './negociosIndicators.ts';
+import { carteiraClienteDoCiclo, computeIndicators, filterNegocios, manterOrigensDoRecorte, mesDoNegocio, parametrosCarteira, resolverFiltrosNegocios } from './negociosIndicators.ts';
 
 const negocios = [
   { publicId: 'anterior', mesesCobranca: ['2026-12', '2026-11'], valor: 200, etapaCodigo: 'nova_posicao' },
@@ -39,6 +39,13 @@ test('aplica o mês padrão ao mesmo conjunto usado nos totais e mantém Todos d
   const todos = filterNegocios(negocios, resolverFiltrosNegocios(meses, { mesCobranca: 'Todos' }));
   assert.equal(todos.length, 3);
   assert.equal(computeIndicators(todos).openAmount, 600);
+});
+
+test('abre a ficha no último vínculo e exibe cada negócio legado uma vez na carteira mensal', () => {
+  assert.equal(mesDoNegocio(negocios[0]), '2026-12');
+  assert.equal(mesDoNegocio(negocios[2]), undefined);
+  const dezembro = resolverFiltrosNegocios(catalogoMeses, { mesCobranca: '2026-12' });
+  assert.deepEqual(filterNegocios(negocios, dezembro).map(item => item.publicId), ['anterior']);
 });
 
 test('Todos preserva manuais e legados e Ocultos isola retirados da carteira', () => {

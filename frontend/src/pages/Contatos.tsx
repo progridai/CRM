@@ -427,6 +427,7 @@ export const ContatosPage: React.FC = () => {
 
       {contatoDetalhes && (
         <DetalhesClienteModal key={contatoDetalhes.clientePublicId} contato={contatoDetalhes}
+          rotuloMes={mesCobranca && rotuloMesCobranca(mesCobranca, fechamentos, meses?.[0])}
           mesCobranca={mesCobranca} nome={formatNome(contatoDetalhes.nome)} documento={formatDocumento(contatoDetalhes.documento, contatoDetalhes.tipoPessoa)}
           onClose={() => setClienteDetalhesId(undefined)}
           onObservacaoSalva={observacaoCliente => setContatos(atuais => atuais.map(contato =>

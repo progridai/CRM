@@ -16,6 +16,7 @@ import { useTiposAtividade } from '../hooks/useTiposAtividade';
 import { WhatsAppEnvioRapidoModal } from '../components/WhatsApp/WhatsAppEnvioRapidoModal';
 import {
   filterNegocios,
+  mesDoNegocio,
   DEFAULT_NEGOCIOS_FILTERS,
   manterOrigensDoRecorte,
   parametrosCarteira,
@@ -55,6 +56,7 @@ export const NegociosPage: React.FC = () => {
   const [erroCarteira, setErroCarteira] = useState<{ mes: string; mensagem: string }>();
   const [erroFicha, setErroFicha] = useState<{ id: string; mensagem: string }>();
   const [modalAberto, setModalAberto] = useState(false);
+  const [abrirVoip, setAbrirVoip] = useState(false);
   const [negocioAbertoId, setNegocioAbertoId] = useState<string | null>(null);
   const [carteiraCliente, setCarteiraCliente] = useState<{ alvoId: string; itens: NegocioDto[] }>();
   const [mesFichaEscolhido, setMesFichaEscolhido] = useState<{ alvoId: string; mesDaTela: string; mes: string }>();
@@ -64,7 +66,7 @@ export const NegociosPage: React.FC = () => {
   const mesEscolhido = catalogoMeses ? filters.mesCobranca : null;
   const mesCobranca = filters.mesCobranca;
   const cicloExibido = parametrosCarteira(mesCobranca).mesCobranca;
-  const cicloSomenteLeitura = cicloAnterior(cicloExibido, catalogoMeses?.[0]);
+  const mesAnterior = cicloAnterior(cicloExibido, catalogoMeses?.[0]);
   const escolhasAplicadas = useDeferredValue(filtrosEscolhidos);
   const filtrosAplicados = useMemo(
     () => ({ ...DEFAULT_NEGOCIOS_FILTERS, ...escolhasAplicadas, mesCobranca }),
@@ -80,11 +82,12 @@ export const NegociosPage: React.FC = () => {
     () => etapasSelecionadas.length ? etapas.filter(etapa => etapasSelecionadas.includes(etapa.codigo)) : etapas,
     [etapas, etapasSelecionadas],
   );
-  const mesPadraoFicha = parametrosCarteira(mesCobranca).mesCobranca ?? catalogoMeses?.[0];
-  const mesFicha = mesFichaEscolhido && mesFichaEscolhido.alvoId === negocioAbertoId &&
-    mesFichaEscolhido.mesDaTela === mesCobranca ? mesFichaEscolhido.mes : mesPadraoFicha;
   const itensCliente = carteiraCliente?.alvoId === negocioAbertoId ? carteiraCliente.itens : SEM_NEGOCIOS;
   const selectedNegocio = itensCliente.find(negocio => negocio.publicId === negocioAbertoId);
+  const alvoFicha = selectedNegocio ?? negocios.find(negocio => negocio.publicId === negocioAbertoId);
+  const mesPadraoFicha = alvoFicha ? mesDoNegocio(alvoFicha) : cicloExibido ?? catalogoMeses?.[0];
+  const mesFicha = mesFichaEscolhido && mesFichaEscolhido.alvoId === negocioAbertoId &&
+    mesFichaEscolhido.mesDaTela === mesCobranca ? mesFichaEscolhido.mes : mesPadraoFicha;
   const negociosEtiqueta = useMemo(() => {
     if (!alvosEtiqueta.length) return [];
     const porId = new Map([...itensCliente, ...negocios].map(negocio => [negocio.publicId, negocio]));
@@ -190,7 +193,8 @@ export const NegociosPage: React.FC = () => {
     };
   }, [negocioAbertoId, mesFicha]);
 
-  function abrirFicha(negocio: NegocioDto) {
+  function abrirFicha(negocio: NegocioDto, voip = false) {
+    setAbrirVoip(voip);
     if (negocio.publicId === negocioAbertoId && erroFicha?.id === negocioAbertoId) {
       setErroFicha(undefined);
       void atualizarFicha.current?.();
@@ -276,8 +280,13 @@ export const NegociosPage: React.FC = () => {
         </div>
       )}
 
-      {cicloSomenteLeitura && (
-        <p role="status" className="text-xs text-slate-600 dark:text-slate-300">Ciclo anterior · somente leitura</p>
+      {mesCobranca === 'Todos' && (
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          Os totais somam os negócios de todos os meses. Uma dívida importada em mais de um mês pode aparecer mais de uma vez.
+        </p>
+      )}
+      {mesAnterior && (
+        <p role="status" className="text-xs text-slate-600 dark:text-slate-300">Fechado para importação</p>
       )}
       {loading || carregandoEtapas ? (
         <div role="status" className="space-y-2 text-xs text-slate-500 dark:text-slate-400">
@@ -302,7 +311,7 @@ export const NegociosPage: React.FC = () => {
           atalhos={atalhos}
           catalogoAtividades={catalogoAtividades}
           mesCobranca={cicloExibido}
-          somenteLeitura={cicloSomenteLeitura}
+          mostrarMes={mesCobranca === 'Todos'}
           onOpenWhatsApp={setNegocioWhatsApp}
           onAtividadeRegistrada={carregarDados}
           sortMode={ordenacaoDaVista}
@@ -312,8 +321,8 @@ export const NegociosPage: React.FC = () => {
           key={chaveVisualizacao}
           etapas={etapas}
           negocios={negociosFiltrados}
+          mostrarMes={mesCobranca === 'Todos'}
           onSelectNegocio={abrirFicha}
-          somenteLeitura={cicloSomenteLeitura}
           onUpdateEtapa={(id, etapa) => void handleDropCards([id], etapa)}
           sortMode={ordenacaoDaVista}
         />
@@ -337,19 +346,20 @@ export const NegociosPage: React.FC = () => {
       {selectedNegocio && (
         <NegocioDetalhesDrawer
           key={selectedNegocio.publicId}
+          abrirVoip={abrirVoip}
           isOpen
           negocio={selectedNegocio}
           negociosCliente={itensCliente}
           catalogoAtividades={catalogoAtividades}
-          mesCobranca={mesFicha}
+          mesCobranca={mesDoNegocio(selectedNegocio)}
+          mesCarteira={mesFicha}
           fechamentos={fechamentos}
           mesMaisRecente={catalogoMeses?.[0]}
-          somenteLeitura={cicloAnterior(mesFicha, catalogoMeses?.[0]) || Boolean(catalogoMeses?.[0] &&
-            selectedNegocio.mesesCobranca.length && !selectedNegocio.mesesCobranca.includes(catalogoMeses[0]))}
           onMesCobrancaChange={mes => setMesFichaEscolhido({ alvoId: selectedNegocio.publicId, mesDaTela: mesCobranca, mes })}
           etapas={etapas}
-          onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); setMesFichaEscolhido(undefined); }}
+          onClose={() => { setAbrirVoip(false); setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); setMesFichaEscolhido(undefined); }}
           onGerenciarEtiqueta={negocio => setAlvosEtiqueta([negocio])}
+          onOpenWhatsApp={setNegocioWhatsApp}
           onUpdateEtapa={(id, etapa) => handleDropCards([id], etapa)}
           onAtividadeRegistrada={carregarDados}
           onTelefonesAtualizados={carregarDados}

@@ -16,13 +16,13 @@ export function rotuloMesCobranca(mes: string, fechamentos: FechamentoCobranca[]
   const periodo = formatarPeriodo(mes);
   const fechamento = fechamentos.find(item => item.mes === mes);
   if (fechamento) {
-    return `${periodo} · Fechado em ${dataSaoPaulo.format(new Date(fechamento.fechadoEm))} por ${fechamento.fechadoPor}`;
+    return `${periodo} · Fechado para importação em ${dataSaoPaulo.format(new Date(fechamento.fechadoEm))} por ${fechamento.fechadoPor}`;
   }
-  return maisRecente && mes < maisRecente ? `${periodo} · Fechado (sem registro)` : periodo;
+  return maisRecente && mes < maisRecente ? `${periodo} · Fechado para importação (sem registro)` : periodo;
 }
 
 export function avisoFechamentoCobranca(mes: string, mesAFechar: string) {
-  return `Ao importar o mês ${formatarPeriodo(mes)}, o mês ${formatarPeriodo(mesAFechar)} será fechado. Depois disso, não será possível importar nada nele, e ele ficará disponível só para consulta.`;
+  return `Ao importar o mês ${formatarPeriodo(mes)}, o mês ${formatarPeriodo(mesAFechar)} será fechado para importação. Você poderá continuar trabalhando normalmente no mês anterior, registrando atividades, movendo negócios entre etapas, dando baixa, editando a observação e trocando o responsável. Esse mês não receberá novas importações.`;
 }
 
 export function mesFechamentoAceito(mesAFechar?: string | null, revisao?: string, revisaoAceita?: string) {

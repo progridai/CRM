@@ -256,10 +256,8 @@ public sealed partial class WhatsAppServico
 
         WhatsAppTemplateMensagem.ExigirVariaveisPreenchidas(preparacao.VariaveisPendentes);
 
-        var tipo = string.Equals(request.Tipo, "individual", StringComparison.OrdinalIgnoreCase)
-            || idsSolicitados.Length == 1
-            ? "individual"
-            : "massa";
+        var individual = EhIndividual(request) && idsSolicitados.Length == 1;
+        var tipo = individual ? "individual" : "massa";
 
         // O fornecedor só informa o resultado da campanha. Registre uma campanha por telefone
         // escolhido no envio individual para preservar os resultados de forma independente.
@@ -284,7 +282,8 @@ public sealed partial class WhatsAppServico
             var resposta = respostas[i];
             var destinatarios = campanhas[i].Destinatarios;
             await AtualizarResultadoAsync(connection, disparos[i].Id, StatusEnvio(resposta), resposta, destinatarios,
-                usuarioId, configuracao.Canal.Trim(), envioIniciadoEm, CancellationToken.None, individualComTelefones ? destinatarios[0].Numero : null);
+                usuarioId, configuracao.Canal.Trim(), envioIniciadoEm, individual,
+                individualComTelefones ? destinatarios[0].Numero : null, CancellationToken.None);
         }
 
         var resumo = await ObterResumoAsync(connection, disparos[0].PublicId, CancellationToken.None);
@@ -471,8 +470,9 @@ public sealed partial class WhatsAppServico
         long usuarioId,
         string canal,
         DateTime envioIniciadoEm,
-        CancellationToken ct,
-        string? numeroIndividual)
+        bool individual,
+        string? numeroIndividual,
+        CancellationToken ct)
     {
         await using var transaction = await connection.BeginTransactionAsync(ct);
         try
@@ -517,7 +517,7 @@ public sealed partial class WhatsAppServico
                     .Distinct()
                     .ToArray();
                 await connection.ExecuteAsync(new CommandDefinition(
-                    InserirAtividadesSql,
+                    individual ? InserirAtividadesIndividuaisSql : InserirAtividadesSql,
                     new
                     {
                         UsuarioId = usuarioId,
@@ -536,13 +536,18 @@ public sealed partial class WhatsAppServico
 
                 if (resultado.Sucesso)
                 {
-                    await SisnetsulAlertas.RegistrarEnviosAsync(connection, transaction, canal,
-                        destinatarios.Select(destinatario => destinatario.Numero), envioIniciadoEm, ct);
+                    // Uma mensagem de outro mês não pode limpar alertas atuais do mesmo telefone.
+                    if (!individual || await connection.QuerySingleAsync<bool>(new CommandDefinition($"""
+                        SELECT EXISTS (SELECT 1 FROM crm.negocio n WHERE n.id = ANY(@negocioIds) AND {CicloCobranca.Operavel("n")});
+                        """, new { negocioIds }, transaction, cancellationToken: ct)))
+                        await SisnetsulAlertas.RegistrarEnviosAsync(connection, transaction, canal,
+                            destinatarios.Select(destinatario => destinatario.Numero), envioIniciadoEm, ct);
 
                     var negociosMovidos = await MoverParaContatoEmAndamentoAsync(
                         connection,
                         transaction,
                         negocioIds,
+                        individual,
                         usuarioId,
                         ct);
 
@@ -562,20 +567,26 @@ public sealed partial class WhatsAppServico
         }
     }
 
-    internal static readonly string InserirAtividadesSql = $"""
+    internal static readonly string InserirAtividadesSql = SqlAtividades(individual: false);
+    internal static readonly string InserirAtividadesIndividuaisSql = SqlAtividades(individual: true);
+
+    private static string FiltroDisparo(bool individual) => individual
+        ? $"NOT {NegociosConsulta.NegocioOcultoSql}"
+        : $"NOT n.ocultado_manualmente AND {CicloCobranca.Operavel("n")}";
+
+    private static string SqlAtividades(bool individual) => $"""
         INSERT INTO crm.atividade (negocio_id, usuario_id, tipo, titulo, descricao)
         SELECT n.id, @UsuarioId, 'whatsapp', @Titulo, @Descricao
         FROM crm.negocio n
         JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
-        WHERE n.ativo AND n.deleted_at IS NULL AND NOT n.ocultado_manualmente
-          AND {CicloCobranca.Operavel("n")}
+        WHERE n.ativo AND n.deleted_at IS NULL AND {FiltroDisparo(individual)}
           AND (
               n.id = ANY(@NegocioIds)
               OR (etapa.classificacao = 'aberta' AND EXISTS (
                   SELECT 1 FROM crm.negocio origem
                   WHERE origem.id = ANY(@NegocioIds) AND origem.cliente_id = n.cliente_id
                     AND origem.ativo AND origem.deleted_at IS NULL AND NOT origem.ocultado_manualmente
-                    AND {CicloCobranca.Operavel("origem")}
+                    AND {(individual ? CicloCobranca.MesmoCiclo("n", "origem") : CicloCobranca.Operavel("origem"))}
               ))
           );
         """;
@@ -584,6 +595,7 @@ public sealed partial class WhatsAppServico
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         IReadOnlyList<long> negocioIds,
+        bool individual,
         long usuarioId,
         CancellationToken ct)
     {
@@ -606,7 +618,7 @@ public sealed partial class WhatsAppServico
                 SELECT n.id, n.etapa_id
                 FROM crm.negocio n
                 WHERE n.id = ANY(@NegocioIds)
-                  AND NOT n.ocultado_manualmente AND {CicloCobranca.Operavel("n")}
+                  AND {FiltroDisparo(individual)}
                   AND n.ativo = true
                   AND n.deleted_at IS NULL
                   AND n.etapa_id = (
@@ -687,6 +699,7 @@ public sealed partial class WhatsAppServico
         var modelo = await WhatsAppCatalogoTemplates.ResolverAsync(connection, configuracao, request.TemplateId, ct);
         var template = WhatsAppDePara.Aplicar(await WhatsAppMapeamentosStore.DescreverAsync(connection, modelo, ct));
         var estipulantes = FiltroEstipulantes.Normalizar(request.Estipulantes, request.Estipulante);
+        var individual = EhIndividual(request) && ids.Length == 1;
         var query = $"""
             SELECT
                 n.id AS NegocioId,
@@ -720,7 +733,7 @@ public sealed partial class WhatsAppServico
             INNER JOIN cadastro.cliente cl ON cl.id = n.cliente_id
             INNER JOIN core.pessoa p ON p.id = cl.pessoa_id
             WHERE n.public_id = ANY(@Ids)
-              AND NOT n.ocultado_manualmente AND {CicloCobranca.Operavel("n")}
+              AND {FiltroDisparo(individual)}
               AND n.ativo = true
               AND n.deleted_at IS NULL
               {FiltroEstipulantes.Sql}
@@ -731,7 +744,7 @@ public sealed partial class WhatsAppServico
             new { Ids = ids, Estipulantes = estipulantes },
             cancellationToken: ct))).AsList();
         IReadOnlyList<NegocioWhatsAppRow> outrosNegocios = [];
-        if (EhIndividual(request) && rows.Count > 0 &&
+        if (individual && rows.Count > 0 &&
             template.Variaveis.Any(variavel => (variavel.Fonte ?? variavel.CampoPadrao) is
                 WhatsAppTemplateMensagem.Parcela or WhatsAppTemplateMensagem.Seguro or WhatsAppDePara.TodasCompetencias or WhatsAppDePara.ValorTotal))
         {
@@ -746,7 +759,8 @@ public sealed partial class WhatsAppServico
                 INNER JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
                 WHERE n.cliente_id = ANY(@Clientes)
                   AND {NegociosConsulta.ParcelaAbertaVisivelSql}
-                  AND {CicloCobranca.Operavel("n")}
+                  AND EXISTS (SELECT 1 FROM crm.negocio origem
+                      WHERE origem.public_id = ANY(@Ids) AND {CicloCobranca.MesmoCiclo("n", "origem")})
                   AND NOT (n.public_id = ANY(@Ids))
                   {FiltroEstipulantes.Sql}
                 ORDER BY n.competencia_ano, n.competencia_mes, n.id;
