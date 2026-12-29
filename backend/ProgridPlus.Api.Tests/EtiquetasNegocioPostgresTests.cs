@@ -420,8 +420,8 @@ public sealed class EtiquetasNegocioPostgresTests
                 System.Text.Json.JsonSerializer.Serialize(itens.ToArray());
 
             Assert.Equal(Json(todosComOcultos.Where(n => !n.Oculto)), Json(visiveis));
-            Assert.Equal(Json(todosComOcultos.Where(n => n.MesesCobranca.Contains("2026-12"))),
-                Json((await Buscar("?mesCobranca=2026-12&incluirOcultos=true"))!));
+            Assert.Equal(todosComOcultos.Where(n => n.MesesCobranca.Contains("2026-12")).Select(n => n.PublicId),
+                (await Buscar("?mesCobranca=2026-12&incluirOcultos=true"))!.Select(n => n.PublicId));
             Assert.Equal(Json(todosComOcultos.Where(n => n.Oculto)),
                 Json((await Buscar("?recorte=ocultos&incluirOcultos=true"))!));
             Assert.Equal(Json(visiveis.Where(n => n.MesesCobranca.Length == 0)),
@@ -481,7 +481,8 @@ public sealed class EtiquetasNegocioPostgresTests
             var retorno = Assert.Single((await Buscar("?mesCobranca=2027-01"))!);
             Assert.Equal(oculto.PublicId, retorno.PublicId);
             Assert.Equal(oculto.EtapaCodigo, retorno.EtapaCodigo);
-            Assert.Equal(oculto.AtividadesCount, retorno.AtividadesCount);
+            Assert.Equal(0, retorno.AtividadesCount);
+            Assert.True(retorno.AtividadesMesesAnterioresCount >= oculto.AtividadesCount);
             Assert.False(retorno.Oculto);
             Assert.Single((await usuario.GetFromJsonAsync<SmsFichaDto>(fichaSms + "/telefones"))!.Telefones);
             using var smsRetorno = await usuario.PostAsJsonAsync(previaSms, new SmsSelecaoRequest([retorno.PublicId]));
@@ -803,6 +804,95 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(0L, await db.QuerySingleAsync<long>("SELECT count(*) FROM crm.atividade;"));
             var carteira = await admin.GetFromJsonAsync<NegocioListaDto[]>($"/api/negocios/{primeiro}/carteira-cliente");
             Assert.Equal(0, Assert.Single(carteira!, n => n.PublicId == primeiro).AtividadesCount);
+        }
+        finally
+        {
+            await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
+        }
+    }
+
+    [EtiquetasPostgresLocalFact]
+    public async Task CarteiraContatosEHistoricoUsamOCicloDeCobranca()
+    {
+        var socket = Environment.GetEnvironmentVariable(VariavelSocket)!;
+        Assert.StartsWith("/tmp/crm-etiquetas-pg.", socket);
+        Assert.True(File.Exists(Path.Combine(socket, $".s.PGSQL.{Porta}")));
+        var opcoes = new NpgsqlConnectionStringBuilder
+        {
+            Host = socket, Port = Porta, Database = "etiquetas_negocio_test", Username = Environment.UserName,
+        };
+        await using var db = new NpgsqlConnection(opcoes.ConnectionString);
+        await db.OpenAsync();
+        await db.ExecuteAsync(SchemaInicialSql);
+        try
+        {
+            await ExecutarOperacoesAsync(db, new CriarObservacaoCliente().UpOperations);
+            await db.ExecuteAsync("""
+                ALTER TABLE core.pessoa ADD COLUMN deleted_at timestamptz, ADD COLUMN tipo_pessoa int DEFAULT 1,
+                    ADD COLUMN nome_normalizado text, ADD COLUMN documento_principal_limpo text;
+                ALTER TABLE core.pessoa_contato ADD COLUMN observacao text, ADD COLUMN valor_normalizado text;
+                ALTER TABLE crm.negocio_etapa ADD COLUMN nome text, ADD COLUMN cor_hex text;
+                ALTER TABLE crm.atividade ADD COLUMN deleted_at timestamptz;
+                CREATE TABLE crm.atividade_tipo (codigo text, nome text, icone text, cor text);
+                CREATE TABLE crm.etiqueta_negocio (id bigint, public_id uuid, nome text, cor text);
+                ALTER TABLE crm.negocio ADD COLUMN etiqueta_id bigint,
+                    ADD COLUMN ocultado_manualmente boolean NOT NULL DEFAULT false,
+                    ADD COLUMN ocultado_em timestamptz, ADD COLUMN ocultado_por bigint,
+                    ADD COLUMN motivo_ocultacao varchar(500);
+                UPDATE crm.negocio SET valor = 80, operador_id = 2 WHERE id = 1;
+                INSERT INTO crm.negocio (id, valor) VALUES (3, 70);
+                INSERT INTO core.pessoa (id, nome) VALUES (2, 'Outro cliente');
+                INSERT INTO cadastro.cliente VALUES (2, gen_random_uuid(), 2);
+                INSERT INTO crm.negocio (id, cliente_id, valor) VALUES (4, 2, 900);
+                INSERT INTO crm.importacao_operacao VALUES (1, 2026, 11, 'SUCESSO'), (2, 2026, 12, 'SUCESSO');
+                INSERT INTO crm.importacao_negocio VALUES (1, 1, NULL), (2, 2, NULL), (3, 2, NULL), (4, 1, NULL), (1, 1, NULL);
+                INSERT INTO crm.atividade (negocio_id, titulo, descricao, ocorrido_em, usuario_id) VALUES
+                    (1, 'Atividade anterior', 'Descrição completa', '2026-12-03 18:00Z', 1),
+                    (2, 'Atividade do ciclo atual', null, '2026-12-04 18:00Z', 1),
+                    (4, 'Outro cliente', null, '2026-12-03 18:00Z', 1);
+                INSERT INTO crm.atividade (negocio_id, titulo, deleted_at) VALUES (1, 'Excluída', now());
+                """);
+
+            await using var app = await IniciarAsync(opcoes.ConnectionString);
+            using var usuario = CriarCliente(app, "usuario");
+            const string rota = "/api/negocios";
+            var catalogo = await usuario.GetFromJsonAsync<System.Text.Json.JsonElement>(rota + "/meses-cobranca");
+            Assert.Equal("2026-12", catalogo.GetProperty("maisRecente").GetString());
+            var atuais = (await usuario.GetFromJsonAsync<NegocioListaDto[]>(rota))!;
+            Assert.Equal(2, atuais.Length);
+            Assert.Equal(1, atuais.Sum(item => item.AtividadesCount));
+            Assert.All(atuais, item => Assert.Equal(1, item.AtividadesMesesAnterioresCount));
+            var anteriores = (await usuario.GetFromJsonAsync<NegocioListaDto[]>(rota + "?mesCobranca=2026-11"))!;
+            Assert.Equal(2, anteriores.Length);
+            Assert.All(anteriores, item => Assert.Equal(0, item.AtividadesMesesAnterioresCount));
+
+            var negocio = atuais[0];
+            var historico = (await usuario.GetFromJsonAsync<AtividadeCicloDto[]>(
+                $"{rota}/{negocio.PublicId}/atividades-anteriores?mesCobranca=2026-12"))!;
+            var anterior = Assert.Single(historico);
+            Assert.Equal("2026-11", anterior.MesCobranca);
+            Assert.Equal("Admin Teste", anterior.Responsavel);
+            Assert.Equal("Operadora Teste", anterior.NomeUsuario);
+            Assert.Equal("Descrição completa", anterior.Descricao);
+            var ids = string.Join(",", atuais.Select(item => item.PublicId));
+            var atividades = (await usuario.GetFromJsonAsync<AtividadeDto[]>(
+                $"{rota}/atividades?negocioIds={ids}&mesCobranca=2026-12"))!;
+            Assert.Equal("Atividade do ciclo atual", Assert.Single(atividades).Titulo);
+            var ficha = (await usuario.GetFromJsonAsync<NegocioListaDto[]>(
+                $"{rota}/{negocio.PublicId}/carteira-cliente?mesCobranca=2026-12"))!;
+            Assert.Equal(1, ficha.Sum(item => item.AtividadesCount));
+
+            var contatos = (await usuario.GetFromJsonAsync<ContatosPaginadosDto>("/api/contatos"))!;
+            var contato = Assert.Single(contatos.Itens, item => item.ClientePublicId == negocio.ClientePublicId);
+            Assert.Equal(220m, contato.TotalEmDebito);
+            Assert.Equal(2, contato.NegociosEmAberto);
+            var listaAnterior = (await usuario.GetFromJsonAsync<ContatosPaginadosDto>("/api/contatos?mesCobranca=2026-11"))!;
+            Assert.Equal(80m, Assert.Single(listaAnterior.Itens, item => item.ClientePublicId == contato.ClientePublicId).TotalEmDebito);
+            var detalhe = (await usuario.GetFromJsonAsync<ContatoDto>(
+                $"/api/contatos/por-cliente/{contato.ClientePublicId}?mesCobranca=2026-11"))!;
+            Assert.Equal(80m, detalhe.TotalEmDebito);
+            Assert.Equal(1, detalhe.NegociosEmAberto);
+            Assert.Equal(80m, Assert.Single(detalhe.ParcelasAbertas!).Valor);
         }
         finally
         {

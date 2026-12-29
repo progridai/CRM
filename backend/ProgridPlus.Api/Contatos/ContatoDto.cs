@@ -16,8 +16,12 @@ public sealed record ContatoDto(
     string StatusGeral,
     string StatusCodigo,
     string? StatusCorHex,
-    ClienteObservacaoDto? ObservacaoCliente = null
+    ClienteObservacaoDto? ObservacaoCliente = null,
+    int NegociosEmAberto = 0,
+    IReadOnlyList<NegocioAbertoContatoDto>? ParcelasAbertas = null
 );
+
+public sealed record NegocioAbertoContatoDto(Guid PublicId, int CompetenciaAno, int CompetenciaMes, decimal Valor);
 
 public sealed record ContatoTelefoneDto(
     long Id,

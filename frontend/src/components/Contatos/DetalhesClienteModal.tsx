@@ -1,18 +1,21 @@
+import { formatCurrency } from '../../utils';
+import { formatarPeriodo } from '../Negocios/negociosIndicators';
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ClienteObservacao, ContatoDto } from '../../services/contatosService';
+import { obterContatoPorCliente, type ClienteObservacao, type ContatoDto } from '../../services/contatosService';
 import { ObservacaoDoCliente } from './ObservacaoDoCliente';
 
 interface Props {
   contato: ContatoDto;
   nome: string;
   documento: string;
+  mesCobranca?: string;
   onClose: () => void;
   onObservacaoSalva: (observacao: ClienteObservacao | null) => void;
 }
 
-export function DetalhesClienteModal({ contato, nome, documento, onClose, onObservacaoSalva }: Props) {
+export function DetalhesClienteModal({ contato, nome, documento, mesCobranca, onClose, onObservacaoSalva }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titulo = useId();
 
@@ -21,6 +24,16 @@ export function DetalhesClienteModal({ contato, nome, documento, onClose, onObse
     elemento?.showModal();
     return () => elemento?.close();
   }, []);
+
+  const [parcelas, setParcelas] = useState<ContatoDto['parcelasAbertas']>();
+  const [erroParcelas, setErroParcelas] = useState(false);
+  useEffect(() => {
+    const consulta = new AbortController();
+    obterContatoPorCliente(contato.clientePublicId, consulta.signal, mesCobranca)
+      .then(dados => { if (!consulta.signal.aborted) setParcelas(dados.parcelasAbertas ?? []); })
+      .catch(() => { if (!consulta.signal.aborted) setErroParcelas(true); });
+    return () => consulta.abort();
+  }, [contato.clientePublicId, mesCobranca]);
 
   return createPortal(
     <dialog ref={dialog} aria-labelledby={titulo} onCancel={event => { event.preventDefault(); onClose(); }}
@@ -35,6 +48,21 @@ export function DetalhesClienteModal({ contato, nome, documento, onClose, onObse
           <X className="size-5" aria-hidden="true" />
         </button>
       </header>
+      <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
+        {mesCobranca && `${formatarPeriodo(mesCobranca)} · `}
+        {contato.negociosEmAberto ?? 0} negócios em aberto · {formatCurrency(contato.totalEmDebito)}
+      </p>
+      {erroParcelas && <p role="alert" className="mb-3 text-xs text-rose-600">Não foi possível carregar as parcelas em aberto.</p>}
+      {!!parcelas?.length && (
+        <ul aria-label="Parcelas em aberto" className="mb-4 max-h-28 divide-y divide-slate-200 overflow-y-auto text-xs dark:divide-slate-700">
+          {parcelas.map(parcela => (
+            <li key={parcela.publicId} className="flex justify-between gap-2 py-1.5">
+              <span>Competência {String(parcela.competenciaMes).padStart(2, '0')}/{parcela.competenciaAno}</span>
+              <span>{formatCurrency(parcela.valor)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       <ObservacaoDoCliente clienteId={contato.clientePublicId} observacao={contato.observacaoCliente}
         onSalvo={onObservacaoSalva} mostrarEditor />
     </dialog>,

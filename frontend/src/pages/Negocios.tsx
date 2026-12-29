@@ -1,3 +1,4 @@
+import { cicloAnterior } from '../components/Negocios/atividadesPorCiclo';
 import React, { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
@@ -60,6 +61,8 @@ export const NegociosPage: React.FC = () => {
   const filters = resolverFiltrosNegocios(catalogoMeses ?? [], filtrosEscolhidos);
   const mesEscolhido = catalogoMeses ? filters.mesCobranca : null;
   const mesCobranca = filters.mesCobranca;
+  const cicloExibido = parametrosCarteira(mesCobranca).mesCobranca;
+  const cicloSomenteLeitura = cicloAnterior(cicloExibido, catalogoMeses?.[0]);
   const escolhasAplicadas = useDeferredValue(filtrosEscolhidos);
   const filtrosAplicados = useMemo(
     () => ({ ...DEFAULT_NEGOCIOS_FILTERS, ...escolhasAplicadas, mesCobranca }),
@@ -266,6 +269,9 @@ export const NegociosPage: React.FC = () => {
         </div>
       )}
 
+      {cicloSomenteLeitura && (
+        <p role="status" className="text-xs text-slate-600 dark:text-slate-300">Ciclo anterior · somente leitura</p>
+      )}
       {loading || carregandoEtapas ? (
         <div role="status" className="space-y-2 text-xs text-slate-500 dark:text-slate-400">
           <p>Carregando negócios…</p>
@@ -288,6 +294,8 @@ export const NegociosPage: React.FC = () => {
           onDropCard={handleDropCards}
           atalhos={atalhos}
           catalogoAtividades={catalogoAtividades}
+          mesCobranca={cicloExibido}
+          somenteLeitura={cicloSomenteLeitura}
           onOpenWhatsApp={setNegocioWhatsApp}
           onAtividadeRegistrada={carregarDados}
           sortMode={ordenacaoDaVista}
@@ -298,6 +306,7 @@ export const NegociosPage: React.FC = () => {
           etapas={etapas}
           negocios={negociosFiltrados}
           onSelectNegocio={abrirFicha}
+          somenteLeitura={cicloSomenteLeitura}
           onUpdateEtapa={(id, etapa) => void handleDropCards([id], etapa)}
           sortMode={ordenacaoDaVista}
         />
@@ -326,6 +335,8 @@ export const NegociosPage: React.FC = () => {
           negociosCliente={itensCliente}
           catalogoAtividades={catalogoAtividades}
           mesCobranca={mesFicha}
+          somenteLeitura={cicloAnterior(mesFicha, catalogoMeses?.[0]) || Boolean(catalogoMeses?.[0] &&
+            selectedNegocio.mesesCobranca.length && !selectedNegocio.mesesCobranca.includes(catalogoMeses[0]))}
           onMesCobrancaChange={mes => setMesFichaEscolhido({ alvoId: selectedNegocio.publicId, mesDaTela: mesCobranca, mes })}
           etapas={etapas}
           onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); setMesFichaEscolhido(undefined); }}

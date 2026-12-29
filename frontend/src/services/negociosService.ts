@@ -65,6 +65,7 @@ export interface NegocioDto {
   operadorId?: number;
   nomeOperador?: string;
   atividadesCount: number;
+  atividadesMesesAnterioresCount?: number;
   etiqueta?: EtiquetaNegocio | null;
 }
 
@@ -186,9 +187,26 @@ export interface RegistrarAtividadePayload {
   descricao?: string;
 }
 
-export async function listarAtividades(negocioIds: string[], signal?: AbortSignal): Promise<AtividadeDto[]> {
+export interface AtividadeCiclo {
+  id: string;
+  mesCobranca: string;
+  titulo: string;
+  descricao?: string | null;
+  ocorridoEm: string;
+  nomeUsuario?: string | null;
+  responsavel?: string | null;
+}
+
+export async function listarAtividadesAnteriores(publicId: string, mesCobranca: string, signal?: AbortSignal) {
+  const { data } = await api.get<AtividadeCiclo[]>(`/api/negocios/${publicId}/atividades-anteriores`, {
+    params: { mesCobranca }, signal,
+  });
+  return data;
+}
+
+export async function listarAtividades(negocioIds: string[], signal?: AbortSignal, mesCobranca?: string): Promise<AtividadeDto[]> {
   const { data } = await api.get<AtividadeDto[]>('/api/negocios/atividades', {
-    params: { negocioIds: negocioIds.join(',') },
+    params: { negocioIds: negocioIds.join(','), mesCobranca },
     signal,
   });
   return data;

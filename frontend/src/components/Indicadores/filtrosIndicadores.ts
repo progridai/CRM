@@ -12,3 +12,7 @@ export function filtrosDaAba(aba: AbaIndicadores, carteira: IndicadoresFiltro, p
 export function filtrosDaCarteira(carteira: IndicadoresFiltro): IndicadoresFiltro {
   return MOSTRAR_DATAS_ENTRADA ? carteira : { ...carteira, inicio: '', fim: '' };
 }
+
+export function mesSelecionadoIndicadores(escolha: string, meses?: readonly string[], mesDoRelatorio?: string) {
+  return escolha === 'recente' ? (mesDoRelatorio ?? meses?.[0] ?? (meses ? 'Todos' : '')) : escolha;
+}

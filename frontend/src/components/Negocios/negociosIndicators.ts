@@ -28,6 +28,10 @@ export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   responderam: false,
 };
 
+export function resolverMesCobranca(meses: string[], escolha?: string) {
+  return escolha && meses.includes(escolha) ? escolha : meses[0];
+}
+
 export function resolverFiltrosNegocios(
   meses: string[],
   escolhas: Partial<NegociosFilters> = {},
@@ -37,9 +41,9 @@ export function resolverFiltrosNegocios(
   return {
     ...DEFAULT_NEGOCIOS_FILTERS,
     ...escolhas,
-    mesCobranca: mesEscolhido && (mesEscolhido === todos || mesEscolhido === NEGOCIOS_OCULTOS || meses.includes(mesEscolhido))
+    mesCobranca: mesEscolhido === todos || mesEscolhido === NEGOCIOS_OCULTOS
       ? mesEscolhido
-      : meses[0] ?? NEGOCIOS_SEM_MES,
+      : resolverMesCobranca(meses, mesEscolhido) ?? NEGOCIOS_SEM_MES,
   };
 }
 

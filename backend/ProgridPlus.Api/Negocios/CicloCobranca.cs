@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace ProgridPlus.Api.Negocios;
 
 internal static class CicloCobranca
@@ -16,6 +18,26 @@ internal static class CicloCobranca
          FROM crm.importacao_operacao o
          WHERE {OperacaoMensalSql}
            AND EXISTS (SELECT 1 FROM crm.importacao_negocio i WHERE i.importacao_operacao_id = o.id))
+        """;
+
+    internal static bool TentarLerMes(string? mes, out DateOnly? periodo)
+    {
+        periodo = null;
+        if (mes is null) return true;
+        if (!DateOnly.TryParseExact($"{mes}-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var data))
+            return false;
+        periodo = data;
+        return true;
+    }
+
+    internal static int? Numero(DateOnly? periodo) =>
+        periodo is { } mes ? mes.Year * 100 + mes.Month : null;
+
+    // Negócios legados compartilhados não identificam o ciclo da atividade.
+    // Atribua uma única vez ao primeiro ciclo vinculado ao negócio.
+    internal static string PrimeiroPeriodo(string negocio) => $"""
+        (SELECT MIN({PeriodoSql}) {VinculosSql}
+         WHERE {OperacaoMensalSql} AND i.negocio_id = {negocio}.id)
         """;
 
     internal static string NoPeriodo(string negocio, string periodo, bool aberto = true) => $"""

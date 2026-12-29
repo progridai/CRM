@@ -71,7 +71,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         """;
     }
 
-    private const string ContatosSql = """
+    private static readonly string ContatosSql = $"""
         WITH eventos AS (
             SELECT a.negocio_id, a.usuario_id, a.ocorrido_em, a.tipo AS canal,
                    (a.tipo = 'ligacao' AND a.titulo = @TituloAtividadeVoip) AS integracao
@@ -113,6 +113,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         LEFT JOIN seguranca.usuario u ON u.id = e.usuario_id
         WHERE e.usuario_id IS NOT NULL AND n.ativo AND n.deleted_at IS NULL
           AND (@Escopo IS NULL OR (n.operador_id = @Escopo AND e.usuario_id = @Escopo))
+          AND (@Periodo IS NULL OR {CicloCobranca.NoPeriodo("n", "@Periodo")})
         """;
 
     private NpgsqlConnection Conectar() => new(configuration.GetConnectionString("DefaultConnection"));
@@ -140,11 +141,17 @@ public sealed class IndicadoresServico(IConfiguration configuration)
             "SELECT meta_percentual FROM crm.configuracao_indicador WHERE id = 1;", transaction: tx, cancellationToken: ct));
         var negocios = await db.QueryAsync<NegocioIndicadorLinha>(
             new CommandDefinition(NegociosSql(incluirCliente: aba == "etiquetas"), parametros, tx, cancellationToken: ct));
+        var meses = (await db.QueryAsync<string>(new CommandDefinition(
+            NegociosConsulta.QueryMesesCobranca, transaction: tx, cancellationToken: ct))).ToArray();
         if (selecionarRecente)
-            filtro = filtro with { MesCobranca = IndicadoresCalculo.ListarMesesCobranca(negocios).FirstOrDefault() ?? "Todos" };
+            filtro = filtro with { MesCobranca = meses.FirstOrDefault() ?? "Todos" };
         IEnumerable<ContatoIndicadorLinha> contatos = aba == "etiquetas"
             ? []
-            : await db.QueryAsync<ContatoIndicadorLinha>(new CommandDefinition(ContatosSql, parametros, tx, cancellationToken: ct));
+            : await db.QueryAsync<ContatoIndicadorLinha>(new CommandDefinition(ContatosSql, new
+            {
+                parametros.Escopo, parametros.Desde, parametros.Ate, parametros.TituloAtividadeVoip,
+                Periodo = CicloCobranca.Numero(IndicadoresCalculo.MesCalendario(filtro.MesCobranca)),
+            }, tx, cancellationToken: ct));
         IReadOnlyDictionary<string, MetaEstipulante>? metas = null;
         if (aba is "estipulantes" or "visao-geral" && IndicadoresCalculo.MesCalendario(filtro.MesCobranca) is not null)
         {
@@ -159,8 +166,9 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         }
         await tx.CommitAsync(ct);
 
-        return IndicadoresCalculo.Gerar(aba, filtro, periodo, meta ?? IndicadoresCalculo.MetaPadrao,
+        var relatorio = IndicadoresCalculo.Gerar(aba, filtro, periodo, meta ?? IndicadoresCalculo.MetaPadrao,
             escopo, negocios, contatos, exportar, metas);
+        return relatorio with { Opcoes = relatorio.Opcoes with { MesesCobranca = meses } };
     }
 
     public async Task<MetaIndicadores> SalvarMetaAsync(MetaIndicadores meta, CancellationToken ct)

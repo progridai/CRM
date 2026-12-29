@@ -79,7 +79,7 @@ public sealed class NegociosConsulta
             );
             """, new { ids }, cancellationToken: ct));
 
-    private const string QueryMesesCobranca = $"""
+    internal const string QueryMesesCobranca = $"""
         SELECT DISTINCT {PeriodoMesCobrancaSql}
         FROM crm.importacao_operacao o
         WHERE {ImportacaoMensalSql}
@@ -126,7 +126,7 @@ public sealed class NegociosConsulta
 
     private static string CtesDoRecorte(string filtroInicial) => $"""
         negocios_base AS (
-            SELECT n.id, cl.pessoa_id
+            SELECT n.id, cl.pessoa_id, n.cliente_id
             {OrigemNegociosSql}
             WHERE {NegocioAtivoSql}
             {filtroInicial}
@@ -143,8 +143,23 @@ public sealed class NegociosConsulta
         ),
         """;
 
-    private static string QueryNegocios(string? ctesDoRecorte = null, string filtroFinal = "", bool observacaoCliente = false) => $"""
+    private static readonly string PeriodoAtividadesSql = $"COALESCE(@PeriodoAtividades, {CicloCobranca.AtualSql})";
+
+    private static readonly string ContagemMesesAnterioresSql = $"""
+        atividades_anteriores AS (
+            SELECT n.cliente_id, COUNT(*)::int AS total
+            FROM crm.negocio n
+            JOIN (SELECT DISTINCT cliente_id FROM negocios_base) clientes ON clientes.cliente_id = n.cliente_id
+            JOIN crm.atividade a ON a.negocio_id = n.id AND a.deleted_at IS NULL
+            WHERE n.ativo AND n.deleted_at IS NULL
+              AND {CicloCobranca.PrimeiroPeriodo("n")} < {PeriodoAtividadesSql}
+            GROUP BY n.cliente_id
+        ),
+        """;
+
+    private static string QueryNegocios(string? ctesDoRecorte = null, string filtroFinal = "", bool detalheCarteira = false, bool contarCiclos = false) => $"""
         WITH {ctesDoRecorte ?? $"meses_cobranca AS ({ResumoVinculosMensaisSql}),"}
+        {(contarCiclos ? ContagemMesesAnterioresSql : "")}
         ultima_recuperacao AS (
             SELECT h.negocio_id, MAX(h.ocorrido_em) AS recuperado_em
             FROM crm.negocio_historico h
@@ -158,7 +173,10 @@ public sealed class NegociosConsulta
             SELECT a.negocio_id, COUNT(*) AS total
             FROM crm.atividade a
             {(ctesDoRecorte is not null ? "INNER JOIN negocios_base r ON r.id = a.negocio_id" : "")}
+            {(contarCiclos || detalheCarteira ? "JOIN crm.negocio n ON n.id = a.negocio_id" : "")}
             WHERE a.deleted_at IS NULL
+            {(contarCiclos ? $"AND ({PeriodoAtividadesSql} IS NULL OR {CicloCobranca.PrimeiroPeriodo("n")} = {PeriodoAtividadesSql})"
+                : detalheCarteira ? $"AND (@Periodo IS NULL OR {CicloCobranca.PrimeiroPeriodo("n")} = @Periodo)" : "")}
             GROUP BY a.negocio_id
         ),
         telefone AS (
@@ -217,9 +235,10 @@ public sealed class NegociosConsulta
             tel.valor AS TelefonePrincipal,
             em.valor AS EmailPrincipal,
             COALESCE(atv.total, 0) AS AtividadesCount,
+            {(contarCiclos ? "COALESCE(anteriores.total, 0)" : "0")} AS AtividadesMesesAnterioresCount,
             etiqueta.public_id AS PublicId,
             etiqueta.nome AS Nome,
-            etiqueta.cor AS Cor{(observacaoCliente ? ", obs.texto AS Texto, obs.atualizado_em AS AtualizadoEm, autor_obs.nome AS AtualizadoPor" : "")}
+            etiqueta.cor AS Cor{(detalheCarteira ? ", obs.texto AS Texto, obs.atualizado_em AS AtualizadoEm, autor_obs.nome AS AtualizadoPor" : "")}
         {OrigemNegociosSql}
         {(ctesDoRecorte is not null ? "INNER JOIN negocios_base r ON r.id = n.id" : "")}
         LEFT JOIN seguranca.usuario op ON op.id = n.operador_id
@@ -228,9 +247,10 @@ public sealed class NegociosConsulta
         LEFT JOIN crm.etiqueta_negocio etiqueta ON etiqueta.id = n.etiqueta_id
         LEFT JOIN meses_cobranca mc ON mc.negocio_id = n.id
         LEFT JOIN atividades atv ON atv.negocio_id = n.id
+        {(contarCiclos ? "LEFT JOIN atividades_anteriores anteriores ON anteriores.cliente_id = n.cliente_id" : "")}
         LEFT JOIN telefone tel ON tel.pessoa_id = cl.pessoa_id
         LEFT JOIN email em ON em.pessoa_id = p.id
-        {(observacaoCliente ? """
+        {(detalheCarteira ? """
         LEFT JOIN crm.cliente_observacao obs ON obs.cliente_id = n.cliente_id AND n.public_id = @NegocioPublicId
         LEFT JOIN seguranca.usuario autor_obs ON autor_obs.id = obs.atualizado_por_usuario_id
         """ : "")}
@@ -239,15 +259,15 @@ public sealed class NegociosConsulta
         ORDER BY n.created_at DESC;
         """;
 
-    private static readonly string QueryNegociosPorMes = QueryNegocios(CtesDoRecorte($"{FiltroMesCobrancaSql} {FiltroEstipulantes.Sql}"));
+    private static readonly string QueryNegociosPorMes = QueryNegocios(CtesDoRecorte($"{FiltroMesCobrancaSql} {FiltroEstipulantes.Sql}"), contarCiclos: true);
     private static readonly string QueryNegociosOcultos = QueryNegocios(CtesDoRecorte($"AND {NegocioOcultoSql} {FiltroEstipulantes.Sql}"));
     private static readonly string QueryNegociosSemMes = QueryNegocios(CtesDoRecorte($"{FiltroSemMesSql} {FiltroEstipulantes.Sql}"));
     private static readonly string QueryCarteiraCliente = QueryNegocios(CtesDoRecorte($"""
         {FiltroClienteDoNegocioSql}
         AND (@Todos OR n.public_id = @NegocioPublicId
             OR {CicloCobranca.NoPeriodoOuSemCiclo("n", $"COALESCE(@Periodo, {CicloCobranca.AtualSql})")})
-        """), observacaoCliente: true);
-    private static readonly string QueryNegociosDoMesAtual = QueryNegocios(CtesDoRecorte($"{FiltroMesAtualSql} {FiltroEstipulantes.Sql}"));
+        """), detalheCarteira: true);
+    private static readonly string QueryNegociosDoMesAtual = QueryNegocios(CtesDoRecorte($"{FiltroMesAtualSql} {FiltroEstipulantes.Sql}"), contarCiclos: true);
     // Pedidos amplos usam uma agregação por tabela, sem materializar a carteira repetidamente.
     private static readonly string QueryTodosNegocios = QueryNegocios(filtroFinal: FiltroEstipulantes.Sql);
     private static readonly string QueryNegociosVisiveis = QueryNegocios(filtroFinal: $"AND NOT {OcultoNoResumoSql} {FiltroEstipulantes.Sql}");
@@ -293,7 +313,7 @@ public sealed class NegociosConsulta
         var filtro = estipulantes ?? [];
         if (mesCobranca is { } periodo)
             return ConsultarNegociosAsync(QueryNegociosPorMes,
-                new { AnoCobranca = (short)periodo.Year, MesCobranca = (short)periodo.Month, Estipulantes = filtro, IncluirOcultos = incluirOcultos }, ct);
+                new { AnoCobranca = (short)periodo.Year, MesCobranca = (short)periodo.Month, PeriodoAtividades = CicloCobranca.Numero(periodo), Estipulantes = filtro, IncluirOcultos = incluirOcultos }, ct);
 
         var sql = recorte switch
         {
@@ -302,7 +322,7 @@ public sealed class NegociosConsulta
             "todos" => incluirOcultos ? QueryTodosNegocios : QueryNegociosVisiveis,
             _ => incluirOcultos ? QueryTodosNegocios : QueryNegociosDoMesAtual
         };
-        return ConsultarNegociosAsync(sql, new { Estipulantes = filtro, IncluirOcultos = incluirOcultos }, ct);
+        return ConsultarNegociosAsync(sql, new { Estipulantes = filtro, IncluirOcultos = incluirOcultos, PeriodoAtividades = (int?)null }, ct);
     }
 
     public async Task<IReadOnlyList<NegocioListaDto>> ListarCarteiraClienteAsync(Guid negocioPublicId, CancellationToken ct, DateOnly? mesCobranca = null, bool todos = false)
@@ -336,7 +356,7 @@ public sealed class NegociosConsulta
         return rows.AsList();
     }
 
-    private const string QueryAtividades = """
+    private static readonly string QueryAtividades = $"""
         SELECT 
             a.public_id AS PublicId,
             a.tipo AS Tipo,
@@ -353,17 +373,53 @@ public sealed class NegociosConsulta
         INNER JOIN seguranca.usuario u ON u.id = a.usuario_id
         INNER JOIN crm.negocio n ON n.id = a.negocio_id
         WHERE n.public_id = ANY(@NegocioIds) AND a.deleted_at IS NULL
+          AND (@Periodo IS NULL OR {CicloCobranca.PrimeiroPeriodo("n")} = @Periodo)
         ORDER BY a.ocorrido_em DESC, a.id DESC;
         """;
 
     public async Task<IReadOnlyList<AtividadeDto>> ListarAtividadesAsync(
-        Guid[] negocioIds, long usuarioId, bool administrador, CancellationToken ct = default)
+        Guid[] negocioIds, long usuarioId, bool administrador, CancellationToken ct = default, DateOnly? mesCobranca = null)
     {
         if (negocioIds.Length == 0) return Array.Empty<AtividadeDto>();
 
         await using var conn = new NpgsqlConnection(_connectionString);
         var rows = await conn.QueryAsync<AtividadeDto>(
-            new CommandDefinition(QueryAtividades, new { NegocioIds = negocioIds, UsuarioId = usuarioId, Administrador = administrador }, cancellationToken: ct));
+            new CommandDefinition(QueryAtividades, new { NegocioIds = negocioIds, UsuarioId = usuarioId, Administrador = administrador, Periodo = CicloCobranca.Numero(mesCobranca) }, cancellationToken: ct));
+        return rows.AsList();
+    }
+
+    private static readonly string QueryAtividadesAnteriores = $"""
+        WITH carteira AS (
+            SELECT n.id, n.operador_id, {CicloCobranca.PrimeiroPeriodo("n")} AS periodo
+            FROM crm.negocio n
+            WHERE {NegocioAtivoSql} {FiltroClienteDoNegocioSql}
+        ),
+        eventos AS (
+            SELECT a.public_id::text AS id, c.periodo, c.operador_id, a.usuario_id,
+                   a.titulo, a.descricao, a.ocorrido_em
+            FROM carteira c JOIN crm.atividade a ON a.negocio_id = c.id
+            WHERE a.deleted_at IS NULL AND c.periodo < @Periodo
+            UNION ALL
+            SELECT 'historico-' || h.id, c.periodo, c.operador_id, h.usuario_id,
+                   CASE h.tipo_evento WHEN 'whatsapp_resposta' THEN 'Cliente respondeu no WhatsApp'
+                        ELSE 'Conversa encerrada na Sisnetsul' END,
+                   h.descricao, h.ocorrido_em
+            FROM carteira c JOIN crm.negocio_historico h ON h.negocio_id = c.id
+            WHERE h.tipo_evento IN ('whatsapp_resposta', 'whatsapp_encerramento') AND c.periodo < @Periodo
+        )
+        SELECT e.id, (e.periodo / 100)::text || '-' || LPAD((e.periodo % 100)::text, 2, '0') AS MesCobranca,
+               e.titulo, e.descricao, e.ocorrido_em AS OcorridoEm, autor.nome AS NomeUsuario, op.nome AS Responsavel
+        FROM eventos e
+        LEFT JOIN seguranca.usuario autor ON autor.id = e.usuario_id
+        LEFT JOIN seguranca.usuario op ON op.id = e.operador_id
+        ORDER BY e.periodo DESC, e.ocorrido_em DESC, e.id;
+        """;
+
+    public async Task<IReadOnlyList<AtividadeCicloDto>> ListarAtividadesAnterioresAsync(
+        Guid negocioPublicId, DateOnly periodo, CancellationToken ct)
+    {
+        await using var conn = new NpgsqlConnection(_connectionString);
+        var rows = await conn.QueryAsync<AtividadeCicloDto>(new CommandDefinition(QueryAtividadesAnteriores, new { NegocioPublicId = negocioPublicId, Periodo = CicloCobranca.Numero(periodo) }, cancellationToken: ct));
         return rows.AsList();
     }
 
@@ -472,6 +528,7 @@ public sealed class NegocioListaDto
     public long? OperadorId { get; set; }
     public string? NomeOperador { get; set; }
     public int AtividadesCount { get; set; }
+    public int AtividadesMesesAnterioresCount { get; set; }
     public EtiquetaNegocioDto? Etiqueta { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ClienteObservacaoDto? ObservacaoCliente { get; set; }

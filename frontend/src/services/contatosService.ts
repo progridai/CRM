@@ -45,6 +45,8 @@ export interface ContatoDto {
   telefones: ContatoTelefoneDto[];
   origem: string;
   totalEmDebito: number;
+  negociosEmAberto?: number;
+  parcelasAbertas?: { publicId: string; competenciaAno: number; competenciaMes: number; valor: number }[] | null;
   statusGeral: string;
   statusCodigo: string;
   statusCorHex?: string;
@@ -81,12 +83,14 @@ export async function listarContatos(
   pagina       = 1,
   tamanhoPagina = 50,
   signal?: AbortSignal,
+  mesCobranca?: string,
 ): Promise<ContatosPaginadosDto> {
   const params = new URLSearchParams({
     busca,
     pagina:        String(pagina),
     tamanhoPagina: String(tamanhoPagina),
   });
+  if (mesCobranca) params.set('mesCobranca', mesCobranca);
   const { data } = await api.get<ContatosPaginadosDto>(`/api/contatos?${params}`, { signal });
   return data;
 }
@@ -98,8 +102,8 @@ export async function atualizarTelefones(
   await api.put(`/api/contatos/${pessoaId}/telefones`, { telefones });
 }
 
-export async function obterContatoPorCliente(clientePublicId: string, signal?: AbortSignal): Promise<ContatoDto> {
-  const { data } = await api.get<ContatoDto>(`/api/contatos/por-cliente/${encodeURIComponent(clientePublicId)}`, { signal });
+export async function obterContatoPorCliente(clientePublicId: string, signal?: AbortSignal, mesCobranca?: string): Promise<ContatoDto> {
+  const { data } = await api.get<ContatoDto>(`/api/contatos/por-cliente/${encodeURIComponent(clientePublicId)}`, { signal, params: { mesCobranca } });
   return data;
 }
 

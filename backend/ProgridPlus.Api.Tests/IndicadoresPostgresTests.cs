@@ -145,13 +145,14 @@ public sealed class IndicadoresPostgresTests
             Assert.Equal(semDatas.Totais.Carteira, etiquetas.Totais.Carteira);
             Assert.Equal(semDatas.Totais.Negocios, etiquetas.Totais.Negocios);
             var recente = await Consultar(admin, relatorio + "visao-geral?mesCobranca=recente");
-            Assert.Equal("2025-10", recente.MesCobranca);
-            Assert.Equal(600, recente.Totais.Carteira);
+            Assert.Equal("2025-11", recente.MesCobranca);
+            Assert.Equal(0, recente.Totais.Carteira);
+            Assert.Equal(0, recente.Totais.Recuperado);
             var soHoje = "?mesCobranca=Todos&inicio=2025-10-06&fim=2025-10-06";
             Assert.Equal(0, (await Consultar(admin, relatorio + "visao-geral" + soHoje)).Totais.Carteira);
             Assert.Empty((await Consultar(admin, relatorio + "etiquetas" + soHoje)).Negocios);
             Assert.Equal(4, semDatas.Totais.Negocios);
-            Assert.Equal(new[] { "2025-10", "2025-09" }, semDatas.Opcoes.MesesCobranca);
+            Assert.Equal(new[] { "2025-11", "2025-10", "2025-09" }, semDatas.Opcoes.MesesCobranca);
             const string outubro = "?mesCobranca=2025-10";
             var mes = await Consultar(admin, relatorio + "visao-geral" + outubro);
             Assert.Equal(600, mes.Totais.Carteira);
@@ -160,7 +161,7 @@ public sealed class IndicadoresPostgresTests
             Assert.Equal(420, mes.Totais.Meta);
             Assert.Equal(300, mes.Totais.TicketMedio);
             Assert.Equal(1, mes.Totais.Boletos);
-            Assert.Equal(new[] { "2025-10", "2025-09" }, mes.Opcoes.MesesCobranca);
+            Assert.Equal(new[] { "2025-11", "2025-10", "2025-09" }, mes.Opcoes.MesesCobranca);
             var porEstipulante = await Consultar(admin, relatorio + "estipulantes" + outubro);
             Assert.Equal(600, porEstipulante.Grupos.Sum(g => g.Totais.Carteira));
             var produtividadeMes = await Consultar(admin, relatorio + "produtividade" + outubro);

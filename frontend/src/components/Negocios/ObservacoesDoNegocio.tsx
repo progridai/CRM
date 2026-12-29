@@ -7,10 +7,11 @@ const LIMITE_NOTAS = 2000;
 
 interface ObservacoesDoNegocioProps {
   negocio: NegocioDto;
+  somenteLeitura?: boolean;
   onAtualizado: () => Promise<void>;
 }
 
-export function ObservacoesDoNegocio({ negocio, onAtualizado }: ObservacoesDoNegocioProps) {
+export function ObservacoesDoNegocio({ negocio, onAtualizado, somenteLeitura = false }: ObservacoesDoNegocioProps) {
   const [aberto, setAberto] = useState(false);
   const [entrada, setEntrada] = useState('');
   const [erro, setErro] = useState<string | null>(null);
@@ -61,7 +62,7 @@ export function ObservacoesDoNegocio({ negocio, onAtualizado }: ObservacoesDoNeg
       <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
         <FileText className="size-3.5" aria-hidden="true" />
         <span className="text-[11px] font-medium">Observação desta competência</span>
-        <button
+        {!somenteLeitura && <button
           ref={botaoEditar}
           type="button"
           onClick={aberto ? fechar : abrir}
@@ -73,9 +74,9 @@ export function ObservacoesDoNegocio({ negocio, onAtualizado }: ObservacoesDoNeg
           className="inline-flex size-6 shrink-0 items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
         >
           <Pencil aria-hidden="true" className="size-3.5" />
-        </button>
+        </button>}
       </div>
-      {aberto ? (
+      {aberto && !somenteLeitura ? (
         <form
           id={editorId}
           onSubmit={salvar}

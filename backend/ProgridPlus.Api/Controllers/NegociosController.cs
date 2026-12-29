@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Negocios;
@@ -48,7 +47,7 @@ public class NegociosController : ControllerBase
         if (recorte is not null && (mesCobranca is not null || recorte is not ("ocultos" or "sem-mes" or "todos")))
             return BadRequest(new { message = "Informe um mês ou um recorte válido (ocultos, sem-mes ou todos)." });
 
-        if (!TentarLerMesCobranca(mesCobranca, out var periodo))
+        if (!CicloCobranca.TentarLerMes(mesCobranca, out var periodo))
             return BadRequest(new { message = "Informe o mês de cobrança no formato AAAA-MM." });
 
         var negocios = await _consulta.ListarNegociosAsync(periodo, ct, incluirOcultos, recorte,
@@ -60,23 +59,11 @@ public class NegociosController : ControllerBase
     public async Task<IActionResult> ListarCarteiraCliente(Guid publicId, CancellationToken ct, [FromQuery] string? mesCobranca = null,
         [FromQuery] bool todos = false)
     {
-        if (!TentarLerMesCobranca(mesCobranca, out var periodo))
+        if (!CicloCobranca.TentarLerMes(mesCobranca, out var periodo))
             return BadRequest(new { message = "Informe o mês de cobrança no formato AAAA-MM." });
 
         var carteira = await _consulta.ListarCarteiraClienteAsync(publicId, ct, periodo, todos);
         return carteira.Any(negocio => negocio.PublicId == publicId) ? Ok(carteira) : NotFound();
-    }
-
-    private static bool TentarLerMesCobranca(string? mesCobranca, out DateOnly? periodo)
-    {
-        periodo = null;
-        if (mesCobranca is null)
-            return true;
-        if (!DateOnly.TryParseExact($"{mesCobranca}-01", "yyyy-MM-dd",
-                CultureInfo.InvariantCulture, DateTimeStyles.None, out var data))
-            return false;
-        periodo = data;
-        return true;
     }
 
     [HttpGet("origens")]
@@ -281,7 +268,7 @@ public class NegociosController : ControllerBase
     /// Para o Kanban consolidado, pode receber múltiplos IDs separados por vírgula.
     /// </summary>
     [HttpGet("atividades")]
-    public async Task<IActionResult> ListarAtividades([FromQuery] string negocioIds, CancellationToken ct)
+    public async Task<IActionResult> ListarAtividades([FromQuery] string negocioIds, CancellationToken ct, [FromQuery] string? mesCobranca = null)
     {
         if (string.IsNullOrWhiteSpace(negocioIds))
             return BadRequest(new { message = "negocioIds é obrigatório." });
@@ -297,8 +284,18 @@ public class NegociosController : ControllerBase
         if (HttpContext.Items["UsuarioId"] is not long usuarioId)
             return StatusCode(500, new { message = "Contexto de usuário não disponível." });
 
-        var atividades = await _consulta.ListarAtividadesAsync(idsArray, usuarioId, Administrador, ct);
+        if (!CicloCobranca.TentarLerMes(mesCobranca, out var periodo))
+            return BadRequest(new { message = "Informe um mês de cobrança no formato AAAA-MM." });
+        var atividades = await _consulta.ListarAtividadesAsync(idsArray, usuarioId, Administrador, ct, periodo);
         return Ok(atividades);
+    }
+
+    [HttpGet("{publicId:guid}/atividades-anteriores")]
+    public async Task<IActionResult> ListarAtividadesAnteriores(Guid publicId, [FromQuery] string mesCobranca, CancellationToken ct)
+    {
+        if (!CicloCobranca.TentarLerMes(mesCobranca, out var periodo) || periodo is null)
+            return BadRequest(new { message = "Informe um mês de cobrança no formato AAAA-MM." });
+        return Ok(await _consulta.ListarAtividadesAnterioresAsync(publicId, periodo.Value, ct));
     }
 
     private bool Administrador => HttpContext.Items["UsuarioAcesso"] is UsuarioAcesso { AcessoTotal: true };
