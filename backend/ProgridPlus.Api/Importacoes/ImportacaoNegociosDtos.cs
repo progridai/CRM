@@ -32,7 +32,10 @@ public sealed record ImportacaoPlanilhaAnaliseDto(
     IReadOnlyList<ImportacaoEstipulanteDto> Estipulantes,
     ImportacaoRebalanceamentoDto? Rebalanceamento,
     string Revisao,
-    string? MesAFechar);
+    string? MesAFechar,
+    AlertaLimpezaDto? AlertaLimpeza);
+
+public sealed record AlertaLimpezaDto(int Negocios, decimal ValorTotal, decimal ValorEmAberto);
 
 public sealed record ImportacaoEstipulanteDto(string Chave, string Nome, int QuantidadeLinhas);
 

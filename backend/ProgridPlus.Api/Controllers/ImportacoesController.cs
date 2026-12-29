@@ -74,7 +74,8 @@ public sealed class ImportacoesController(
                 dados.AnoCobranca, dados.Modo, dados.Participantes, dados.ClientesSelecionados, dados.Revisao ?? string.Empty,
                 dados.DatasFimCobranca, dados.CodigoPendencia, dados.Rebalanceamento, dados.EscopoSubstituicao,
                 acesso?.AcessoTotal == true, usuarioId,
-                acesso is null ? null : string.IsNullOrWhiteSpace(acesso.Nome) ? acesso.Username : acesso.Nome, ct, dados.MesFechamentoAceito));
+                acesso is null ? null : string.IsNullOrWhiteSpace(acesso.Nome) ? acesso.Username : acesso.Nome,
+                ct, dados.MesFechamentoAceito, dados.RevisaoLimpezaAceita));
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -184,6 +185,7 @@ public sealed class ImportacoesController(
         public string? ClientesSelecionados { get; set; }
         public string? Revisao { get; set; }
         public string? MesFechamentoAceito { get; set; }
+        public string? RevisaoLimpezaAceita { get; set; }
         public string? DatasFimCobranca { get; set; }
         public string? CodigoPendencia { get; set; }
         public string? Rebalanceamento { get; set; }

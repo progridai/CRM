@@ -21,15 +21,15 @@ internal sealed class EscopoSubstituicao
 
     public static EscopoSubstituicao? Ler(string modo, string? json)
     {
-        if (modo != "substituir")
+        if (modo is not ("substituir" or "limpar"))
         {
             if (json is not null)
-                throw new ArgumentException("O escopo só pode ser informado no modo Substituir.");
+                throw new ArgumentException("O escopo só pode ser informado nos modos Substituir e Limpar.");
             return null;
         }
 
         if (json is null)
-            return new EscopoSubstituicao(MesInteiro, []);
+            return modo == "limpar" ? null : new EscopoSubstituicao(MesInteiro, []);
 
         Entrada? entrada;
         try
@@ -42,11 +42,15 @@ internal sealed class EscopoSubstituicao
         }
 
         if (entrada?.Tipo is not (MesInteiro or EstipulantesSelecionados))
-            throw new ArgumentException("Escolha substituir os estipulantes selecionados ou o mês inteiro.");
+            throw new ArgumentException(modo == "limpar"
+                ? "Escolha limpar os estipulantes selecionados ou o mês inteiro."
+                : "Escolha substituir os estipulantes selecionados ou o mês inteiro.");
 
         var chaves = (entrada.Estipulantes ?? []).Select(Normalizar).Where(chave => chave.Length > 0).ToArray();
         if (entrada.Tipo == EstipulantesSelecionados && chaves.Length == 0)
-            throw new ArgumentException("Selecione pelo menos um estipulante para substituir.");
+            throw new ArgumentException(modo == "limpar"
+                ? "Selecione pelo menos um estipulante para limpar."
+                : "Selecione pelo menos um estipulante para substituir.");
         if (entrada.Tipo == MesInteiro && chaves.Length > 0)
             throw new ArgumentException("A substituição do mês inteiro não recebe uma lista de estipulantes.");
 

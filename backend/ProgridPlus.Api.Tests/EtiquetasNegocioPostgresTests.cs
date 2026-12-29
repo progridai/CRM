@@ -1252,8 +1252,7 @@ public sealed class EtiquetasNegocioPostgresTests
         }
     }
 
-    [EtiquetasPostgresLocalFact]
-    public async Task ImportacaoEAtividadesSeparamDezembroDeJaneiro()
+    private static async Task ComBancoImportacaoAsync(Func<NpgsqlConnection, IConfiguration, Task> executar)
     {
         var socket = Environment.GetEnvironmentVariable(VariavelSocket)!;
         Assert.StartsWith("/tmp/crm-etiquetas-pg.", socket);
@@ -1293,7 +1292,10 @@ public sealed class EtiquetasNegocioPostgresTests
                     quantidade_inseridos int, quantidade_vinculados int, quantidade_excluidos int, valor_total numeric,
                     mensagem text, dados_adicionais jsonb
                 );
-                CREATE TABLE crm.importacao_pendencia_lote (ano_cobranca int, mes_cobranca int, status text);
+                CREATE TABLE crm.importacao_pendencia_lote (
+                    ano_cobranca int, mes_cobranca int, status text, operacao_resolucao_id bigint,
+                    encerrado_por_usuario_id bigint, encerrado_em timestamptz
+                );
                 """);
             const string migrationFechamento = "20261229160000_CriarFechamentoMesCobranca";
             var contextoOpcoes = new DbContextOptionsBuilder<CrmDbContext>()
@@ -1311,6 +1313,18 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Contains(migrationFechamento, await contexto.Database.GetAppliedMigrationsAsync());
             var config = new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = opcoes.ConnectionString }).Build();
+            await executar(db, config);
+        }
+        finally
+        {
+            await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
+        }
+    }
+
+    [EtiquetasPostgresLocalFact]
+    public Task ImportacaoEAtividadesSeparamDezembroDeJaneiro() =>
+        ComBancoImportacaoAsync(async (db, config) =>
+        {
             var importacao = new ImportacaoNegociosServico(config);
             var consulta = new NegociosConsulta(config);
             const string cpf = "52998224725";
@@ -1470,12 +1484,132 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal("pago", (await consulta.ListarNegociosAsync()).Single(negocio => negocio.PublicId == principal.PublicId).EtapaCodigo);
             Assert.Equal("pago", Assert.Single(await consulta.ListarNegociosAsync(new DateOnly(2026, 12, 1))).EtapaCodigo);
             Assert.Equal(3, (await consulta.ListarNegociosAsync(recorte: "todos")).Count);
-        }
-        finally
+        });
+
+    [EtiquetasPostgresLocalFact]
+    public Task LimpezaConfirmaValoresDaCarteiraEEncerraSomenteOsVinculosDoEscopo() =>
+        ComBancoImportacaoAsync(async (db, config) =>
         {
-            await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
-        }
-    }
+            var servico = new ImportacaoNegociosServico(config);
+            const string escopo = """{"tipo":"estipulantes","estipulantes":[" carteira "]}""";
+            const string arquivo = "carteira.xlsx";
+            const string selecao = """["1"]""";
+            const string datas = """{"CARTEIRA":"2027-12-31"}""";
+            var linha = new ImportacaoLinhaOriginal("Carteira", "01", "Cliente fictício", "52998224725",
+                "12/2026", "", "", "100,00", "", "");
+            var planilha = PlanilhaPendenciasXlsx.Gerar([new ImportacaoPendenciaLinha(linha, "")]);
+
+            Task<ImportacaoPlanilhaAnaliseDto> Analisar(string? filtro) =>
+                servico.AnalisarAsync(new MemoryStream(planilha), arquivo, 12, 2026, "limpar", [1], selecao,
+                    null, null, filtro, true, default);
+
+            Task Confirmar(string revisao, string? aceite, string? filtro) =>
+                servico.ImportarAsync(new MemoryStream(planilha), arquivo, 12, 2026, "limpar", [1], selecao,
+                    revisao, datas, null, null, filtro, true, 1, "Operadora Teste", default, revisaoLimpezaAceita: aceite);
+
+            await db.ExecuteAsync("""
+                INSERT INTO crm.negocio (referencia, origem, valor, etapa_id) VALUES
+                    ('01', 'Carteira', 100, 1), ('02', 'CARTEIRA', 20.15, 2),
+                    ('03', 'Outra', 350, 1), ('04', 'Carteira', 900, 1), ('05', 'Carteira', 800, 1);
+                INSERT INTO crm.importacao_operacao (ano_cobranca, mes_cobranca, resultado) VALUES
+                    (2026, 12, 'SUCESSO'), (2026, 12, 'SUCESSO'), (2026, 11, 'SUCESSO'), (2026, 12, 'ERRO');
+                INSERT INTO crm.importacao_negocio (negocio_id, importacao_operacao_id, encerrado_por_operacao_id, aba, linha)
+                VALUES (1,1,NULL,'A',1), (1,2,NULL,'A',1), (2,1,NULL,'A',2), (3,1,NULL,'A',3),
+                    (4,3,NULL,'A',4), (5,1,2,'A',5), (5,4,NULL,'A',5);
+                """);
+
+            var total = await Analisar(null);
+            Assert.Equal(new AlertaLimpezaDto(3, 470.15m, 450m), total.AlertaLimpeza);
+            var previa = await Analisar(escopo);
+            Assert.Equal(3, previa.VinculosEncerrados);
+            Assert.Equal(new AlertaLimpezaDto(2, 120.15m, 100m), previa.AlertaLimpeza);
+            await using var app = await IniciarAsync(db.ConnectionString);
+            using var admin = CriarCliente(app, "admin");
+            using var formulario = new MultipartFormDataContent
+            {
+                { new ByteArrayContent(planilha), "arquivo", arquivo },
+                { new StringContent("12"), "mesCobranca" },
+                { new StringContent("2026"), "anoCobranca" },
+                { new StringContent("limpar"), "modo" },
+                { new StringContent("1"), "participantes" },
+                { new StringContent(selecao), "clientesSelecionados" },
+                { new StringContent(datas), "datasFimCobranca" },
+                { new StringContent(escopo), "escopoSubstituicao" },
+                { new StringContent(previa.Revisao), "revisao" }
+            };
+            using var semAceite = await admin.PostAsync("/api/importacoes/negocios", formulario);
+            Assert.Equal(HttpStatusCode.BadRequest, semAceite.StatusCode);
+            Assert.Contains("Confirme a exclusão", await semAceite.Content.ReadAsStringAsync());
+            await Assert.ThrowsAsync<ArgumentException>(() => Confirmar(previa.Revisao, total.Revisao, escopo));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Confirmar(previa.Revisao, previa.Revisao, null));
+
+            await db.ExecuteAsync("UPDATE crm.negocio SET etapa_id = 1 WHERE id = 2;");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Confirmar(previa.Revisao, previa.Revisao, escopo));
+            var atual = await Analisar(escopo);
+            Assert.Equal(new AlertaLimpezaDto(2, 120.15m, 120.15m), atual.AlertaLimpeza);
+            await db.ExecuteAsync("UPDATE crm.negocio SET valor = 21.25 WHERE id = 2;");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Confirmar(atual.Revisao, atual.Revisao, escopo));
+            Assert.Equal(4L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.importacao_operacao;"));
+
+            atual = await Analisar(escopo);
+            await Confirmar(atual.Revisao, atual.Revisao, escopo);
+            var encerrados = await db.QueryAsync<long>("""
+                SELECT negocio_id FROM crm.importacao_negocio WHERE encerrado_por_operacao_id = 5 ORDER BY negocio_id;
+                """);
+            Assert.Equal(new long[] { 1, 1, 2 }, encerrados);
+            var efetivo = await db.QuerySingleAsync<AlertaLimpezaDto>("""
+                SELECT count(*)::int AS Negocios, sum(n.valor) AS ValorTotal,
+                    sum(n.valor) FILTER (WHERE e.classificacao = 'aberta') AS ValorEmAberto
+                FROM crm.negocio n JOIN crm.negocio_etapa e ON e.id = n.etapa_id
+                WHERE n.id IN (SELECT negocio_id FROM crm.importacao_negocio WHERE encerrado_por_operacao_id = 5);
+                """);
+            Assert.Equal(atual.AlertaLimpeza, efetivo);
+            Assert.Equal(new long[] { 1, 3 }, await db.QueryAsync<long>("""
+                SELECT negocio_id FROM crm.importacao_negocio i JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
+                WHERE o.mes_cobranca = 12 AND o.resultado = 'SUCESSO' AND i.encerrado_por_operacao_id IS NULL
+                ORDER BY negocio_id;
+                """));
+
+            var inteira = await Analisar(null);
+            Assert.Equal(new AlertaLimpezaDto(2, 450m, 450m), inteira.AlertaLimpeza);
+            await Confirmar(inteira.Revisao, inteira.Revisao, null);
+            Assert.Equal(new long[] { 1, 3 }, await db.QueryAsync<long>("""
+                SELECT negocio_id FROM crm.importacao_negocio WHERE encerrado_por_operacao_id = 6 ORDER BY negocio_id;
+                """));
+        });
+
+    [EtiquetasPostgresLocalFact]
+    public Task LimpezaNaViradaExigeAceitesIndependentesMesmoSemVinculos() =>
+        ComBancoImportacaoAsync(async (db, config) =>
+        {
+            var servico = new ImportacaoNegociosServico(config);
+            await db.ExecuteAsync("""
+                INSERT INTO crm.negocio (origem, valor) VALUES ('Carteira', 100);
+                INSERT INTO crm.importacao_operacao (ano_cobranca, mes_cobranca, resultado) VALUES (2026, 12, 'SUCESSO');
+                INSERT INTO crm.importacao_negocio VALUES (1, 1, NULL, 'A', 1);
+                """);
+            var linha = new ImportacaoLinhaOriginal("Carteira", "01", "Cliente fictício", "52998224725",
+                "12/2026", "", "", "100,00", "", "");
+            var planilha = PlanilhaPendenciasXlsx.Gerar([new ImportacaoPendenciaLinha(linha, "")]);
+            const string selecao = """["1"]""";
+            const string arquivo = "carteira.xlsx";
+            var previa = await servico.AnalisarAsync(new MemoryStream(planilha), arquivo, 1, 2027, "limpar",
+                [1], selecao, null, null, null, true, default);
+            Assert.Equal(new AlertaLimpezaDto(0, 0, 0), previa.AlertaLimpeza);
+            Assert.Equal("2026-12", previa.MesAFechar);
+
+            Task Confirmar(string? fechamento, string? limpeza) =>
+                servico.ImportarAsync(new MemoryStream(planilha), arquivo, 1, 2027, "limpar", [1], selecao,
+                    previa.Revisao, """{"CARTEIRA":"2027-12-31"}""", null, null, null, true, 1, "Operadora Teste",
+                    default, fechamento, limpeza);
+
+            await Assert.ThrowsAsync<ArgumentException>(() => Confirmar(previa.MesAFechar, null));
+            await Assert.ThrowsAsync<ArgumentException>(() => Confirmar(null, previa.Revisao));
+            Assert.Equal(1L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.importacao_operacao;"));
+            await Confirmar(previa.MesAFechar, previa.Revisao);
+            Assert.Equal(1L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.fechamento_mes_cobranca;"));
+            Assert.Equal(0L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.importacao_negocio WHERE encerrado_por_operacao_id IS NOT NULL;"));
+        });
 
     private sealed class BloquearRede : HttpMessageHandler
     {
@@ -1519,6 +1653,8 @@ public sealed class EtiquetasNegocioPostgresTests
         builder.Services.AddScoped<ClienteObservacaoComando>();
         builder.Services.AddScoped<NegociosConsulta>();
         builder.Services.AddScoped<NegocioComando>();
+        builder.Services.AddScoped<ImportacaoNegociosServico>();
+        builder.Services.AddScoped<ImportacaoOperacoesServico>();
         builder.Services.AddScoped<AtividadeTipoServico>();
         builder.Services.AddScoped<AtividadeAtalhosConsulta>();
         builder.Services.AddScoped<AtividadeAtalhoComando>();

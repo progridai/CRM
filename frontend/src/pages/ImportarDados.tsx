@@ -1,4 +1,5 @@
 import { avisoFechamentoCobranca, mesFechamentoAceito } from '../components/Negocios/fechamentoCobranca';
+import { confirmacaoImportacao, textosLimpeza } from '../components/Importacoes/alertaLimpeza';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Database, FileSpreadsheet, History, Loader2, UploadCloud } from 'lucide-react';
@@ -104,6 +105,7 @@ export function ImportarDadosPage() {
   const [rebalanceamento, setRebalanceamento] = useState<ParametrosRebalanceamento | null>(null);
   const [avisoPrevia, setAvisoPrevia] = useState('A seleção de cobradoras mudou. Calcule a prévia novamente.');
   const [revisaoFechamentoAceita, setRevisaoFechamentoAceita] = useState<string>();
+  const [revisaoLimpezaAceita, setRevisaoLimpezaAceita] = useState<string>();
   const [resultado, setResultado] = useState<ImportacaoNegociosResultadoDto | null>(null);
   const [processando, setProcessando] = useState(false);
   const [progresso, setProgresso] = useState(0);
@@ -140,11 +142,13 @@ export function ImportarDadosPage() {
   const periodoExibido = periodo.split('-').reverse().join('/');
   const datasPreenchidas = Boolean(analise?.apolices.length &&
     analise.apolices.every(({ chave }) => dataFimValida(datasFimCobranca[chave])));
-  const etapasDoModo = etapas.filter(item => modo === 'substituir' || item.id !== 'escopoSubstituicao');
+  const temEscopo = modo === 'substituir' || modo === 'limpar';
+  const etapasDoModo = etapas.filter(item => temEscopo || item.id !== 'escopoSubstituicao')
+    .map(item => item.id === 'escopoSubstituicao' && modo === 'limpar' ? { ...item, nome: 'Escopo da limpeza' } : item);
   const etapaAnterior = etapasDoModo[etapasDoModo.findIndex(item => item.id === etapa) - 1]?.id;
   const estipulantes = analiseCompleta?.estipulantes ?? [];
   const estipulantesNoEscopo = estipulantes.filter(({ chave }) => estipulantesSelecionados.has(chave));
-  const escopoValido = modo !== 'substituir' || tipoEscopo === 'mes_inteiro' || estipulantesNoEscopo.length > 0;
+  const escopoValido = !temEscopo || tipoEscopo === 'mes_inteiro' || estipulantesNoEscopo.length > 0;
   const marcadasSemCarga = analise?.distribuicao.filter(d => d.cobradoraId != null && participantes.includes(d.cobradoraId) && d.negocios === 0) ?? [];
   const rebalanceamentoValido = !rebalanceamento || (user?.isAdmin && parametrosRebalanceamentoValidos(rebalanceamento));
 
@@ -182,7 +186,7 @@ export function ImportarDadosPage() {
   function selecionarArquivo(file?: File) {
     if (!file) return;
     setArquivo(null);
-    setTipoEscopo('estipulantes');
+    setTipoEscopo(modo === 'limpar' ? 'mes_inteiro' : 'estipulantes');
     setEstipulantesSelecionados(new Set());
     setAnaliseCompleta(null);
     setStatusCadastro(null);
@@ -225,7 +229,9 @@ export function ImportarDadosPage() {
   }
 
   const aceiteFechamento = mesFechamentoAceito(analise?.mesAFechar, analise?.revisao, revisaoFechamentoAceita);
-  const exigeAceite = Boolean(analise?.mesAFechar && !aceiteFechamento);
+  const { limpezaAceita, bloqueada: exigeAceite } = confirmacaoImportacao(modo, analise, revisaoLimpezaAceita, aceiteFechamento);
+  const alertaLimpeza = modo === 'limpar' && analise?.alertaLimpeza
+    ? textosLimpeza(periodoExibido, analise.alertaLimpeza, tipoEscopo === 'estipulantes') : null;
 
   async function executar(destino: 'analisar' | 'distribuicao' | 'fimCobranca' | 'confirmar' | 'importar', preservarSelecao = false) {
     if (!arquivo || !periodoValido || processando) return;
@@ -234,7 +240,7 @@ export function ImportarDadosPage() {
     const comEscopoFinal = destino === 'confirmar' || destino === 'importar';
     if (comEscopoFinal && (!analise || !datasPreenchidas || !escopoValido)) return;
     if (destino === 'importar' && exigeAceite) return;
-    const escopoSubstituicao: EscopoSubstituicao | undefined = modo === 'substituir' && comEscopoFinal
+    const escopoSubstituicao: EscopoSubstituicao | undefined = temEscopo && comEscopoFinal
       ? tipoEscopo === 'mes_inteiro'
         ? { tipo: 'mes_inteiro' }
         : { tipo: 'estipulantes', estipulantes: estipulantesNoEscopo.map(({ chave }) => chave) }
@@ -248,7 +254,8 @@ export function ImportarDadosPage() {
       rebalanceamento: destino !== 'analisar' && rebalanceamentoValido ? rebalanceamento ?? undefined : undefined };
     try {
       if (destino === 'importar') {
-        setResultado(await importarNegocios({ ...dados, revisao: analise?.revisao, mesFechamentoAceito: aceiteFechamento, datasFimCobranca }));
+        setResultado(await importarNegocios({ ...dados, revisao: analise?.revisao,
+          mesFechamentoAceito: aceiteFechamento, revisaoLimpezaAceita: limpezaAceita, datasFimCobranca }));
         setHistoricoRefreshKey(chave => chave + 1);
         setVersaoPendencias(atual => atual + 1);
       } else {
@@ -272,6 +279,7 @@ export function ImportarDadosPage() {
         }
         setAnalise(nova);
         setRevisaoFechamentoAceita(undefined);
+        setRevisaoLimpezaAceita(undefined);
         setDatasFimCobranca(atuais => Object.fromEntries(
           nova.apolices.map(({ chave }) => [chave, atuais[chave] ?? '']),
         ));
@@ -297,7 +305,11 @@ export function ImportarDadosPage() {
         const referencia = resposta?.data?.referencia;
         setErro(referencia ? `${mensagem} Referência ${referencia}.` : mensagem);
       }
-      if (destino === 'importar' && resposta?.status === 409) setEtapa('distribuicao');
+      if (destino === 'importar' && resposta?.status === 409) {
+        setRevisaoLimpezaAceita(undefined);
+        setRevisaoFechamentoAceita(undefined);
+        setEtapa('distribuicao');
+      }
     } finally {
       setProcessando(false);
     }
@@ -320,6 +332,7 @@ export function ImportarDadosPage() {
     setDistribuicaoAtual(false);
     setResultado(null);
     setRevisaoFechamentoAceita(undefined);
+    setRevisaoLimpezaAceita(undefined);
     setStatusCadastro(null);
     setErro('');
   }
@@ -513,15 +526,17 @@ export function ImportarDadosPage() {
         </div>}
 
         {etapa === 'escopoSubstituicao' && <fieldset className="space-y-3" disabled={processando}>
-          <legend className="mb-3 font-semibold">Escopo da substituição</legend>
+          <legend className="mb-3 font-semibold">{modo === 'limpar' ? 'Escopo da limpeza' : 'Escopo da substituição'}</legend>
           <label className="flex items-center gap-2 rounded-xl border border-slate-200 p-3 text-sm font-medium dark:border-slate-700">
             <input type="radio" name="escopo-substituicao" className="accent-indigo-600"
               checked={tipoEscopo === 'estipulantes'} onChange={() => setTipoEscopo('estipulantes')} />
-            Substituir apenas os estipulantes selecionados
+            {modo === 'limpar' ? 'Limpar' : 'Substituir'} apenas os estipulantes selecionados
           </label>
           {tipoEscopo === 'estipulantes' && <div className="space-y-2 px-3">
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              As linhas aptas da planilha serão importadas normalmente. A seleção abaixo define quais estipulantes podem ter vínculos encerrados para parcelas que ficaram fora do arquivo.
+              {modo === 'limpar'
+                ? 'Todas as linhas aptas da planilha serão importadas. A limpeza excluirá da cobrança todos os negócios dos estipulantes selecionados, inclusive os que estão na planilha.'
+                : 'As linhas aptas da planilha serão importadas normalmente. A seleção abaixo define quais estipulantes podem ter vínculos encerrados para parcelas que ficaram fora do arquivo.'}
             </p>
             <ul className="max-h-64 space-y-1 overflow-auto">
               {estipulantes.map(({ chave, nome, quantidadeLinhas }) => <li key={chave}>
@@ -546,12 +561,30 @@ export function ImportarDadosPage() {
           <label className="flex items-center gap-2 rounded-xl border border-slate-200 p-3 text-sm font-medium dark:border-slate-700">
             <input type="radio" name="escopo-substituicao" className="accent-indigo-600"
               checked={tipoEscopo === 'mes_inteiro'} onChange={() => setTipoEscopo('mes_inteiro')} />
-            Substituir o mês inteiro (todos os estipulantes)
+            {modo === 'limpar' ? 'Limpar' : 'Substituir'} o mês inteiro (todos os estipulantes)
           </label>
           {tipoEscopo === 'mes_inteiro' && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">{avisoMesInteiro}</p>}
         </fieldset>}
 
         {etapa === 'confirmar' && analise && <div className="space-y-4">
+          {alertaLimpeza && <div className="space-y-4 rounded-xl border-2 border-red-600 bg-red-50 p-5 text-red-900 dark:bg-red-950 dark:text-red-100">
+            <div role="alert" id="aviso-limpeza" className="space-y-3">
+              <p className="flex items-start gap-3 text-xl font-extrabold leading-snug text-red-800 dark:text-red-200 sm:text-2xl">
+                <AlertCircle className="mt-0.5 size-7 shrink-0" aria-hidden="true" />
+                {alertaLimpeza.titulo}
+              </p>
+              {tipoEscopo === 'estipulantes' && <p className="break-words font-semibold">{estipulantesNoEscopo.map(item => item.nome).join(', ')}</p>}
+              <p className="font-semibold">{alertaLimpeza.aviso}</p>
+              <p>{alertaLimpeza.orientacao} Em Substituir, confira os estipulantes escolhidos. As parcelas ausentes da planilha também serão excluídas da cobrança nesse escopo.</p>
+            </div>
+            <label className="flex cursor-pointer items-start gap-3 border-t border-red-300 pt-4 font-bold dark:border-red-800">
+              <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-red-700" aria-describedby="aviso-limpeza"
+                checked={Boolean(limpezaAceita)} disabled={processando}
+                onChange={event => setRevisaoLimpezaAceita(event.target.checked ? analise.revisao : undefined)} />
+              {alertaLimpeza.checkbox}
+            </label>
+          </div>}
+          {modo === 'limpar' && !alertaLimpeza && <p role="alert">A prévia da limpeza está indisponível. Calcule a prévia novamente.</p>}
           {analise.mesAFechar && <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
             <p id="aviso-fechamento-cobranca">{avisoFechamentoCobranca(periodo, analise.mesAFechar)}</p>
             <label className="flex w-fit items-center gap-2 font-semibold">
@@ -605,7 +638,7 @@ export function ImportarDadosPage() {
                 case 'enviar': void executar('analisar'); break;
                 case 'analisar': void executar('distribuicao'); break;
                 case 'distribuicao': void executar('fimCobranca'); break;
-                case 'fimCobranca': setEtapa(modo === 'substituir' ? 'escopoSubstituicao' : 'confirmar'); break;
+                case 'fimCobranca': setEtapa(temEscopo ? 'escopoSubstituicao' : 'confirmar'); break;
                 case 'escopoSubstituicao': void executar('confirmar'); break;
                 case 'confirmar': void executar('importar'); break;
               }
