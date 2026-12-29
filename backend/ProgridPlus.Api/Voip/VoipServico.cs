@@ -131,7 +131,7 @@ public sealed class VoipServico(
             WHERE n.public_id = @id AND n.ativo AND n.deleted_at IS NULL;
             """, new { id }, cancellationToken: ct));
 
-    internal const string InserirAtividadesSql = $"""
+    internal static readonly string InserirAtividadesSql = $"""
             INSERT INTO crm.atividade (public_id, voip_chamada_id, negocio_id, usuario_id, tipo, titulo, descricao, ocorrido_em)
             SELECT CASE WHEN n.id = @NegocioId THEN @ChamadaId ELSE gen_random_uuid() END,
                    @ChamadaId, n.id, @UsuarioId, @Tipo, @Titulo, @Descricao, @OcorridoEm
@@ -139,16 +139,27 @@ public sealed class VoipServico(
             JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
             WHERE n.cliente_id = @ClienteId
               AND {NegociosConsulta.ParcelaAbertaVisivelSql}
+              AND {CicloCobranca.Operavel("n")}
               AND EXISTS (
                   SELECT 1 FROM crm.negocio origem
                   WHERE origem.id = @NegocioId AND origem.cliente_id = n.cliente_id
                     AND origem.ativo AND origem.deleted_at IS NULL
+                    AND NOT origem.ocultado_manualmente AND {CicloCobranca.Operavel("origem")}
               )
             ON CONFLICT (voip_chamada_id, negocio_id) WHERE voip_chamada_id IS NOT NULL DO NOTHING;
             """;
 
-    internal static Task<int> InserirAtividadesAsync(NpgsqlConnection db, AtividadeLigacao atividade, CancellationToken ct) =>
-        db.ExecuteAsync(new CommandDefinition(InserirAtividadesSql, atividade, cancellationToken: ct));
+    internal static async Task<int> InserirAtividadesAsync(NpgsqlConnection db, AtividadeLigacao atividade, CancellationToken ct)
+    {
+        if (db.State != System.Data.ConnectionState.Open)
+            await db.OpenAsync(ct);
+
+        await using var tx = await db.BeginTransactionAsync(ct);
+        await db.ExecuteAsync(new CommandDefinition(CicloCobranca.BloquearViradaSql, transaction: tx, cancellationToken: ct));
+        var inseridas = await db.ExecuteAsync(new CommandDefinition(InserirAtividadesSql, atividade, tx, cancellationToken: ct));
+        await tx.CommitAsync(ct);
+        return inseridas;
+    }
 
     public async Task<IReadOnlyList<VoipHistoricoDto>> HistoricoAsync(Guid clientePublicId, int pagina, CancellationToken ct)
     {

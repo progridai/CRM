@@ -2,17 +2,16 @@ import { isAxiosError } from 'axios';
 import { Eye, Trash2 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ocultarNegocio, reexibirNegocio, type NegocioDto } from '../../services/negociosService';
+import { listarCarteiraCliente, ocultarNegocio, reexibirNegocio, type NegocioDto } from '../../services/negociosService';
 import { opcoesParaOcultar, resumirNegociosParaOcultar } from './ocultacaoNegocio';
 
 interface Props {
   negocio: NegocioDto;
-  negociosAtivos: NegocioDto[];
   acao: 'Ocultar' | 'Reexibir';
   onAtualizado: () => Promise<void>;
 }
 
-export function ControleOcultacaoNegocio({ negocio, negociosAtivos, acao, onAtualizado }: Props) {
+export function ControleOcultacaoNegocio({ negocio, acao, onAtualizado }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const enviando = useRef(false);
   const tituloId = useId();
@@ -21,6 +20,7 @@ export function ControleOcultacaoNegocio({ negocio, negociosAtivos, acao, onAtua
   const [motivo, setMotivo] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const [negociosAtivos, setNegociosAtivos] = useState<NegocioDto[]>([]);
   const ocultando = acao === 'Ocultar';
   const limiteExcedido = [...motivo.trim()].length > 500;
   const resumo = aberto && ocultando ? resumirNegociosParaOcultar(negocio, negociosAtivos) : null;
@@ -32,9 +32,23 @@ export function ControleOcultacaoNegocio({ negocio, negociosAtivos, acao, onAtua
     return () => elemento?.close();
   }, [aberto]);
 
+  useEffect(() => {
+    if (!aberto || !ocultando) return;
+    const consulta = new AbortController();
+    listarCarteiraCliente(negocio.publicId, consulta.signal, { todos: true })
+      .then(itens => {
+        if (!consulta.signal.aborted) setNegociosAtivos(itens);
+      })
+      .catch(() => {
+        if (!consulta.signal.aborted) setErro('Não foi possível consultar os demais negócios do cliente.');
+      });
+    return () => consulta.abort();
+  }, [aberto, ocultando, negocio.publicId]);
+
   function abrir() {
     setMotivo('');
     setErro(null);
+    setNegociosAtivos([]);
     setAberto(true);
   }
 

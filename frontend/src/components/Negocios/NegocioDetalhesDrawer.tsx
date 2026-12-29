@@ -1,3 +1,4 @@
+import { carteiraClienteDoCiclo } from './negociosIndicators';
 import type { ClienteObservacao } from '../../services/contatosService';
 import { ObservacaoDoCliente } from '../Contatos/ObservacaoDoCliente';
 import React, { useState, useEffect, useRef } from 'react';
@@ -31,8 +32,8 @@ interface NegocioDetalhesDrawerProps {
   negocio: NegocioDto | null;
   catalogoAtividades: ReturnType<typeof useTiposAtividade>;
   negociosCliente: NegocioDto[];
-  negociosAtivosCliente: NegocioDto[];
-  mesCobrancaDaTela: string;
+  mesCobranca?: string;
+  onMesCobrancaChange: (mes: string) => void;
   etapas: EtapaDto[];
   isOpen: boolean;
   onClose: () => void;
@@ -88,9 +89,9 @@ function AbaPill({
 export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   negocio,
   negociosCliente,
-  negociosAtivosCliente,
   catalogoAtividades,
-  mesCobrancaDaTela,
+  mesCobranca: mes,
+  onMesCobrancaChange,
   etapas,
   isOpen,
   onClose,
@@ -111,14 +112,10 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   const activeTab = (aba === 'assertiva' && !exibirAssertiva) || (aba === 'voip' && !exibirDiscador)
     || (aba === 'sms' && !exibirSms) ? 'geral' : aba;
   const [showAddActivityForm, setShowAddActivityForm] = useState(false);
-  const [mesEscolhido, setMesEscolhido] = useState<{ contexto: string; mes: string }>();
   const focarDiscador = useRef(false);
   const corpoRef = useRef<HTMLDivElement>(null);
 
-  const fecharPainel = () => {
-    setMesEscolhido(undefined);
-    onClose();
-  };
+  const fecharPainel = onClose;
 
   const posicionarDiscador = () => {
     corpoRef.current?.scrollTo({ top: 0 });
@@ -276,16 +273,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
 
   const etapasPorCodigo = new Map(etapas.map(etapa => [etapa.codigo, etapa]));
   const etapaAtual = etapasPorCodigo.get(negocio.etapaCodigo);
-  const meses = [...negocio.mesesCobranca].sort().reverse();
-  const contextoMes = `${negocio.publicId}|${mesCobrancaDaTela}`;
-  const mesPadrao = meses.includes(mesCobrancaDaTela) ? mesCobrancaDaTela : meses[0];
-  const mes = mesEscolhido?.contexto === contextoMes && meses.includes(mesEscolhido.mes)
-    ? mesEscolhido.mes : mesPadrao;
-  const negociosDoPeriodo = mes
-    ? negociosCliente.filter(item => item.mesesCobranca.includes(mes))
-    : negociosCliente;
-  const abertos = negociosDoPeriodo.filter(item => etapasPorCodigo.get(item.etapaCodigo)?.classificacao === 'aberta');
-  const totalEmAberto = abertos.reduce((total, item) => total + item.valor, 0);
+  const meses = [...new Set([...negocio.mesesCobranca, ...(mes ? [mes] : [])])].sort().reverse();
+  const { negociosDoPeriodo, abertos, totalEmAberto } = carteiraClienteDoCiclo(negociosCliente, etapas, mes);
 
   return (
     <>
@@ -327,7 +316,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                 podeAlterar={user?.isAdmin === true}
                 onAtualizado={recarregarNegocioEHistorico}
               />
-              {negociosDoPeriodo.length > 1 && (
+              {(negociosDoPeriodo.length > 1 || (mes && !negocio.mesesCobranca.includes(mes))) && (
                 <div>
                   <span className="block text-xs font-medium text-slate-500 dark:text-slate-400">
                     Total em aberto do cliente{mes && ` · ${formatarPeriodo(mes)}`}
@@ -448,7 +437,7 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
             <NegociosDoCliente
               meses={meses}
               mes={mes}
-              onMesChange={periodo => setMesEscolhido({ contexto: contextoMes, mes: periodo })}
+              onMesChange={onMesCobrancaChange}
               negocios={negociosDoPeriodo}
               etapasPorCodigo={etapasPorCodigo}
               quantidadeEmAberto={abertos.length}
@@ -564,7 +553,6 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
                   {acaoOcultacao && (
                     <ControleOcultacaoNegocio
                       negocio={negocio}
-                      negociosAtivos={negociosAtivosCliente}
                       acao={acaoOcultacao}
                       onAtualizado={recarregarNegocioEHistorico}
                     />

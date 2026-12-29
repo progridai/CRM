@@ -1,16 +1,18 @@
 using Dapper;
 using Npgsql;
+using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.WhatsApp;
 
 public sealed class SisnetsulProcessadorWebhook(IConfiguration config, ILogger<SisnetsulProcessadorWebhook> logger)
 {
-    private const string RegistrarEvento = """
+    internal static readonly string RegistrarEvento = $"""
         WITH negocios AS (
             SELECT n.id
             FROM crm.negocio n
             JOIN cadastro.cliente cl ON cl.id = n.cliente_id
-            WHERE n.ativo AND n.deleted_at IS NULL
+            WHERE n.ativo AND n.deleted_at IS NULL AND NOT n.ocultado_manualmente
+              AND {CicloCobranca.Operavel("n")}
               AND EXISTS (
                   SELECT 1 FROM core.pessoa_contato pc
                   WHERE pc.pessoa_id = cl.pessoa_id AND pc.ativo
@@ -69,6 +71,7 @@ public sealed class SisnetsulProcessadorWebhook(IConfiguration config, ILogger<S
         await using var conn = Conectar();
         await conn.OpenAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
+        await conn.ExecuteAsync(new CommandDefinition(CicloCobranca.BloquearViradaSql, transaction: tx, cancellationToken: ct));
         var bruto = await conn.QuerySingleOrDefaultAsync<EventoBruto>(new CommandDefinition("""
             SELECT payload::text AS Payload, recebido_em AS RecebidoEm FROM crm.sisnetsul_webhook_evento
             WHERE id = @id AND NOT processado FOR UPDATE SKIP LOCKED;

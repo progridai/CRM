@@ -54,6 +54,7 @@ export const NegociosPage: React.FC = () => {
   const [modalAberto, setModalAberto] = useState(false);
   const [negocioAbertoId, setNegocioAbertoId] = useState<string | null>(null);
   const [carteiraCliente, setCarteiraCliente] = useState<{ alvoId: string; itens: NegocioDto[] }>();
+  const [mesFichaEscolhido, setMesFichaEscolhido] = useState<{ alvoId: string; mesDaTela: string; mes: string }>();
   const [negocioWhatsApp, setNegocioWhatsApp] = useState<NegocioDto | null>(null);
   const [filtrosEscolhidos, setFiltrosEscolhidos] = useState<Partial<NegociosFilters>>({});
   const filters = resolverFiltrosNegocios(catalogoMeses ?? [], filtrosEscolhidos);
@@ -74,6 +75,9 @@ export const NegociosPage: React.FC = () => {
     () => etapasSelecionadas.length ? etapas.filter(etapa => etapasSelecionadas.includes(etapa.codigo)) : etapas,
     [etapas, etapasSelecionadas],
   );
+  const mesPadraoFicha = parametrosCarteira(mesCobranca).mesCobranca ?? catalogoMeses?.[0];
+  const mesFicha = mesFichaEscolhido && mesFichaEscolhido.alvoId === negocioAbertoId &&
+    mesFichaEscolhido.mesDaTela === mesCobranca ? mesFichaEscolhido.mes : mesPadraoFicha;
   const itensCliente = carteiraCliente?.alvoId === negocioAbertoId ? carteiraCliente.itens : SEM_NEGOCIOS;
   const selectedNegocio = itensCliente.find(negocio => negocio.publicId === negocioAbertoId);
   const negociosEtiqueta = useMemo(() => {
@@ -81,9 +85,6 @@ export const NegociosPage: React.FC = () => {
     const porId = new Map([...itensCliente, ...negocios].map(negocio => [negocio.publicId, negocio]));
     return alvosEtiqueta.map(alvo => porId.get(alvo.publicId) ?? alvo);
   }, [alvosEtiqueta, itensCliente, negocios]);
-  const negociosCliente = selectedNegocio
-    ? itensCliente.filter(negocio => Boolean(negocio.oculto) === Boolean(selectedNegocio.oculto))
-    : SEM_NEGOCIOS;
   const ordenacaoDoKanban = sortMode === 'parcelas-desc' || sortMode === 'competencias-antigas-desc' || sortMode === 'respostas-desc';
   const ordenacaoDaVista = viewMode === 'list' && ordenacaoDoKanban ? 'name-asc' : sortMode;
   const chaveVisualizacao = JSON.stringify([filtrosAplicados, ordenacaoDaVista]);
@@ -162,7 +163,7 @@ export const NegociosPage: React.FC = () => {
       const consulta = new AbortController();
       pendente = consulta;
       try {
-        const itens = await listarCarteiraCliente(id, consulta.signal);
+        const itens = await listarCarteiraCliente(id, consulta.signal, { mesCobranca: mesFicha });
         if (consulta.signal.aborted) return;
         setCarteiraCliente({ alvoId: id, itens });
         setErroFicha(undefined);
@@ -178,7 +179,7 @@ export const NegociosPage: React.FC = () => {
       pendente?.abort();
       atualizarFicha.current = null;
     };
-  }, [negocioAbertoId]);
+  }, [negocioAbertoId, mesFicha]);
 
   function abrirFicha(negocio: NegocioDto) {
     if (negocio.publicId === negocioAbertoId && erroFicha?.id === negocioAbertoId) {
@@ -322,12 +323,12 @@ export const NegociosPage: React.FC = () => {
           key={selectedNegocio.publicId}
           isOpen
           negocio={selectedNegocio}
-          negociosCliente={negociosCliente}
-          negociosAtivosCliente={itensCliente}
+          negociosCliente={itensCliente}
           catalogoAtividades={catalogoAtividades}
-          mesCobrancaDaTela={filtrosAplicados.mesCobranca}
+          mesCobranca={mesFicha}
+          onMesCobrancaChange={mes => setMesFichaEscolhido({ alvoId: selectedNegocio.publicId, mesDaTela: mesCobranca, mes })}
           etapas={etapas}
-          onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); }}
+          onClose={() => { setNegocioAbertoId(null); setCarteiraCliente(undefined); setErroFicha(undefined); setMesFichaEscolhido(undefined); }}
           onGerenciarEtiqueta={negocio => setAlvosEtiqueta([negocio])}
           onUpdateEtapa={(id, etapa) => handleDropCards([id], etapa)}
           onAtividadeRegistrada={carregarDados}

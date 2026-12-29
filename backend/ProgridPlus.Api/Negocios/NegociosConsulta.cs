@@ -30,12 +30,8 @@ public sealed class NegociosConsulta
         ORDER BY ordem ASC;
         """;
 
-    private const string OrigemMesesCobrancaSql = """
-        FROM crm.importacao_negocio i
-        INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
-        """;
-
-    private const string ImportacaoMensalSql = "o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL";
+    private const string OrigemMesesCobrancaSql = CicloCobranca.VinculosSql;
+    private const string ImportacaoMensalSql = CicloCobranca.OperacaoMensalSql;
     private const string VinculoAbertoSql = "i.encerrado_por_operacao_id IS NULL";
     private const string ImportacaoAbertaSql = ImportacaoMensalSql + " AND " + VinculoAbertoSql;
     private const string PeriodoMesCobrancaSql = "o.ano_cobranca::text || '-' || LPAD(o.mes_cobranca::text, 2, '0')";
@@ -87,16 +83,7 @@ public sealed class NegociosConsulta
         SELECT DISTINCT {PeriodoMesCobrancaSql}
         FROM crm.importacao_operacao o
         WHERE {ImportacaoMensalSql}
-          AND EXISTS (
-              SELECT 1
-              FROM crm.importacao_negocio i
-              INNER JOIN crm.negocio n ON n.id = i.negocio_id
-              INNER JOIN crm.negocio_etapa e ON e.id = n.etapa_id
-              INNER JOIN cadastro.cliente cl ON cl.id = n.cliente_id
-              INNER JOIN core.pessoa p ON p.id = cl.pessoa_id
-              WHERE i.importacao_operacao_id = o.id AND {VinculoAbertoSql}
-                AND n.ativo AND n.deleted_at IS NULL
-          )
+          AND EXISTS (SELECT 1 FROM crm.importacao_negocio i WHERE i.importacao_operacao_id = o.id)
         ORDER BY 1 DESC;
         """;
 
@@ -109,6 +96,9 @@ public sealed class NegociosConsulta
                 AND o.ano_cobranca = @AnoCobranca AND o.mes_cobranca = @MesCobranca
         )
         """;
+
+    private static readonly string FiltroMesAtualSql =
+        $"AND (@IncluirOcultos OR NOT n.ocultado_manualmente) AND {CicloCobranca.NoPeriodoOuSemCiclo("n", CicloCobranca.AtualSql)}";
 
     private const string FiltroClienteDoNegocioSql = """
         AND n.cliente_id = (
@@ -252,7 +242,12 @@ public sealed class NegociosConsulta
     private static readonly string QueryNegociosPorMes = QueryNegocios(CtesDoRecorte($"{FiltroMesCobrancaSql} {FiltroEstipulantes.Sql}"));
     private static readonly string QueryNegociosOcultos = QueryNegocios(CtesDoRecorte($"AND {NegocioOcultoSql} {FiltroEstipulantes.Sql}"));
     private static readonly string QueryNegociosSemMes = QueryNegocios(CtesDoRecorte($"{FiltroSemMesSql} {FiltroEstipulantes.Sql}"));
-    private static readonly string QueryCarteiraCliente = QueryNegocios(CtesDoRecorte(FiltroClienteDoNegocioSql), observacaoCliente: true);
+    private static readonly string QueryCarteiraCliente = QueryNegocios(CtesDoRecorte($"""
+        {FiltroClienteDoNegocioSql}
+        AND (@Todos OR n.public_id = @NegocioPublicId
+            OR {CicloCobranca.NoPeriodoOuSemCiclo("n", $"COALESCE(@Periodo, {CicloCobranca.AtualSql})")})
+        """), observacaoCliente: true);
+    private static readonly string QueryNegociosDoMesAtual = QueryNegocios(CtesDoRecorte($"{FiltroMesAtualSql} {FiltroEstipulantes.Sql}"));
     // Pedidos amplos usam uma agregação por tabela, sem materializar a carteira repetidamente.
     private static readonly string QueryTodosNegocios = QueryNegocios(filtroFinal: FiltroEstipulantes.Sql);
     private static readonly string QueryNegociosVisiveis = QueryNegocios(filtroFinal: $"AND NOT {OcultoNoResumoSql} {FiltroEstipulantes.Sql}");
@@ -304,15 +299,18 @@ public sealed class NegociosConsulta
         {
             "ocultos" => QueryNegociosOcultos,
             "sem-mes" => QueryNegociosSemMes,
-            _ => incluirOcultos ? QueryTodosNegocios : QueryNegociosVisiveis
+            "todos" => incluirOcultos ? QueryTodosNegocios : QueryNegociosVisiveis,
+            _ => incluirOcultos ? QueryTodosNegocios : QueryNegociosDoMesAtual
         };
         return ConsultarNegociosAsync(sql, new { Estipulantes = filtro, IncluirOcultos = incluirOcultos }, ct);
     }
 
-    public async Task<IReadOnlyList<NegocioListaDto>> ListarCarteiraClienteAsync(Guid negocioPublicId, CancellationToken ct)
+    public async Task<IReadOnlyList<NegocioListaDto>> ListarCarteiraClienteAsync(Guid negocioPublicId, CancellationToken ct, DateOnly? mesCobranca = null, bool todos = false)
     {
         await using var conn = new NpgsqlConnection(_connectionString);
-        var consulta = new CommandDefinition(QueryCarteiraCliente, new { NegocioPublicId = negocioPublicId }, cancellationToken: ct);
+        int? periodo = mesCobranca is { } mes ? mes.Year * 100 + mes.Month : null;
+        var consulta = new CommandDefinition(QueryCarteiraCliente, new { NegocioPublicId = negocioPublicId, Periodo = periodo, Todos = todos },
+            cancellationToken: ct);
         var rows = await conn.QueryAsync<NegocioListaDto, EtiquetaNegocioDto, ClienteObservacaoDto, NegocioListaDto>(
             consulta, (negocio, etiqueta, observacao) =>
             {

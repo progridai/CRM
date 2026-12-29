@@ -290,6 +290,9 @@ public sealed partial class NegocioComando
 
         try
         {
+            await conn.ExecuteAsync(new CommandDefinition(
+                CicloCobranca.BloquearViradaSql, transaction: tx, cancellationToken: ct));
+
             // 1. Resolver Negócio
             var negocio = await conn.QuerySingleOrDefaultAsync<NegocioBaseRow>(
                 new CommandDefinition(
@@ -300,6 +303,13 @@ public sealed partial class NegocioComando
 
             if (negocio is null)
                 throw new InvalidOperationException($"Negócio não encontrado ou inativo: {negocioPublicId}.");
+
+            var podeMover = await conn.QuerySingleAsync<bool>(new CommandDefinition($"""
+                SELECT {CicloCobranca.PermiteAlteracaoManual("n")}
+                FROM crm.negocio n WHERE n.id = @Id;
+                """, new { negocio.Id }, tx, cancellationToken: ct));
+            if (!podeMover)
+                throw new InvalidOperationException("Só é possível mover negócios do ciclo de cobrança atual.");
 
             // 2. Resolver Nova Etapa
             var novaEtapa = await conn.QuerySingleOrDefaultAsync<EtapaRow>(
@@ -692,18 +702,25 @@ public sealed partial class NegocioComando
         await using var tx = await conn.BeginTransactionAsync(ct);
 
         await AtividadeTipoServico.ValidarTipoManualAsync(conn, tx, cmd.Tipo, ct);
+        var pagamento = string.Equals(cmd.Tipo, "pagamento", StringComparison.OrdinalIgnoreCase);
+        if (pagamento)
+            await conn.ExecuteAsync(new CommandDefinition(
+                CicloCobranca.BloquearViradaSql, transaction: tx, cancellationToken: ct));
 
         // Mantém os destinos ativos e vinculados ao mesmo cliente até a gravação.
         var negocios = (await conn.QueryAsync<NegocioAtividadeRow>(new CommandDefinition(
-            """
-            SELECT id AS Id, public_id AS PublicId, cliente_id AS ClienteId
-            FROM crm.negocio
-            WHERE public_id = ANY(@ids) AND ativo = true AND deleted_at IS NULL
-            ORDER BY id
+            $"""
+            SELECT n.id AS Id, n.public_id AS PublicId, n.cliente_id AS ClienteId,
+                (NOT @pagamento OR {CicloCobranca.PermiteAlteracaoManual("n")}) AS PermiteAtividade
+            FROM crm.negocio n
+            WHERE n.public_id = ANY(@ids) AND n.ativo AND n.deleted_at IS NULL
+            ORDER BY n.id
             FOR SHARE;
             """,
-            new { ids }, transaction: tx, cancellationToken: ct))).AsList();
+            new { ids, pagamento }, transaction: tx, cancellationToken: ct))).AsList();
         AtividadeLoteValidacao.ValidarDestinos(ids.Length, negocios.Select(negocio => negocio.ClienteId).ToArray());
+        if (negocios.Any(negocio => !negocio.PermiteAtividade))
+            throw new InvalidOperationException("Só é possível registrar pagamentos no ciclo de cobrança atual.");
 
         var usuarioNome = await conn.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
             "SELECT nome FROM seguranca.usuario WHERE id = @id",
@@ -758,7 +775,7 @@ public sealed partial class NegocioComando
         public long EtapaId { get; init; }
     }
 
-    private sealed record NegocioAtividadeRow(long Id, Guid PublicId, long ClienteId);
+    private sealed record NegocioAtividadeRow(long Id, Guid PublicId, long ClienteId, bool PermiteAtividade);
 
     private sealed class AtividadeRow
     {

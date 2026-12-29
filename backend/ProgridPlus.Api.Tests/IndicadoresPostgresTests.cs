@@ -282,7 +282,11 @@ public sealed class IndicadoresPostgresTests
                          (16, 1, 1, true, NULL, true),
                          (17, 1, 1, true, NULL, false),
                          (18, 2, 1, true, NULL, false)) AS parcela(id, cliente, etapa, ativo, excluido, oculto);
-            INSERT INTO crm.importacao_negocio VALUES (17,2,4);
+            -- O ciclo de novembro foi importado dentro do intervalo consultado no relatório.
+            INSERT INTO crm.importacao_operacao VALUES (8, '2025-10-02 01:30Z', 'SUCESSO', 'IMPORTACAO', 2025, 11);
+            INSERT INTO crm.importacao_negocio VALUES
+                (2,8,NULL), (11,8,NULL), (12,8,NULL), (13,8,NULL), (14,8,NULL),
+                (15,8,NULL), (16,8,NULL), (17,2,4), (18,8,NULL);
             """);
 
         var legado = await db.QuerySingleAsync<Guid>(
@@ -296,7 +300,10 @@ public sealed class IndicadoresPostgresTests
 
         // Uma nova ligação parte de uma parcela quitada e fica sem histórico.
         // As parcelas abertas recebem as atividades e os Indicadores contam uma ligação.
-        var nova = ligacao with { ChamadaId = Guid.NewGuid(), NegocioId = 1, OcorridoEm = ligacao.OcorridoEm.AddMinutes(1) };
+        var anterior = ligacao with { ChamadaId = Guid.NewGuid(), NegocioId = 1 };
+        Assert.Equal(0, await VoipServico.InserirAtividadesAsync(db, anterior, default));
+
+        var nova = ligacao with { ChamadaId = Guid.NewGuid(), NegocioId = 12, OcorridoEm = ligacao.OcorridoEm.AddMinutes(1) };
         Assert.Equal(2, await VoipServico.InserirAtividadesAsync(db, nova, default));
         Assert.Equal(0, await VoipServico.InserirAtividadesAsync(db, nova, default));
         Assert.Equal(new long[] { 2, 11 }, await ParcelasDaLigacao(db, nova.ChamadaId));

@@ -23,6 +23,8 @@ using ProgridPlus.Api.Controllers;
 using ProgridPlus.Api.Data;
 using ProgridPlus.Api.Data.Migrations;
 using ProgridPlus.Api.Negocios;
+using ProgridPlus.Api.Importacoes;
+using ProgridPlus.Api.Voip;
 using ProgridPlus.Api.Seguranca;
 using ProgridPlus.Api.WhatsApp;
 using Xunit;
@@ -362,7 +364,7 @@ public sealed class EtiquetasNegocioPostgresTests
             const string rota = "/api/negocios";
             Task<NegocioListaDto[]?> Buscar(string filtro = "") =>
                 usuario.GetFromJsonAsync<NegocioListaDto[]>(rota + filtro);
-            var antes = (await Buscar())!;
+            var antes = (await Buscar("?recorte=todos"))!;
             Assert.Equal(9, antes.Length);
             var atividadeA = Assert.Single(antes, n => n.Referencia == "retirado");
             var atividadeB = Assert.Single(antes, n => n.Referencia == "outro-mes");
@@ -401,7 +403,7 @@ public sealed class EtiquetasNegocioPostgresTests
                 INSERT INTO crm.importacao_negocio VALUES (5,5,NULL);
                 COMMIT;
                 """);
-            var visiveis = (await Buscar())!;
+            var visiveis = (await Buscar("?recorte=todos"))!;
             Assert.Equal(new[] { "falha", "legado", "limpar-com-outro-mes", "mantido", "manual", "outro-mes", "retirado-no-limpar", "sem-periodo" },
                 visiveis.Select(n => n.Referencia).Order(StringComparer.Ordinal));
             Assert.Equal(new[] { "2026-11" }, Assert.Single(visiveis, n => n.Referencia == "outro-mes").MesesCobranca);
@@ -425,7 +427,8 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(Json(visiveis.Where(n => n.MesesCobranca.Length == 0)),
                 Json((await Buscar("?recorte=sem-mes"))!));
             var fichaCliente = await usuario.GetFromJsonAsync<NegocioListaDto[]>(rota + $"/{oculto.PublicId}/carteira-cliente");
-            Assert.Equal(Json(todosComOcultos.Where(n => n.ClientePublicId == oculto.ClientePublicId)), Json(fichaCliente!));
+            Assert.Equal(Json(todosComOcultos.Where(n => n.ClientePublicId == oculto.ClientePublicId &&
+                (n.PublicId == oculto.PublicId || n.MesesCobranca.Contains("2026-12")))), Json(fichaCliente!));
             using var fichaInexistente = await usuario.GetAsync(rota + $"/{Guid.NewGuid()}/carteira-cliente");
             Assert.Equal(HttpStatusCode.NotFound, fichaInexistente.StatusCode);
             using var recorteInvalido = await usuario.GetAsync(rota + "?mesCobranca=2026-12&recorte=ocultos");
@@ -450,7 +453,7 @@ public sealed class EtiquetasNegocioPostgresTests
             await ConferirRecusa(await usuario.PostAsJsonAsync(fichaSms + "/enviar",
                 new SmsFichaRequest(Guid.NewGuid(), "5551990000001", "Mensagem de teste")), NegociosConsulta.MotivoNegocioOculto);
 
-            var soVisivel = Assert.Single(visiveis, n => n.Referencia == "manual");
+            var soVisivel = Assert.Single(visiveis, n => n.Referencia == "mantido");
             using var previaUm = await usuario.PostAsJsonAsync(previaWhatsApp, pedidoMassa with { NegocioIds = [soVisivel.PublicId] });
             previaUm.EnsureSuccessStatusCode();
             Assert.Equal(1, (await previaUm.Content.ReadFromJsonAsync<WhatsAppPreviewDto>())!.Aptos);
@@ -486,7 +489,7 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(1, (await smsRetorno.Content.ReadFromJsonAsync<SmsPreviaDto>())!.TotalValidos);
             using var whatsAppRetorno = await usuario.PostAsJsonAsync(previaWhatsApp, pedidoIndividual);
             whatsAppRetorno.EnsureSuccessStatusCode();
-            Assert.Equal(1, (await whatsAppRetorno.Content.ReadFromJsonAsync<WhatsAppPreviewDto>())!.Aptos);
+            Assert.Equal(0, (await whatsAppRetorno.Content.ReadFromJsonAsync<WhatsAppPreviewDto>())!.Aptos);
             var depois = await usuario.GetFromJsonAsync<HistoricoDto[]>(rota + $"/{oculto.PublicId}/historico");
             Assert.Equal(Assert.Single(historico!).Id, Assert.Single(depois!).Id);
             var catalogo = await usuario.GetFromJsonAsync<System.Text.Json.JsonElement>(rota + "/meses-cobranca");
@@ -527,7 +530,7 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Empty((await Buscar("?mesCobranca=2027-01"))!);
             Assert.True(Assert.Single((await Buscar("?mesCobranca=2027-01&incluirOcultos=true"))!).Oculto);
             var carteiraOcultada = (await usuario.GetFromJsonAsync<NegocioListaDto[]>(rotaRetorno + "/carteira-cliente"))!;
-            Assert.Equal(9, carteiraOcultada.Length);
+            Assert.Single(carteiraOcultada);
             Assert.Contains(carteiraOcultada, n => n.PublicId == retorno.PublicId && n.Oculto);
 
             await ConferirRecusa(await usuario.PostAsJsonAsync(previaWhatsApp, pedidoIndividual), NegociosConsulta.MotivoNegocioOculto);
@@ -558,7 +561,7 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(9, ocultadosDoCliente.Length);
             Assert.All(ocultadosDoCliente, n => Assert.Equal(retorno.ClientePublicId, n.ClientePublicId));
             Assert.DoesNotContain((await Buscar("?recorte=sem-mes"))!, n => n.ClientePublicId == retorno.ClientePublicId);
-            Assert.Equal("outro-cliente", Assert.Single((await Buscar())!).Referencia);
+            Assert.Equal("outro-cliente", Assert.Single((await Buscar("?recorte=todos"))!).Referencia);
             Assert.Equal(0L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.negocio WHERE id IN (7,8,12) AND ocultado_manualmente"));
 
             await Reexibir(rotaRetorno);
@@ -1012,6 +1015,7 @@ public sealed class EtiquetasNegocioPostgresTests
                 CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
                 """);
             await db.ExecuteAsync(sql);
+            await ExecutarOperacoesAsync(db, new AdicionarOcultacaoManualNegocio().UpOperations);
             await db.ExecuteAsync(contexto.GetService<IMigrator>().GenerateScript(
                 "20261222130000_VincularAtividadesLigacaoVoip", "20261222140000_RegistrarRespostaWhatsApp"));
 
@@ -1088,6 +1092,34 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(HttpStatusCode.OK, simulada.StatusCode);
             Assert.Equal(2, (await alertas.ListarAsync(1, false, false, ct)).Count);
 
+            await db.ExecuteAsync("""
+                INSERT INTO crm.importacao_operacao VALUES (1, 2026, 12, 'SUCESSO'), (2, 2027, 1, 'SUCESSO');
+                INSERT INTO crm.importacao_negocio VALUES (1, 1, NULL), (2, 2, NULL);
+                """);
+            const string alertasAnteriores = """
+                SELECT count(*) FROM crm.whatsapp_resposta_alerta
+                WHERE negocio_id = 1 AND visto_em IS NULL AND respondido_em IS NULL;
+                """;
+            var pendentesAnteriores = await db.QuerySingleAsync<long>(alertasAnteriores);
+            Assert.True(pendentesAnteriores > 0);
+            var historicoAnterior = await db.QuerySingleAsync<long>(
+                "SELECT count(*) FROM crm.negocio_historico WHERE negocio_id = 1;");
+            await ProcessarAtendimento("atendimento-janeiro", "17:55:26");
+
+            var negocioJaneiro = await db.QuerySingleAsync<Guid>("SELECT public_id FROM crm.negocio WHERE id = 2;");
+            var alertasAtuais = await alertas.ListarAsync(1, false, true, ct);
+            Assert.NotEmpty(alertasAtuais);
+            Assert.All(alertasAtuais, alerta => Assert.Equal(negocioJaneiro, alerta.NegocioId));
+            var horaAtendimentoAtual = new DateTime(2026, 12, 17, 17, 55, 26, DateTimeKind.Utc);
+            foreach (var alerta in alertasAtuais.Where(alerta => alerta.OcorridoEm != horaAtendimentoAtual))
+                await alertas.MarcarVistoAsync(alerta.Id, 1, ct);
+            Assert.Single(await alertas.ListarAsync(1, false, true, ct));
+            await ProcessarMensagem("saida-janeiro", "17:57:00", "true", canal);
+            Assert.Empty(await alertas.ListarAsync(1, false, true, ct));
+            Assert.Equal(pendentesAnteriores, await db.QuerySingleAsync<long>(alertasAnteriores));
+            Assert.Equal(historicoAnterior, await db.QuerySingleAsync<long>(
+                "SELECT count(*) FROM crm.negocio_historico WHERE negocio_id = 1;"));
+
             async Task ProcessarAtendimento(string id, string hora) =>
                 await processador.ProcessarAsync(await Gravar(eventoAtendimento.Replace("atendimento-1", id)
                     .Replace("17:40:26", hora)), ct);
@@ -1102,6 +1134,153 @@ public sealed class EtiquetasNegocioPostgresTests
                 INSERT INTO crm.sisnetsul_webhook_evento (payload, recebido_em)
                 VALUES (CAST(@payload AS jsonb), CAST(@recebidoEm AS timestamptz)) RETURNING id;
                 """, new { payload, recebidoEm = $"2026-12-17T{recebidoEm}Z" });
+        }
+        finally
+        {
+            await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
+        }
+    }
+
+    [EtiquetasPostgresLocalFact]
+    public async Task ImportacaoEAtividadesSeparamDezembroDeJaneiro()
+    {
+        var socket = Environment.GetEnvironmentVariable(VariavelSocket)!;
+        Assert.StartsWith("/tmp/crm-etiquetas-pg.", socket);
+        Assert.True(File.Exists(Path.Combine(socket, $".s.PGSQL.{Porta}")));
+        var opcoes = new NpgsqlConnectionStringBuilder
+        {
+            Host = socket, Port = Porta, Database = "etiquetas_negocio_test", Username = Environment.UserName,
+        };
+        await using var db = new NpgsqlConnection(opcoes.ConnectionString);
+        await db.OpenAsync();
+        await db.ExecuteAsync(SchemaInicialSql);
+        try
+        {
+            await ExecutarOperacoesAsync(db, new CriarObservacaoCliente().UpOperations);
+            await ExecutarOperacoesAsync(db, new AdicionarOcultacaoManualNegocio().UpOperations);
+            await db.ExecuteAsync("""
+                DELETE FROM crm.negocio;
+                ALTER TABLE crm.negocio ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY;
+                ALTER TABLE crm.negocio ADD COLUMN competencia_int integer, ADD COLUMN etiqueta_id bigint;
+                CREATE TABLE crm.etiqueta_negocio (id bigint, public_id uuid, nome text, cor text);
+                ALTER TABLE crm.negocio_etapa ADD COLUMN ativo boolean NOT NULL DEFAULT true,
+                    ADD COLUMN nome text DEFAULT 'Nova Posição', ADD COLUMN public_id uuid DEFAULT gen_random_uuid();
+                INSERT INTO crm.negocio_etapa (id, classificacao, codigo, nome)
+                    VALUES (2, 'fechada_positiva', 'pago', 'Pago');
+                ALTER TABLE crm.negocio_historico ADD COLUMN etapa_anterior_id bigint;
+                ALTER TABLE seguranca.usuario ADD COLUMN username text, ADD COLUMN ativo boolean NOT NULL DEFAULT true;
+                ALTER TABLE core.pessoa ADD COLUMN documento_principal_limpo text, ADD COLUMN deleted_at timestamptz;
+                UPDATE core.pessoa SET documento_principal = '52998224725' WHERE id = 1;
+                ALTER TABLE crm.atividade ADD COLUMN deleted_at timestamptz, ADD COLUMN voip_chamada_id uuid;
+                CREATE UNIQUE INDEX ON crm.atividade (voip_chamada_id, negocio_id) WHERE voip_chamada_id IS NOT NULL;
+                ALTER TABLE crm.importacao_negocio ADD COLUMN aba text NOT NULL, ADD COLUMN linha int NOT NULL,
+                    ADD PRIMARY KEY (importacao_operacao_id, negocio_id);
+                DROP TABLE crm.importacao_operacao;
+                CREATE TABLE crm.importacao_operacao (
+                    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tipo_operacao text, ano_cobranca int, mes_cobranca int,
+                    resultado text, nome_arquivo text, usuario_id bigint, usuario_nome text, quantidade_registros int,
+                    quantidade_inseridos int, quantidade_vinculados int, quantidade_excluidos int, valor_total numeric,
+                    mensagem text, dados_adicionais jsonb
+                );
+                CREATE TABLE crm.importacao_pendencia_lote (ano_cobranca int, mes_cobranca int, status text);
+                """);
+            var config = new ConfigurationBuilder().AddInMemoryCollection(
+                new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = opcoes.ConnectionString }).Build();
+            var importacao = new ImportacaoNegociosServico(config);
+            var consulta = new NegociosConsulta(config);
+            const string cpf = "52998224725";
+            const string arquivo = "carteira.xlsx";
+            const string selecao = """["1"]""";
+            const string datas = """{"CARTEIRA":"2027-12-31"}""";
+            var ct = CancellationToken.None;
+
+            ImportacaoLinhaOriginal Linha(string referencia, string premio) =>
+                new("Carteira", referencia, "Cliente fictício", cpf, "12/2026", "", "", premio, "", "");
+
+            MemoryStream Planilha(params ImportacaoLinhaOriginal[] linhas) => new(PlanilhaPendenciasXlsx.Gerar(
+                linhas.Select(linha => new ImportacaoPendenciaLinha(linha, "")).ToArray()));
+
+            async Task<ImportacaoPlanilhaAnaliseDto> Analisar(int ano, int mes, long operadora, string modo,
+                params ImportacaoLinhaOriginal[] linhas)
+            {
+                using var stream = Planilha(linhas);
+                return await importacao.AnalisarAsync(stream, arquivo, mes, ano, modo, [operadora], selecao,
+                    null, null, null, false, ct);
+            }
+
+            async Task Confirmar(int ano, int mes, long operadora, string modo, string revisao, params ImportacaoLinhaOriginal[] linhas)
+            {
+                using var stream = Planilha(linhas);
+                await importacao.ImportarAsync(stream, arquivo, mes, ano, modo, [operadora], selecao, revisao,
+                    datas, null, null, null, false, 1, "Teste", ct);
+            }
+
+            var dezembro = Linha("01", "466,34");
+            var previaDezembro = await Analisar(2026, 12, 1, "adicionar", dezembro);
+            Assert.Equal(1, previaDezembro.Novos);
+            await Confirmar(2026, 12, 1, "adicionar", previaDezembro.Revisao, dezembro);
+            var negocioDezembro = Assert.Single(await consulta.ListarNegociosAsync());
+            await db.ExecuteAsync("UPDATE crm.negocio SET etapa_id = 2 WHERE public_id = @id",
+                new { id = negocioDezembro.PublicId });
+
+            var janeiro = Linha("01", "1000,00");
+            var outraParcela = Linha("02", "250,00");
+            var previaJaneiro = await Analisar(2027, 1, 2, "substituir", janeiro, outraParcela);
+            Assert.Equal(2, previaJaneiro.Novos);
+            Assert.Equal(0, previaJaneiro.Rejeitados);
+            Assert.Equal(0, previaJaneiro.VinculosEncerrados);
+            var distribuicao = Assert.Single(previaJaneiro.Distribuicao);
+            Assert.Equal(2L, distribuicao.CobradoraId);
+            Assert.Equal(2, distribuicao.Distribuidos);
+            await Confirmar(2027, 1, 2, "substituir", previaJaneiro.Revisao, janeiro, outraParcela);
+
+            var kanban = await consulta.ListarNegociosAsync();
+            Assert.Equal(2, kanban.Count);
+            Assert.All(kanban, negocio => Assert.Equal(new[] { "2027-01" }, negocio.MesesCobranca));
+            var principal = Assert.Single(kanban, negocio => negocio.Referencia == "01");
+            Assert.NotEqual(negocioDezembro.PublicId, principal.PublicId);
+            Assert.Equal(1000m, principal.Valor);
+            Assert.Equal(2L, principal.OperadorId);
+            var carteira = await consulta.ListarCarteiraClienteAsync(principal.PublicId, ct);
+            Assert.Equal(1250m, carteira.Where(negocio => negocio.EtapaCodigo == "nova_posicao").Sum(negocio => negocio.Valor));
+            Assert.Equal(new[] { "2027-01", "2026-12" }, await consulta.ListarMesesCobrancaAsync());
+            Assert.Equal("pago", Assert.Single(await consulta.ListarNegociosAsync(new DateOnly(2026, 12, 1))).EtapaCodigo);
+
+            var reimportacao = await Analisar(2027, 1, 1, "adicionar", janeiro, outraParcela);
+            Assert.Equal(2, reimportacao.Existentes);
+            Assert.Equal(0, reimportacao.Novos);
+            await Confirmar(2027, 1, 1, "adicionar", reimportacao.Revisao, janeiro, outraParcela);
+            using var planilhaDivergente = Planilha(Linha("01", "999,00"));
+            var divergente = await importacao.AnalisarAsync(planilhaDivergente, arquivo, 1, 2027, "adicionar", [1],
+                null, null, null, null, false, ct);
+            Assert.Contains("diferente do valor cadastrado", Assert.Single(divergente.Logs).Mensagem);
+            Assert.Equal(1, divergente.Rejeitados);
+            Assert.Equal(3L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.negocio_historico WHERE tipo_evento = 'importado'"));
+            Assert.All(await consulta.ListarNegociosAsync(), negocio => Assert.Equal(2L, negocio.OperadorId));
+            Assert.Equal(1250m, (await consulta.ListarNegociosAsync()).Sum(negocio => negocio.Valor));
+            await Assert.ThrowsAsync<ArgumentException>(() => Analisar(2026, 12, 1, "adicionar", dezembro));
+
+            // Deixe a parcela antiga em aberto para demonstrar que o mês, por si só, a exclui.
+            await db.ExecuteAsync("UPDATE crm.negocio SET etapa_id = 1 WHERE public_id = @id",
+                new { id = negocioDezembro.PublicId });
+            var idPrincipal = await db.QuerySingleAsync<long>("SELECT id FROM crm.negocio WHERE public_id = @id", new { id = principal.PublicId });
+            var idDezembro = await db.QuerySingleAsync<long>("SELECT id FROM crm.negocio WHERE public_id = @id", new { id = negocioDezembro.PublicId });
+            var chamada = new VoipServico.AtividadeLigacao(Guid.NewGuid(), idPrincipal, 1, 1, "Ligação", "Teste", DateTime.UtcNow);
+            Assert.Equal(2, await VoipServico.InserirAtividadesAsync(db, chamada, ct));
+            Assert.Equal(0, await VoipServico.InserirAtividadesAsync(db, chamada with { ChamadaId = Guid.NewGuid(), NegocioId = idDezembro }, ct));
+            Assert.Equal(2, await db.ExecuteAsync(WhatsAppServico.InserirAtividadesSql,
+                new { NegocioIds = new[] { idPrincipal, idDezembro }, UsuarioId = 1, Titulo = "WhatsApp", Descricao = "Teste" }));
+            Assert.Equal(0L, await db.QuerySingleAsync<long>("SELECT count(*) FROM crm.atividade WHERE negocio_id = @id", new { id = idDezembro }));
+            Assert.Equal(1L, await db.QuerySingleAsync<long>("""
+                SELECT count(*) FROM crm.importacao_negocio WHERE negocio_id = @id AND encerrado_por_operacao_id IS NULL
+                """, new { id = idDezembro }));
+            var comando = new NegocioComando(config, NullLogger<NegocioComando>.Instance);
+            var etapaPaga = await db.QuerySingleAsync<Guid>("SELECT public_id FROM crm.negocio_etapa WHERE id = 2;");
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => comando.MoverEtapaAsync(negocioDezembro.PublicId, etapaPaga, 1, ct));
+            await comando.MoverEtapaAsync(principal.PublicId, etapaPaga, 1, ct);
+            Assert.Equal("pago", (await consulta.ListarNegociosAsync()).Single(negocio => negocio.PublicId == principal.PublicId).EtapaCodigo);
+            Assert.Equal("nova_posicao", Assert.Single(await consulta.ListarNegociosAsync(new DateOnly(2026, 12, 1))).EtapaCodigo);
         }
         finally
         {

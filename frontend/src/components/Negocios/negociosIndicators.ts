@@ -1,4 +1,4 @@
-import type { NegocioDto } from '../../services/negociosService';
+import type { EtapaDto, NegocioDto } from '../../services/negociosService';
 import { correspondeFiltroEtiqueta } from './etiquetasNegocio.ts';
 
 export interface NegociosFilters {
@@ -46,10 +46,10 @@ export function resolverFiltrosNegocios(
 export function parametrosCarteira(mes: string): {
   mesCobranca?: string;
   incluirOcultos?: boolean;
-  recorte?: 'ocultos' | 'sem-mes';
+  recorte?: 'ocultos' | 'sem-mes' | 'todos';
 } {
   switch (mes) {
-    case 'Todos': return {};
+    case 'Todos': return { recorte: 'todos' };
     case NEGOCIOS_OCULTOS: return { incluirOcultos: true, recorte: 'ocultos' };
     case NEGOCIOS_SEM_MES: return { recorte: 'sem-mes' };
     default: return { mesCobranca: mes };
@@ -165,4 +165,14 @@ export function computeIndicators(
     targetAmount,
     targetPercent,
   };
+}
+
+export function carteiraClienteDoCiclo(negocios: NegocioDto[], etapas: EtapaDto[], mes?: string) {
+  const negociosDoPeriodo = negocios.filter(negocio => mes
+    ? negocio.mesesCobranca.includes(mes)
+    : negocio.mesesCobranca.length === 0);
+  const etapasAbertas = new Set(etapas.filter(etapa => etapa.classificacao === 'aberta').map(etapa => etapa.codigo));
+  const abertos = negociosDoPeriodo.filter(negocio => !negocio.oculto && etapasAbertas.has(negocio.etapaCodigo));
+  const totalEmAberto = abertos.reduce((total, negocio) => total + negocio.valor, 0);
+  return { negociosDoPeriodo, abertos, totalEmAberto };
 }

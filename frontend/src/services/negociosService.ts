@@ -103,7 +103,7 @@ export async function listarMesesCobrancaNegocios(signal?: AbortSignal): Promise
 }
 
 export async function listarNegocios(
-  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean; recorte?: 'ocultos' | 'sem-mes'; estipulantes?: string[] },
+  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean; recorte?: 'ocultos' | 'sem-mes' | 'todos'; estipulantes?: string[] },
 ): Promise<NegocioDto[]> {
   const { data } = await api.get<NegocioDto[]>('/api/negocios', {
     signal,
@@ -118,8 +118,10 @@ export async function listarNegocios(
   return data;
 }
 
-export async function listarCarteiraCliente(publicId: string, signal?: AbortSignal): Promise<NegocioDto[]> {
-  const { data } = await api.get<NegocioDto[]>(`/api/negocios/${encodeURIComponent(publicId)}/carteira-cliente`, { signal });
+export async function listarCarteiraCliente(
+  publicId: string, signal?: AbortSignal, params?: { mesCobranca?: string; todos?: boolean },
+): Promise<NegocioDto[]> {
+  const { data } = await api.get<NegocioDto[]>(`/api/negocios/${encodeURIComponent(publicId)}/carteira-cliente`, { signal, params });
   return data;
 }
 

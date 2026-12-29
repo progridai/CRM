@@ -1,5 +1,6 @@
 using Dapper;
 using Npgsql;
+using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.Importacoes;
 
@@ -28,22 +29,23 @@ public sealed partial class ImportacaoNegociosServico
 
     private static async Task<PlanoRebalanceamento> RebalancearAsync(NpgsqlConnection conn, NpgsqlTransaction tx,
         ImportacaoRebalanceamento.Parametros parametros, Registro[] registros, long[] participantes,
-        ILookup<long, Negocio> existentes, Dictionary<long, Cobradora> usuarios, CancellationToken ct)
+        ILookup<long, Negocio> existentes, Dictionary<long, Cobradora> usuarios, int periodo, CancellationToken ct)
     {
         var marcadas = participantes.ToHashSet();
         var porCliente = registros.ToLookup(r => r.Cliente.Id);
         // Um cliente com origens diferentes não pode sair de uma única carteira sem fragmentar a carga.
-        var moveis = porCliente.Where(g => g.First().OperadorId is long id && marcadas.Contains(id) && g.All(r => r.OperadorId == id))
+        var moveis = porCliente.Where(g => g.First().OperadorId is long id && marcadas.Contains(id) && g.All(r => r.OperadorId == id && r.Existente?.Compartilhado != true))
             .Select(g => g.Key).ToHashSet();
         var atividades = moveis.Count == 0 ? new Dictionary<long, AtividadesCliente>() :
-            (await conn.QueryAsync<AtividadesCliente>(new CommandDefinition("""
+            (await conn.QueryAsync<AtividadesCliente>(new CommandDefinition($"""
                 SELECT n.cliente_id AS ClienteId,
                     bool_or(a.ocorrido_em >= now() - interval '30 days') AS Recente,
                     bool_or(a.titulo ILIKE '%promessa%') AS Promessa
                 FROM crm.negocio n JOIN crm.atividade a ON a.negocio_id = n.id AND a.deleted_at IS NULL
                 WHERE n.cliente_id = ANY(@Clientes) AND n.ativo AND n.deleted_at IS NULL
+                  AND {CicloCobranca.NoPeriodo("n", "@Periodo")}
                 GROUP BY n.cliente_id;
-                """, new { Clientes = moveis.ToArray() }, tx, cancellationToken: ct))).ToDictionary(a => a.ClienteId);
+                """, new { Clientes = moveis.ToArray(), Periodo = periodo }, tx, cancellationToken: ct))).ToDictionary(a => a.ClienteId);
         var clientes = registros.Where(r => r.OperadorId is long id && marcadas.Contains(id))
             .GroupBy(r => (Cliente: r.Cliente.Id, Operador: r.OperadorId!.Value)).Select(g =>
             {
@@ -55,7 +57,7 @@ public sealed partial class ImportacaoNegociosServico
         var plano = ImportacaoRebalanceamento.Planejar(parametros, participantes, clientes, registros.Sum(r => r.Valor));
         var idsNaCarga = registros.Where(r => r.Existente is not null).Select(r => r.Existente!.Id).ToHashSet();
         var outrosPorCliente = plano.Movimentos.ToDictionary(m => m.ClienteId, m => existentes[m.ClienteId]
-            .Where(n => n.OperadorId == m.De && !idsNaCarga.Contains(n.Id))
+            .Where(n => !n.Compartilhado && n.OperadorId == m.De && !idsNaCarga.Contains(n.Id))
             .Select(n => new AlteracaoResponsavel(n.Id, m.De, m.Para, true)).ToArray());
         var resumo = plano.Movimentos.GroupBy(m => (m.De, m.Para)).OrderBy(g => g.Key.De).ThenBy(g => g.Key.Para)
             .Select(g => new ImportacaoMovimentoDto(NomeOperador(g.Key.De, usuarios), NomeOperador(g.Key.Para, usuarios),

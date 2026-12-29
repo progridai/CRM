@@ -38,25 +38,18 @@ public class NegociosController : ControllerBase
     /// <summary>
     /// Lista os negócios ativos da carteira, com filtro opcional por mês (AAAA-MM).
     /// Sem mês, recorte=ocultos lista só os ocultos e recorte=sem-mes lista a carteira sem carga mensal.
-    /// A inclusão de ocultos por incluirOcultos preserva o comportamento da listagem completa.
+    /// O padrão é o mês mais recente. Use recorte=todos para consultar todos os meses.
     /// </summary>
     [HttpGet]
     public async Task<IActionResult> ListarNegocios([FromQuery] string? mesCobranca, [FromQuery] bool incluirOcultos,
         [FromQuery] string? recorte, CancellationToken ct,
         [FromQuery] string[]? estipulantes = null, [FromQuery] string? estipulante = null)
     {
-        if (recorte is not null && (mesCobranca is not null || recorte is not ("ocultos" or "sem-mes")))
-            return BadRequest(new { message = "Informe um mês ou um recorte válido (ocultos ou sem-mes)." });
+        if (recorte is not null && (mesCobranca is not null || recorte is not ("ocultos" or "sem-mes" or "todos")))
+            return BadRequest(new { message = "Informe um mês ou um recorte válido (ocultos, sem-mes ou todos)." });
 
-        DateOnly? periodo = null;
-        if (mesCobranca is not null)
-        {
-            if (!DateOnly.TryParseExact($"{mesCobranca}-01", "yyyy-MM-dd",
-                    CultureInfo.InvariantCulture, DateTimeStyles.None, out var data))
-                return BadRequest(new { message = "Informe o mês de cobrança no formato AAAA-MM." });
-
-            periodo = data;
-        }
+        if (!TentarLerMesCobranca(mesCobranca, out var periodo))
+            return BadRequest(new { message = "Informe o mês de cobrança no formato AAAA-MM." });
 
         var negocios = await _consulta.ListarNegociosAsync(periodo, ct, incluirOcultos, recorte,
             FiltroEstipulantes.Normalizar(estipulantes is { Length: > 0 } ? estipulantes : null, estipulante));
@@ -64,10 +57,26 @@ public class NegociosController : ControllerBase
     }
 
     [HttpGet("{publicId:guid}/carteira-cliente")]
-    public async Task<IActionResult> ListarCarteiraCliente(Guid publicId, CancellationToken ct)
+    public async Task<IActionResult> ListarCarteiraCliente(Guid publicId, CancellationToken ct, [FromQuery] string? mesCobranca = null,
+        [FromQuery] bool todos = false)
     {
-        var carteira = await _consulta.ListarCarteiraClienteAsync(publicId, ct);
+        if (!TentarLerMesCobranca(mesCobranca, out var periodo))
+            return BadRequest(new { message = "Informe o mês de cobrança no formato AAAA-MM." });
+
+        var carteira = await _consulta.ListarCarteiraClienteAsync(publicId, ct, periodo, todos);
         return carteira.Any(negocio => negocio.PublicId == publicId) ? Ok(carteira) : NotFound();
+    }
+
+    private static bool TentarLerMesCobranca(string? mesCobranca, out DateOnly? periodo)
+    {
+        periodo = null;
+        if (mesCobranca is null)
+            return true;
+        if (!DateOnly.TryParseExact($"{mesCobranca}-01", "yyyy-MM-dd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var data))
+            return false;
+        periodo = data;
+        return true;
     }
 
     [HttpGet("origens")]

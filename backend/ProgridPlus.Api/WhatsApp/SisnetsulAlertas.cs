@@ -1,5 +1,6 @@
 using Dapper;
 using Npgsql;
+using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.WhatsApp;
 
@@ -12,7 +13,7 @@ public sealed class SisnetsulAlertas(IConfiguration config)
         long usuarioId, bool administrador, bool kanban, CancellationToken ct)
     {
         await using var conn = new NpgsqlConnection(config.GetConnectionString("DefaultConnection"));
-        var linhas = await conn.QueryAsync<SisnetsulAlertaDto>(new CommandDefinition("""
+        var linhas = await conn.QueryAsync<SisnetsulAlertaDto>(new CommandDefinition($"""
             SELECT Id, NegocioId, NomeCliente, OcorridoEm, Numero, Canal, Agente, Fila, DisparoEm
             FROM (
                 SELECT a.id AS Id, n.public_id AS NegocioId, p.nome AS NomeCliente, a.ocorrido_em AS OcorridoEm,
@@ -25,7 +26,8 @@ public sealed class SisnetsulAlertas(IConfiguration config)
                 JOIN crm.negocio n ON n.id = a.negocio_id AND n.ativo AND n.deleted_at IS NULL
                 JOIN cadastro.cliente cl ON cl.id = n.cliente_id
                 JOIN core.pessoa p ON p.id = cl.pessoa_id
-                WHERE a.visto_em IS NULL AND a.respondido_em IS NULL AND (@kanban OR @administrador OR a.operador_id = @usuarioId)
+                WHERE NOT n.ocultado_manualmente AND {CicloCobranca.Operavel("n")}
+                  AND a.visto_em IS NULL AND a.respondido_em IS NULL AND (@kanban OR @administrador OR a.operador_id = @usuarioId)
             ) pendentes
             WHERE ordem = 1
             ORDER BY OcorridoEm DESC, Id;
@@ -54,16 +56,19 @@ public sealed class SisnetsulAlertas(IConfiguration config)
         {
             var numero = NumeroDaConversa(numeros);
             await BloquearConversaAsync(conn, tx, canal, numero, ct);
-            await conn.ExecuteAsync(new CommandDefinition("""
+            await conn.ExecuteAsync(new CommandDefinition($"""
                 INSERT INTO crm.whatsapp_resposta_envio (canal, numero, enviado_em)
                 VALUES (@canal, @numero, @enviadoEm)
                 ON CONFLICT (canal, numero) DO UPDATE SET enviado_em = EXCLUDED.enviado_em
                 WHERE crm.whatsapp_resposta_envio.enviado_em < EXCLUDED.enviado_em;
 
-                UPDATE crm.whatsapp_resposta_alerta
+                UPDATE crm.whatsapp_resposta_alerta a
                 SET respondido_em = @enviadoEm
-                WHERE canal = @canal AND numero = ANY(@numeros)
-                  AND visto_em IS NULL AND respondido_em IS NULL AND ocorrido_em < @enviadoEm;
+                FROM crm.negocio n
+                WHERE n.id = a.negocio_id AND n.ativo AND n.deleted_at IS NULL AND NOT n.ocultado_manualmente
+                  AND {CicloCobranca.Operavel("n")}
+                  AND a.canal = @canal AND a.numero = ANY(@numeros)
+                  AND a.visto_em IS NULL AND a.respondido_em IS NULL AND a.ocorrido_em < @enviadoEm;
                 """, new { canal, numero, numeros, enviadoEm }, tx, cancellationToken: ct));
         }
     }
@@ -71,14 +76,16 @@ public sealed class SisnetsulAlertas(IConfiguration config)
     internal async Task MarcarVistoAsync(Guid id, long usuarioId, CancellationToken ct)
     {
         await using var conn = new NpgsqlConnection(config.GetConnectionString("DefaultConnection"));
-        await conn.ExecuteAsync(new CommandDefinition("""
+        await conn.ExecuteAsync(new CommandDefinition($"""
             UPDATE crm.whatsapp_resposta_alerta a SET visto_em = now(), visto_por = @usuarioId
             FROM crm.whatsapp_resposta_alerta alvo
             JOIN crm.negocio origem ON origem.id = alvo.negocio_id AND origem.ativo AND origem.deleted_at IS NULL,
                  crm.negocio n
             WHERE alvo.id = @id AND a.visto_em IS NULL AND a.respondido_em IS NULL
               AND a.webhook_evento_id = alvo.webhook_evento_id
-              AND n.id = a.negocio_id AND n.cliente_id = origem.cliente_id;
+              AND n.id = a.negocio_id AND n.cliente_id = origem.cliente_id
+              AND n.ativo AND n.deleted_at IS NULL AND NOT n.ocultado_manualmente AND NOT origem.ocultado_manualmente
+              AND {CicloCobranca.Operavel("n")} AND {CicloCobranca.Operavel("origem")};
             """, new { id, usuarioId }, cancellationToken: ct));
     }
 }
