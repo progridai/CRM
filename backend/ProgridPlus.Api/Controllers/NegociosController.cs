@@ -75,7 +75,8 @@ public class NegociosController : ControllerBase
     public async Task<IActionResult> ListarMesesCobranca(CancellationToken ct)
     {
         var meses = await _consulta.ListarMesesCobrancaAsync(ct);
-        return Ok(new { meses, maisRecente = meses.FirstOrDefault() });
+        var fechamentos = await _consulta.ListarFechamentosAsync(ct);
+        return Ok(new { meses, maisRecente = meses.FirstOrDefault(), fechamentos });
     }
 
     /// <summary>

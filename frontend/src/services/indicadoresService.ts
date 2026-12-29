@@ -1,3 +1,4 @@
+import type { FechamentoCobranca } from '../components/Negocios/fechamentoCobranca';
 import { api } from './api';
 
 export type AbaIndicadores = 'visao-geral' | 'estipulantes' | 'diario' | 'produtividade' | 'etiquetas';
@@ -25,6 +26,7 @@ interface OpcoesIndicadores {
   etiquetas: IndicadoresOpcao[];
   competencias: number[];
   mesesCobranca: string[];
+  fechamentos?: FechamentoCobranca[];
 }
 
 export interface TotaisIndicadores {

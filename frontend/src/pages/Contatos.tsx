@@ -1,5 +1,6 @@
+import { rotuloMesCobranca, type FechamentoCobranca } from '../components/Negocios/fechamentoCobranca';
 import { listarMesesCobrancaNegocios } from '../services/negociosService';
-import { formatarPeriodo, resolverMesCobranca } from '../components/Negocios/negociosIndicators';
+import { resolverMesCobranca } from '../components/Negocios/negociosIndicators';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, User, Phone, FileText, Loader2, AlertCircle, RefreshCw, ExternalLink, Plus, X } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
@@ -67,6 +68,7 @@ export const ContatosPage: React.FC = () => {
   const [contatos, setContatos]     = useState<ContatoDto[]>([]);
   const [total, setTotal]           = useState(0);
   const [pagina, setPagina]         = useState(1);
+  const [fechamentos, setFechamentos] = useState<FechamentoCobranca[]>([]);
   const [meses, setMeses] = useState<string[]>();
   const [mesSolicitado, setMesSolicitado] = useState<string>();
   const [erroMeses, setErroMeses] = useState(false);
@@ -74,7 +76,11 @@ export const ContatosPage: React.FC = () => {
   useEffect(() => {
     const consulta = new AbortController();
     listarMesesCobrancaNegocios(consulta.signal)
-      .then(({ meses }) => { if (!consulta.signal.aborted) setMeses(meses); })
+      .then(({ meses, fechamentos }) => {
+        if (consulta.signal.aborted) return;
+        setMeses(meses);
+        setFechamentos(fechamentos ?? []);
+      })
       .catch(() => {
         if (!consulta.signal.aborted) { setErroMeses(true); setMeses([]); }
       });
@@ -181,7 +187,7 @@ export const ContatosPage: React.FC = () => {
             onChange={event => { setMesSolicitado(event.target.value); setPagina(1); }}
             className="bg-transparent font-semibold dark:[color-scheme:dark]">
             {!mesCobranca && <option value="">{erroMeses ? 'Catálogo indisponível' : meses ? 'Sem mês de cobrança' : 'Carregando…'}</option>}
-            {meses?.map(mes => <option key={mes} value={mes}>{formatarPeriodo(mes)}</option>)}
+            {meses?.map(mes => <option key={mes} value={mes}>{rotuloMesCobranca(mes, fechamentos, meses[0])}</option>)}
           </select>
         </label>
         <button type="button" onClick={() => setNovoClienteAberto(true)}

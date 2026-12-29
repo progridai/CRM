@@ -164,11 +164,12 @@ public sealed class IndicadoresServico(IConfiguration configuration)
             metas = registros.ToDictionary(r => r.Empresa, r =>
                 new MetaEstipulante(r.Valor, r.Percentual, r.Prazo is { } prazo ? DateOnly.FromDateTime(prazo) : null));
         }
+        var fechamentos = await FechamentosCobranca.ListarAsync(db, tx, ct);
         await tx.CommitAsync(ct);
 
         var relatorio = IndicadoresCalculo.Gerar(aba, filtro, periodo, meta ?? IndicadoresCalculo.MetaPadrao,
             escopo, negocios, contatos, exportar, metas);
-        return relatorio with { Opcoes = relatorio.Opcoes with { MesesCobranca = meses } };
+        return relatorio with { Opcoes = relatorio.Opcoes with { MesesCobranca = meses, Fechamentos = fechamentos } };
     }
 
     public async Task<MetaIndicadores> SalvarMetaAsync(MetaIndicadores meta, CancellationToken ct)

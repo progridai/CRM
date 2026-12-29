@@ -1,3 +1,4 @@
+import type { FechamentoCobranca } from '../components/Negocios/fechamentoCobranca';
 import type { ClienteObservacao } from './contatosService';
 import type { EtiquetaNegocio } from '../components/Negocios/etiquetasNegocio';
 import { api } from './api';
@@ -96,6 +97,7 @@ export async function listarEtapas(signal?: AbortSignal): Promise<EtapaDto[]> {
 export interface MesesCobrancaDto {
   meses: string[];
   maisRecente: string | null;
+  fechamentos?: FechamentoCobranca[];
 }
 
 export async function listarMesesCobrancaNegocios(signal?: AbortSignal): Promise<MesesCobrancaDto> {

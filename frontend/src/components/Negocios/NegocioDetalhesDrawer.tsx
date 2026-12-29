@@ -1,3 +1,4 @@
+import type { FechamentoCobranca } from './fechamentoCobranca';
 import { AbasAtividadesCiclo, HistoricoAtividadesAnteriores, type AbaAtividadesCiclo } from './HistoricoAtividadesPorCiclo';
 import { carteiraClienteDoCiclo } from './negociosIndicators';
 import type { ClienteObservacao } from '../../services/contatosService';
@@ -34,6 +35,8 @@ interface NegocioDetalhesDrawerProps {
   catalogoAtividades: ReturnType<typeof useTiposAtividade>;
   negociosCliente: NegocioDto[];
   mesCobranca?: string;
+  fechamentos?: FechamentoCobranca[];
+  mesMaisRecente?: string;
   somenteLeitura?: boolean;
   onMesCobrancaChange: (mes: string) => void;
   etapas: EtapaDto[];
@@ -93,6 +96,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
   negociosCliente,
   catalogoAtividades,
   mesCobranca: mes,
+  fechamentos,
+  mesMaisRecente,
   somenteLeitura = false,
   onMesCobrancaChange,
   etapas,
@@ -440,6 +445,8 @@ export const NegocioDetalhesDrawer: React.FC<NegocioDetalhesDrawerProps> = ({
           {activeTab === 'negocios' && (
             <NegociosDoCliente
               meses={meses}
+              fechamentos={fechamentos}
+              mesMaisRecente={mesMaisRecente}
               mes={mes}
               onMesChange={onMesCobrancaChange}
               negocios={negociosDoPeriodo}

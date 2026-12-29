@@ -288,6 +288,12 @@ public sealed class NegociosConsulta
         return rows.AsList();
     }
 
+    public async Task<IReadOnlyList<FechamentoCobrancaDto>> ListarFechamentosAsync(CancellationToken ct)
+    {
+        await using var conn = new NpgsqlConnection(_connectionString);
+        return await FechamentosCobranca.ListarAsync(conn, null, ct);
+    }
+
     public async Task<IReadOnlyList<string>> ListarOrigensAsync(CancellationToken ct)
     {
         await using var conn = new NpgsqlConnection(_connectionString);

@@ -84,6 +84,7 @@ export interface ImportacaoPlanilhaAnaliseDto {
   estipulantes: { chave: string; nome: string; quantidadeLinhas: number }[];
   rebalanceamento: ImportacaoRebalanceamentoDto | null;
   revisao: string;
+  mesAFechar?: string | null;
 }
 
 export type ParametrosRebalanceamento = { modo: 'equilibrar' } |
@@ -112,6 +113,7 @@ export interface ImportarNegociosParametros {
   rebalanceamento?: ParametrosRebalanceamento;
   escopoSubstituicao?: EscopoSubstituicao;
   revisao?: string;
+  mesFechamentoAceito?: string;
   datasFimCobranca?: Record<string, string>;
   onProgress?: (percentual: number) => void;
 }
@@ -162,6 +164,7 @@ function criarFormulario(parametros: ImportarNegociosParametros) {
     formData.append('clientesSelecionados', JSON.stringify(parametros.clientesSelecionados));
   }
   if (parametros.revisao) formData.append('revisao', parametros.revisao);
+  if (parametros.mesFechamentoAceito) formData.append('mesFechamentoAceito', parametros.mesFechamentoAceito);
   if (parametros.codigoPendencia) formData.append('codigoPendencia', parametros.codigoPendencia);
   if (parametros.rebalanceamento) formData.append('rebalanceamento', JSON.stringify(parametros.rebalanceamento));
   if (parametros.escopoSubstituicao) formData.append('escopoSubstituicao', JSON.stringify(parametros.escopoSubstituicao));

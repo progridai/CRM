@@ -76,7 +76,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
     public async Task<ImportacaoNegociosResultadoDto> ImportarAsync(
         Stream arquivo, string nome, int mes, int ano, string modo, long[] participantes, string? clientesSelecionadosJson, string revisao,
         string? datasFimCobrancaJson, string? codigoPendencia, string? rebalanceamentoJson, string? escopoSubstituicaoJson,
-        bool administrador, long usuarioId, string? usuarioNome, CancellationToken ct)
+        bool administrador, long usuarioId, string? usuarioNome, CancellationToken ct, string? mesFechamentoAceito = null)
     {
         ValidarMesCobranca(mes, ano);
         ValidarModo(modo, codigoPendencia, administrador);
@@ -98,6 +98,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
         if (!string.Equals(revisao, analise.Revisao, StringComparison.Ordinal))
             throw new InvalidOperationException("A análise mudou. Revise o arquivo e a distribuição antes de confirmar.");
+        if (analise.MesAFechar is { } mesAFechar && !string.Equals(mesFechamentoAceito, mesAFechar, StringComparison.Ordinal))
+            throw new ArgumentException("Marque Entendi para confirmar o fechamento do mês de cobrança anterior.");
         if (plano.Registros.Length == 0 || analise.SemDistribuicao > 0)
             throw new InvalidOperationException("A carga precisa de negócios aptos e distribuição completa.");
         if (modo == "substituir" && analise.Rejeitados > 0)
@@ -219,6 +221,11 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         var pendencia = plano.Pendencias.Length == 0 ? null : await ImportacaoPendenciasStore.CriarAsync(
             conn, tx, mes, ano, operacao, loteAnterior, usuarioId, plano.Pendencias, ct);
 
+        if (plano.PeriodoAFechar is int periodoAnterior)
+            await FechamentosCobranca.RegistrarAsync(conn, tx, periodoAnterior, usuarioId,
+                Limitar(usuarioNome?.Trim(), 200) is { Length: > 0 } nomeFechamento ? nomeFechamento : $"Usuário {usuarioId}",
+                operacao, ct);
+
         await tx.CommitAsync(ct);
         return new ImportacaoNegociosResultadoDto(nome, mes, ano, planilha.AbasLidas, analise.TotalLinhas,
             analise.Novos, analise.Existentes, analise.Rejeitados, analise.ValorTotal, analise.Logs, pendencia);
@@ -232,8 +239,15 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
     {
         var cicloAtual = await conn.QuerySingleAsync<int?>(new CommandDefinition(
             $"SELECT {CicloCobranca.AtualSql};", transaction: tx, cancellationToken: ct));
-        if (cicloAtual is int atual && ano * 100 + mes < atual)
-            throw new ArgumentException("Este mês de cobrança já foi congelado. Importe para o ciclo atual ou para um mês posterior.");
+        var periodo = ano * 100 + mes;
+        var fechamento = await FechamentosCobranca.ObterAsync(conn, tx, periodo, ct);
+        if (fechamento is not null)
+            throw new ArgumentException(FechamentosCobranca.MensagemMesFechado(fechamento));
+        if (periodo < cicloAtual)
+            throw new ArgumentException("Não é possível importar em um mês anterior ao ciclo atual. Não há registro de quem fechou este mês nem da data do fechamento.");
+
+        int? periodoAFechar = periodo > cicloAtual ? cicloAtual : null;
+        var mesAFechar = periodoAFechar is int anterior ? FechamentosCobranca.MesIso(anterior) : null;
 
         var estipulantes = escopoSubstituicao is null ? [] :
             EscopoSubstituicao.Agrupar(planilha.Linhas.Select(linha => linha.Estipulante));
@@ -381,13 +395,13 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             .ToArray();
         var revisao = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             new { nome, mes, ano, modo, codigoPendencia, participantes, aptos, encerrar, ordenados, totais, pendencias,
-                rebalanceamento, planoRebalanceamento, alteracoes, escopoSubstituicao })));
+                rebalanceamento, planoRebalanceamento, alteracoes, escopoSubstituicao, mesAFechar })));
         return new PlanoImportacao(new ImportacaoPlanilhaAnaliseDto(nome, competencias, planilha.AbasLidas,
             planilha.Linhas.Count, valorEncontrado, aptos.Sum(r => r.Valor), aptos.Count(r => r.Existente is null),
             idsMantidos.Count, ordenados.Count(l => l.Status == "nao_importado"),
             aptos.Count(r => r.Distribuivel && r.OperadorId is null), encerrar.Length, ordenados,
-            operadores, totais, apolices, estipulantes, planoRebalanceamento?.Resumo, revisao), aptos, encerrar, clientesAptos.Count,
-            totalRegistrosAptos, pendencias, alteracoes);
+            operadores, totais, apolices, estipulantes, planoRebalanceamento?.Resumo, revisao, mesAFechar), aptos, encerrar, clientesAptos.Count,
+            totalRegistrosAptos, pendencias, alteracoes, periodoAFechar);
     }
 
     private static List<Registro> ResolverResponsaveis(List<Registro> registros, ILookup<long, Negocio> existentes,
@@ -606,7 +620,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         valor is null ? null : valor[..Math.Min(valor.Length, tamanho)];
 
     private sealed record PlanoImportacao(ImportacaoPlanilhaAnaliseDto Analise, Registro[] Registros, Vinculo[] Encerrar,
-        int TotalClientesAptos, int TotalRegistrosAptos, ImportacaoPendenciaLinha[] Pendencias, AlteracaoResponsavel[] Alteracoes);
+        int TotalClientesAptos, int TotalRegistrosAptos, ImportacaoPendenciaLinha[] Pendencias, AlteracaoResponsavel[] Alteracoes, int? PeriodoAFechar);
     private sealed record Registro(ImportacaoPlanilhaLinha Linha, Cliente Cliente, decimal Valor, Negocio? Existente,
         long? Indicado, long? OperadorId, OrigemAtribuicao? Origem, bool Reiniciado, bool IndicacaoInvalida)
     {

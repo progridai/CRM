@@ -1,3 +1,4 @@
+import { avisoFechamentoCobranca, mesFechamentoAceito } from '../components/Negocios/fechamentoCobranca';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Database, FileSpreadsheet, History, Loader2, UploadCloud } from 'lucide-react';
@@ -102,6 +103,7 @@ export function ImportarDadosPage() {
   const [distribuicaoAtual, setDistribuicaoAtual] = useState(false);
   const [rebalanceamento, setRebalanceamento] = useState<ParametrosRebalanceamento | null>(null);
   const [avisoPrevia, setAvisoPrevia] = useState('A seleção de cobradoras mudou. Calcule a prévia novamente.');
+  const [revisaoFechamentoAceita, setRevisaoFechamentoAceita] = useState<string>();
   const [resultado, setResultado] = useState<ImportacaoNegociosResultadoDto | null>(null);
   const [processando, setProcessando] = useState(false);
   const [progresso, setProgresso] = useState(0);
@@ -222,12 +224,16 @@ export function ImportarDadosPage() {
     });
   }
 
+  const aceiteFechamento = mesFechamentoAceito(analise?.mesAFechar, analise?.revisao, revisaoFechamentoAceita);
+  const exigeAceite = Boolean(analise?.mesAFechar && !aceiteFechamento);
+
   async function executar(destino: 'analisar' | 'distribuicao' | 'fimCobranca' | 'confirmar' | 'importar', preservarSelecao = false) {
     if (!arquivo || !periodoValido || processando) return;
     if (destino !== 'analisar' && !selecaoPodeAvancar) return;
     if ((etapa === 'distribuicao' || destino === 'importar') && !rebalanceamentoValido) return;
     const comEscopoFinal = destino === 'confirmar' || destino === 'importar';
     if (comEscopoFinal && (!analise || !datasPreenchidas || !escopoValido)) return;
+    if (destino === 'importar' && exigeAceite) return;
     const escopoSubstituicao: EscopoSubstituicao | undefined = modo === 'substituir' && comEscopoFinal
       ? tipoEscopo === 'mes_inteiro'
         ? { tipo: 'mes_inteiro' }
@@ -242,7 +248,7 @@ export function ImportarDadosPage() {
       rebalanceamento: destino !== 'analisar' && rebalanceamentoValido ? rebalanceamento ?? undefined : undefined };
     try {
       if (destino === 'importar') {
-        setResultado(await importarNegocios({ ...dados, revisao: analise?.revisao, datasFimCobranca }));
+        setResultado(await importarNegocios({ ...dados, revisao: analise?.revisao, mesFechamentoAceito: aceiteFechamento, datasFimCobranca }));
         setHistoricoRefreshKey(chave => chave + 1);
         setVersaoPendencias(atual => atual + 1);
       } else {
@@ -265,6 +271,7 @@ export function ImportarDadosPage() {
           return;
         }
         setAnalise(nova);
+        setRevisaoFechamentoAceita(undefined);
         setDatasFimCobranca(atuais => Object.fromEntries(
           nova.apolices.map(({ chave }) => [chave, atuais[chave] ?? '']),
         ));
@@ -312,6 +319,7 @@ export function ImportarDadosPage() {
     setRebalanceamento(null);
     setDistribuicaoAtual(false);
     setResultado(null);
+    setRevisaoFechamentoAceita(undefined);
     setStatusCadastro(null);
     setErro('');
   }
@@ -543,7 +551,17 @@ export function ImportarDadosPage() {
           {tipoEscopo === 'mes_inteiro' && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">{avisoMesInteiro}</p>}
         </fieldset>}
 
-        {etapa === 'confirmar' && analise && <div className="space-y-4"><dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
+        {etapa === 'confirmar' && analise && <div className="space-y-4">
+          {analise.mesAFechar && <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            <p id="aviso-fechamento-cobranca">{avisoFechamentoCobranca(periodo, analise.mesAFechar)}</p>
+            <label className="flex w-fit items-center gap-2 font-semibold">
+              <input type="checkbox" aria-describedby="aviso-fechamento-cobranca" checked={Boolean(aceiteFechamento)}
+                disabled={processando}
+                onChange={event => setRevisaoFechamentoAceita(event.target.checked ? analise.revisao : undefined)} />
+              Entendi
+            </label>
+          </div>}
+          <dl className="grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-4 text-sm dark:bg-slate-950">
           {[['Mês de cobrança', periodoExibido], ['Operação', modos[modo].nome], ['Arquivo', arquivo?.name],
             ...(modo === 'pendencias' ? [['Lote de pendências', codigoPendencia]] : []),
             ['Clientes selecionados', clientesSelecionados.size], ['Registros selecionados', analise.novos + analise.existentes],
@@ -579,7 +597,7 @@ export function ImportarDadosPage() {
             (etapa === 'distribuicao' && (!rebalanceamentoValido || !distribuicaoAtual)) ||
             (etapa === 'enviar' && !arquivo) || (etapa === 'analisar' && (!selecaoPodeAvancar || statusCadastro === 'pendente')) ||
             ((etapa === 'fimCobranca' || etapa === 'escopoSubstituicao' || etapa === 'confirmar') && (!datasPreenchidas || !selecaoPodeAvancar)) ||
-            ((etapa === 'escopoSubstituicao' || etapa === 'confirmar') && !escopoValido)}
+            ((etapa === 'escopoSubstituicao' || etapa === 'confirmar') && !escopoValido) || (etapa === 'confirmar' && exigeAceite)}
             onClick={() => {
               setErro('');
               switch (etapa) {

@@ -1,3 +1,4 @@
+import type { FechamentoCobranca } from '../components/Negocios/fechamentoCobranca';
 import { cicloAnterior } from '../components/Negocios/atividadesPorCiclo';
 import React, { useState, useEffect, useCallback, useDeferredValue, useMemo, useRef } from 'react';
 import { AlertCircle } from 'lucide-react';
@@ -42,6 +43,7 @@ export const NegociosPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<ViewMode>('kanban');
   const [sortMode, setSortMode] = useState<NegociosSort>('name-asc');
   const [etapas, setEtapas]     = useState<EtapaDto[]>([]);
+  const [fechamentos, setFechamentos] = useState<FechamentoCobranca[]>([]);
   const [catalogoMeses, setCatalogoMeses] = useState<string[] | null>(null);
   const [erroMeses, setErroMeses] = useState(false);
   const [revisaoCatalogo, setRevisaoCatalogo] = useState(0);
@@ -104,7 +106,11 @@ export const NegociosPage: React.FC = () => {
   useEffect(() => {
     const consulta = new AbortController();
     listarMesesCobrancaNegocios(consulta.signal)
-      .then(({ meses }) => { if (!consulta.signal.aborted) setCatalogoMeses(meses); })
+      .then(({ meses, fechamentos }) => {
+        if (consulta.signal.aborted) return;
+        setCatalogoMeses(meses);
+        setFechamentos(fechamentos ?? []);
+      })
       .catch(() => { if (!consulta.signal.aborted) setErroMeses(true); });
     return () => consulta.abort();
   }, [revisaoCatalogo]);
@@ -244,6 +250,7 @@ export const NegociosPage: React.FC = () => {
         etapas={etapas}
         filters={filters}
         mesesCobranca={catalogoMeses ?? []}
+        fechamentos={fechamentos}
         estadoMeses={catalogoMeses ? 'pronto' : erroMeses ? 'erro' : 'carregando'}
         onFiltersChange={alteracoes => setFiltrosEscolhidos(atuais => ({ ...atuais, ...alteracoes }))}
         onLimparFiltros={() => setFiltrosEscolhidos({})}
@@ -335,6 +342,8 @@ export const NegociosPage: React.FC = () => {
           negociosCliente={itensCliente}
           catalogoAtividades={catalogoAtividades}
           mesCobranca={mesFicha}
+          fechamentos={fechamentos}
+          mesMaisRecente={catalogoMeses?.[0]}
           somenteLeitura={cicloAnterior(mesFicha, catalogoMeses?.[0]) || Boolean(catalogoMeses?.[0] &&
             selectedNegocio.mesesCobranca.length && !selectedNegocio.mesesCobranca.includes(catalogoMeses[0]))}
           onMesCobrancaChange={mes => setMesFichaEscolhido({ alvoId: selectedNegocio.publicId, mesDaTela: mesCobranca, mes })}

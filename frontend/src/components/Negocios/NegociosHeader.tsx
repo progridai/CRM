@@ -1,3 +1,4 @@
+import { rotuloMesCobranca, type FechamentoCobranca } from './fechamentoCobranca';
 import React, { useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Search, Kanban, List, Plus, X } from 'lucide-react';
 import { NegociosMultiSelectFilter } from './NegociosMultiSelectFilter';
@@ -25,6 +26,7 @@ interface NegociosHeaderProps {
   etapas: EtapaDto[];
   filters: NegociosFilters;
   mesesCobranca: string[];
+  fechamentos?: FechamentoCobranca[];
   estadoMeses: 'carregando' | 'erro' | 'pronto';
   onFiltersChange: (filters: Partial<NegociosFilters>) => void;
   onLimparFiltros: () => void;
@@ -42,6 +44,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
   etapas,
   filters,
   mesesCobranca,
+  fechamentos,
   estadoMeses,
   onFiltersChange,
   onLimparFiltros,
@@ -142,7 +145,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
               )}
               <option value="Todos">Todos</option>
               {mesesCobranca.map((periodo) => (
-                <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>
+                <option key={periodo} value={periodo}>{rotuloMesCobranca(periodo, fechamentos, mesesCobranca[0])}</option>
               ))}
               <option value={NEGOCIOS_OCULTOS}>Ocultos</option>
             </select>
@@ -254,7 +257,7 @@ export const NegociosHeader: React.FC<NegociosHeaderProps> = ({
                   <option value={filters.competence}>{formatarPeriodo(filters.competence)}</option>
                 )}
                 {competenceOptions.map((periodo) => (
-                  <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>
+                  <option key={periodo} value={periodo}>{rotuloMesCobranca(periodo, fechamentos, mesesCobranca[0])}</option>
                 ))}
               </select>
             </label>

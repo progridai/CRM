@@ -358,6 +358,7 @@ public sealed class EtiquetasNegocioPostgresTests
                     (8,1,NULL), (9,4,5), (10,1,NULL), (11,1,NULL), (11,2,NULL);
                 """);
             await ExecutarOperacoesAsync(db, new CriarTiposAtividade().UpOperations);
+            await ExecutarOperacoesAsync(db, new CriarFechamentoMesCobranca().UpOperations);
             await using var app = await IniciarAsync(opcoes.ConnectionString);
             using var usuario = CriarCliente(app, "usuario");
 
@@ -853,6 +854,7 @@ public sealed class EtiquetasNegocioPostgresTests
                 INSERT INTO crm.atividade (negocio_id, titulo, deleted_at) VALUES (1, 'Excluída', now());
                 """);
 
+            await ExecutarOperacoesAsync(db, new CriarFechamentoMesCobranca().UpOperations);
             await using var app = await IniciarAsync(opcoes.ConnectionString);
             using var usuario = CriarCliente(app, "usuario");
             const string rota = "/api/negocios";
@@ -1274,6 +1276,20 @@ public sealed class EtiquetasNegocioPostgresTests
                 );
                 CREATE TABLE crm.importacao_pendencia_lote (ano_cobranca int, mes_cobranca int, status text);
                 """);
+            const string migrationFechamento = "20261229160000_CriarFechamentoMesCobranca";
+            var contextoOpcoes = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseNpgsql(opcoes.ConnectionString, pg => pg.MigrationsHistoryTable("__efmigrationshistory", "crm"))
+                .Options;
+            await using var contexto = new CrmDbContext(contextoOpcoes);
+            var migrationsAnteriores = contexto.Database.GetMigrations().TakeWhile(id => id != migrationFechamento).ToArray();
+            await db.ExecuteAsync("""
+                CREATE TABLE crm.__efmigrationshistory ("MigrationId" varchar(150) PRIMARY KEY, "ProductVersion" varchar(32) NOT NULL);
+                INSERT INTO crm.__efmigrationshistory
+                SELECT id, '10.0.12' FROM unnest(@migrationsAnteriores::text[]) AS anterior(id);
+                """, new { migrationsAnteriores });
+            Assert.Contains(migrationFechamento, await contexto.Database.GetPendingMigrationsAsync());
+            await contexto.Database.MigrateAsync(migrationFechamento);
+            Assert.Contains(migrationFechamento, await contexto.Database.GetAppliedMigrationsAsync());
             var config = new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = opcoes.ConnectionString }).Build();
             var importacao = new ImportacaoNegociosServico(config);
@@ -1298,17 +1314,19 @@ public sealed class EtiquetasNegocioPostgresTests
                     null, null, null, false, ct);
             }
 
-            async Task Confirmar(int ano, int mes, long operadora, string modo, string revisao, params ImportacaoLinhaOriginal[] linhas)
+            async Task Confirmar(int ano, int mes, long operadora, string modo, string revisao,
+                string? mesAceito, params ImportacaoLinhaOriginal[] linhas)
             {
                 using var stream = Planilha(linhas);
                 await importacao.ImportarAsync(stream, arquivo, mes, ano, modo, [operadora], selecao, revisao,
-                    datas, null, null, null, false, 1, "Teste", ct);
+                    datas, null, null, null, false, 1, "Operadora Teste", ct, mesAceito);
             }
 
             var dezembro = Linha("01", "466,34");
             var previaDezembro = await Analisar(2026, 12, 1, "adicionar", dezembro);
             Assert.Equal(1, previaDezembro.Novos);
-            await Confirmar(2026, 12, 1, "adicionar", previaDezembro.Revisao, dezembro);
+            Assert.Null(previaDezembro.MesAFechar);
+            await Confirmar(2026, 12, 1, "adicionar", previaDezembro.Revisao, null, dezembro);
             var negocioDezembro = Assert.Single(await consulta.ListarNegociosAsync());
             await db.ExecuteAsync("UPDATE crm.negocio SET etapa_id = 2 WHERE public_id = @id",
                 new { id = negocioDezembro.PublicId });
@@ -1322,7 +1340,32 @@ public sealed class EtiquetasNegocioPostgresTests
             var distribuicao = Assert.Single(previaJaneiro.Distribuicao);
             Assert.Equal(2L, distribuicao.CobradoraId);
             Assert.Equal(2, distribuicao.Distribuidos);
-            await Confirmar(2027, 1, 2, "substituir", previaJaneiro.Revisao, janeiro, outraParcela);
+            Assert.Equal("2026-12", previaJaneiro.MesAFechar);
+            var semAceite = await Assert.ThrowsAsync<ArgumentException>(
+                () => Confirmar(2027, 1, 2, "substituir", previaJaneiro.Revisao, null, janeiro, outraParcela));
+            Assert.Contains("Entendi", semAceite.Message);
+            await Assert.ThrowsAsync<ArgumentException>(
+                () => Confirmar(2027, 1, 2, "substituir", previaJaneiro.Revisao, "2026-11", janeiro, outraParcela));
+            Assert.Empty(await consulta.ListarFechamentosAsync(ct));
+
+            // Uma falha de banco ao registrar o fechamento também desfaz a nova carga.
+            await db.ExecuteAsync("ALTER TABLE crm.fechamento_mes_cobranca ADD CONSTRAINT teste_impede_fechamento CHECK (false);");
+            await Assert.ThrowsAsync<PostgresException>(
+                () => Confirmar(2027, 1, 2, "substituir", previaJaneiro.Revisao, "2026-12", janeiro, outraParcela));
+            Assert.Equal("2026-12", Assert.Single(await consulta.ListarMesesCobrancaAsync()));
+            Assert.Empty(await consulta.ListarFechamentosAsync(ct));
+            await db.ExecuteAsync("ALTER TABLE crm.fechamento_mes_cobranca DROP CONSTRAINT teste_impede_fechamento;");
+
+            Task<Exception?> ConfirmarJaneiro() => Record.ExceptionAsync(
+                () => Confirmar(2027, 1, 2, "substituir", previaJaneiro.Revisao, "2026-12", janeiro, outraParcela));
+            var concorrentes = await Task.WhenAll(ConfirmarJaneiro(), ConfirmarJaneiro());
+            Assert.Single(concorrentes, erro => erro is null);
+            Assert.Contains("A análise mudou", Assert.IsType<InvalidOperationException>(Assert.Single(concorrentes, erro => erro is not null)).Message);
+
+            var fechamento = Assert.Single(await consulta.ListarFechamentosAsync(ct));
+            Assert.Equal("2026-12", fechamento.Mes);
+            Assert.Equal("Operadora Teste", fechamento.FechadoPor);
+            Assert.NotEqual(default, fechamento.FechadoEm);
 
             var kanban = await consulta.ListarNegociosAsync();
             Assert.Equal(2, kanban.Count);
@@ -1337,9 +1380,10 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal("pago", Assert.Single(await consulta.ListarNegociosAsync(new DateOnly(2026, 12, 1))).EtapaCodigo);
 
             var reimportacao = await Analisar(2027, 1, 1, "adicionar", janeiro, outraParcela);
+            Assert.Null(reimportacao.MesAFechar);
             Assert.Equal(2, reimportacao.Existentes);
             Assert.Equal(0, reimportacao.Novos);
-            await Confirmar(2027, 1, 1, "adicionar", reimportacao.Revisao, janeiro, outraParcela);
+            await Confirmar(2027, 1, 1, "adicionar", reimportacao.Revisao, null, janeiro, outraParcela);
             using var planilhaDivergente = Planilha(Linha("01", "999,00"));
             var divergente = await importacao.AnalisarAsync(planilhaDivergente, arquivo, 1, 2027, "adicionar", [1],
                 null, null, null, null, false, ct);
@@ -1348,7 +1392,11 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(3L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.negocio_historico WHERE tipo_evento = 'importado'"));
             Assert.All(await consulta.ListarNegociosAsync(), negocio => Assert.Equal(2L, negocio.OperadorId));
             Assert.Equal(1250m, (await consulta.ListarNegociosAsync()).Sum(negocio => negocio.Valor));
-            await Assert.ThrowsAsync<ArgumentException>(() => Analisar(2026, 12, 1, "adicionar", dezembro));
+            var mesFechado = await Assert.ThrowsAsync<ArgumentException>(() => Analisar(2026, 12, 1, "adicionar", dezembro));
+            Assert.Contains("fechado em", mesFechado.Message);
+            Assert.Contains("por Operadora Teste", mesFechado.Message);
+            var mesLegado = await Assert.ThrowsAsync<ArgumentException>(() => Analisar(2026, 11, 1, "adicionar", dezembro));
+            Assert.Contains("Não há registro", mesLegado.Message);
 
             // Deixe a parcela antiga em aberto para demonstrar que o mês, por si só, a exclui.
             await db.ExecuteAsync("UPDATE crm.negocio SET etapa_id = 1 WHERE public_id = @id",
@@ -1493,7 +1541,7 @@ public sealed class EtiquetasNegocioPostgresTests
             ativo bool DEFAULT true, deleted_at timestamptz, updated_at timestamptz, created_at timestamptz DEFAULT now()
         );
         INSERT INTO crm.negocio (id) VALUES (1), (2);
-        CREATE TABLE crm.importacao_operacao (id bigint, ano_cobranca int, mes_cobranca int, resultado text);
+        CREATE TABLE crm.importacao_operacao (id bigint PRIMARY KEY, ano_cobranca int, mes_cobranca int, resultado text);
         CREATE TABLE crm.importacao_negocio (negocio_id bigint, importacao_operacao_id bigint, encerrado_por_operacao_id bigint);
         CREATE TABLE crm.atividade (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(),

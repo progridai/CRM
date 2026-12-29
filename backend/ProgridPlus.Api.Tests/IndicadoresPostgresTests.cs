@@ -66,6 +66,8 @@ public sealed class IndicadoresPostgresTests
             var migracaoVoip = new VincularAtividadesLigacaoVoip();
             await db.ExecuteAsync(Assert.IsType<SqlOperation>(Assert.Single(migracaoVoip.UpOperations)).Sql);
 
+            await db.ExecuteAsync(Assert.IsType<SqlOperation>(
+                Assert.Single(new CriarFechamentoMesCobranca().UpOperations)).Sql);
             await using var app = await IniciarApp(opcoes.ConnectionString);
             using var anonimo = app.GetTestClient();
             using var semAcesso = Cliente(app, "sem-acesso");
