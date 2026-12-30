@@ -9,6 +9,10 @@ export interface ErroRequisicao {
   mensagemBackend?: string;
   traceId?: string;
   detalhesIntegracao?: string;
+  tipoExcecao?: string;
+  mensagemExcecao?: string;
+  pontoFalha?: string;
+  stackTrace?: string;
   horario: string;
 }
 
@@ -18,6 +22,12 @@ interface CorpoErroApi {
   message?: unknown;
   traceId?: unknown;
   detalhes?: unknown;
+  rota?: unknown;
+  horario?: unknown;
+  tipoExcecao?: unknown;
+  mensagemExcecao?: unknown;
+  pontoFalha?: unknown;
+  stackTrace?: unknown;
 }
 
 function textoSeguro(valor: unknown, limite = 1500) {
@@ -72,15 +82,26 @@ export function detalharErroRequisicao(
   const corpo = falha?.response?.data;
   const metodoCliente = falha?.config?.method?.toUpperCase();
   const rotaCliente = falha?.config?.url;
-  const rota = endpoint ?? (rotaCliente?.startsWith('/api/') ? rotaCliente : undefined) ?? '/api';
+  const rotaServidor = typeof corpo?.rota === 'string' && corpo.rota.startsWith('/api/') ? corpo.rota : undefined;
+  const rota = rotaServidor ?? endpoint ?? (rotaCliente?.startsWith('/api/') ? rotaCliente : undefined) ?? '/api';
   const textos = [textoSeguro(corpo?.title), textoSeguro(corpo?.detail)].filter(Boolean);
   const mensagemBackend = [...new Set(textos)].join('\n') || textoSeguro(corpo?.message);
   const id = corpo?.traceId;
   const traceId = typeof id === 'string' && /^[a-z\d-]{1,100}(?::[a-z\d-]{1,24})?$/i.test(id) ? id : undefined;
+  const horario = typeof corpo?.horario === 'string' && Number.isFinite(Date.parse(corpo.horario))
+    ? corpo.horario : new Date().toISOString();
+  // O handler global já sanitiza estes campos. Preserve a mensagem e a pilha completas.
+  const diagnostico = falha?.response?.status === 500 && typeof corpo?.tipoExcecao === 'string' ? {
+    tipoExcecao: corpo.tipoExcecao,
+    mensagemExcecao: typeof corpo.mensagemExcecao === 'string' ? corpo.mensagemExcecao : undefined,
+    pontoFalha: typeof corpo.pontoFalha === 'string' ? corpo.pontoFalha : undefined,
+    stackTrace: typeof corpo.stackTrace === 'string' ? corpo.stackTrace : undefined,
+  } : {};
   return {
     mensagem, endpoint: rota.split(/[?#]/, 1)[0],
     metodo: metodo ?? (metodoCliente === 'POST' || metodoCliente === 'PUT' || metodoCliente === 'DELETE' ? metodoCliente : 'GET'),
     status: falha?.response?.status, codigo: falha?.code?.match(/^[A-Z_0-9]{1,40}$/)?.[0],
-    mensagemBackend, traceId, detalhesIntegracao: formatarDetalhesIntegracao(corpo?.detalhes), horario: new Date().toISOString(),
+    mensagemBackend, traceId, detalhesIntegracao: formatarDetalhesIntegracao(corpo?.detalhes), horario,
+    ...diagnostico,
   };
 }

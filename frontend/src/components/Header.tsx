@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Search, LogOut, Moon, Sun, ChevronDown, History, Headset } from 'lucide-react';
+import { Search, LogOut, Moon, Sun, ChevronDown, History } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { CommandPalette } from './CommandPalette';
@@ -10,6 +10,59 @@ interface HeaderProps {
   onToggleDarkMode: () => void;
   suporteAberto: boolean;
   onAbrirSuporte: () => void;
+}
+
+function BotaoSuporte({ usuarioId, aberto, onAbrir }: {
+  usuarioId?: string;
+  aberto: boolean;
+  onAbrir: () => void;
+}) {
+  const chaveSuporte = usuarioId ? `crm_suporte_visitado:${usuarioId}` : undefined;
+  const [suporteVisitado, setSuporteVisitado] = useState(() => {
+    try {
+      return !!chaveSuporte && localStorage.getItem(chaveSuporte) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  function abrirSuporte() {
+    setSuporteVisitado(true);
+    if (chaveSuporte) {
+      try {
+        localStorage.setItem(chaveSuporte, 'true');
+      } catch {
+        // O indicador continua oculto nesta sessão se o armazenamento estiver indisponível.
+      }
+    }
+    onAbrir();
+  }
+
+  return (
+    <button
+      type="button"
+      title="Fale com o suporte"
+      aria-label="Suporte"
+      aria-expanded={aberto}
+      onClick={abrirSuporte}
+      className="relative inline-flex size-7 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-linear-to-r from-[#5A52FF] to-violet-700 text-xs font-semibold text-white shadow-sm transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:focus-visible:outline-indigo-300 md:w-auto md:px-3"
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+        strokeLinecap="round" strokeLinejoin="round" className="size-[18px] shrink-0">
+        <path d="M3.5 13v-2a8.5 8.5 0 0 1 17 0v2M12 6v3" />
+        <rect x="7" y="9" width="10" height="9" rx="2" />
+        <path d="M7 11.5H4.5a1 1 0 0 0-1 1V15a1 1 0 0 0 1 1H7m10-4.5h2.5a1 1 0 0 1 1 1V17a4 4 0 0 1-4 4H14m-3.5-5.5h3" />
+        <path d="M10 12.5h.01m3.99 0h.01" strokeWidth="2.2" />
+      </svg>
+      <span className="hidden md:inline">Suporte</span>
+      {chaveSuporte && !suporteVisitado && !aberto && (
+        <span aria-hidden="true" className="absolute right-0.5 top-0.5 flex size-1.5">
+          <span className="absolute inset-0 rounded-full bg-emerald-300/80 motion-safe:animate-ping" />
+          <span className="relative size-full rounded-full bg-emerald-300" />
+        </span>
+      )}
+    </button>
+  );
 }
 
 export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode, suporteAberto, onAbrirSuporte }) => {
@@ -82,16 +135,7 @@ export const Header: React.FC<HeaderProps> = ({ isDarkMode, onToggleDarkMode, su
           <History aria-hidden="true" className="size-3.5" />
         </NavLink>
 
-        <button
-          type="button"
-          title="Suporte"
-          aria-label="Suporte"
-          aria-expanded={suporteAberto}
-          onClick={onAbrirSuporte}
-          className="flex size-7 items-center justify-center rounded-full border border-slate-200/90 text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-500 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-        >
-          <Headset aria-hidden="true" className="size-3.5" />
-        </button>
+        <BotaoSuporte key={user?.id} usuarioId={user?.id} aberto={suporteAberto} onAbrir={onAbrirSuporte} />
 
         <NotificacoesSisnetsul />
 

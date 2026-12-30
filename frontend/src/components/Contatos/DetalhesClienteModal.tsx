@@ -46,9 +46,6 @@ export function DetalhesClienteModal({ contato, nome, documento, onClose, onObse
           <X className="size-5" aria-hidden="true" />
         </button>
       </header>
-      <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
-        {contato.negociosEmAberto ?? 0} negócios em aberto · {formatCurrency(contato.totalEmDebito)}
-      </p>
       {erroParcelas && <p role="alert" className="mb-3 text-xs text-rose-600">Não foi possível carregar as parcelas em aberto.</p>}
       {!!parcelas?.length && (
         <ul aria-label="Parcelas em aberto" className="mb-4 max-h-28 divide-y divide-slate-200 overflow-y-auto text-xs dark:divide-slate-700">

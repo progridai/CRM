@@ -20,6 +20,11 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Os logs de início e fim de requisição incluem a query string, que pode conter o token do webhook.
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+if (!builder.Environment.IsDevelopment())
+{
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
+}
 
 // Add services to the container.
 builder.Services.AddControllers();

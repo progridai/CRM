@@ -572,7 +572,7 @@ public sealed partial class WhatsAppServico
 
     private static string FiltroDisparo(bool individual) => individual
         ? $"NOT {NegociosConsulta.NegocioOcultoSql}"
-        : $"NOT n.ocultado_manualmente AND {CicloCobranca.Operavel("n")}";
+        : NegociosConsulta.FiltroDisparoWhatsAppSql;
 
     private static string SqlAtividades(bool individual) => $"""
         INSERT INTO crm.atividade (negocio_id, usuario_id, tipo, titulo, descricao)
@@ -798,7 +798,7 @@ public sealed partial class WhatsAppServico
         var encontrados = rows.Select(row => row.NegocioPublicId).ToHashSet();
         var excluidos = ids
             .Where(id => !encontrados.Contains(id))
-            .Select(id => new DestinatarioExcluido(0, id, "Negócio não encontrado", null, "Negócio não encontrado ou inativo."))
+            .Select(id => new DestinatarioExcluido(null, id, "Negócio não encontrado", null, "Negócio não encontrado ou inativo."))
             .ToList();
 
         var porNumero = new Dictionary<string, List<NegocioWhatsAppRow>>(StringComparer.Ordinal);
@@ -1135,7 +1135,7 @@ public sealed partial class WhatsAppServico
     }
 
     internal sealed record DestinatarioExcluido(
-        long NegocioId,
+        long? NegocioId,
         Guid NegocioPublicId,
         string Nome,
         string? Numero,
