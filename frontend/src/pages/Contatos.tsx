@@ -3,7 +3,7 @@ import { Search, User, Phone, FileText, Loader2, AlertCircle, RefreshCw, Externa
 import { useSearchParams } from 'react-router-dom';
 import { listarContatos } from '../services/contatosService';
 import type { ContatoDto } from '../services/contatosService';
-import { formatCurrency } from '../utils';
+import { DetalhesClienteModal } from '../components/Contatos/DetalhesClienteModal';
 import { NovoClienteModal } from '../components/Contatos/NovoClienteModal';
 import { TelefoneDoCliente } from '../components/Contatos/TelefoneDoCliente';
 import { getWebApoliceClienteUrl } from '../config/webApolice';
@@ -68,6 +68,8 @@ export const ContatosPage: React.FC = () => {
   const [erro, setErro]             = useState<string | null>(null);
   const [novoClienteAberto, setNovoClienteAberto] = useState(false);
   const [nomeCadastrado, setNomeCadastrado] = useState('');
+  const [clienteDetalhesId, setClienteDetalhesId] = useState<string>();
+  const contatoDetalhes = contatos.find(contato => contato.clientePublicId === clienteDetalhesId);
   const [contatoAssertiva, setContatoAssertiva] = useState<ContatoDto | null>(null);
   const dialogAssertiva = useRef<HTMLDialogElement>(null);
   const mostrarAssertiva = user?.podeUsarAssertiva === true && contatoAssertiva !== null;
@@ -98,21 +100,26 @@ export const ContatosPage: React.FC = () => {
   };
 
   // ── Carregamento ─────────────────────────────────────────────────────────
+  const consultaContatos = useRef<AbortController | null>(null);
   const carregar = useCallback(async () => {
+    consultaContatos.current?.abort();
+    const consulta = new AbortController();
+    consultaContatos.current = consulta;
     setCarregando(true);
     setErro(null);
     try {
-      const resultado = await listarContatos(busca, pagina, TAMANHO_PAGINA);
+      const resultado = await listarContatos(busca, pagina, TAMANHO_PAGINA, consulta.signal);
+      if (consulta.signal.aborted) return;
       setContatos(resultado.itens);
       setTotal(resultado.total);
     } catch (err: any) {
-      setErro(err?.response?.data?.message ?? 'Falha ao carregar contatos. Verifique a conexão com a API.');
+      if (!consulta.signal.aborted) setErro(err?.response?.data?.message ?? 'Falha ao carregar contatos. Verifique a conexão com a API.');
     } finally {
-      setCarregando(false);
+      if (!consulta.signal.aborted) setCarregando(false);
     }
   }, [busca, pagina]);
 
-  useEffect(() => { carregar(); }, [carregar]);
+  useEffect(() => { void carregar(); return () => consultaContatos.current?.abort(); }, [carregar]);
 
   const totalPaginas = Math.ceil(total / TAMANHO_PAGINA);
 
@@ -216,14 +223,13 @@ export const ContatosPage: React.FC = () => {
                 </th>
                 <th className="px-3 py-2">Origem</th>
                 <th className="px-3 py-2">Status Geral</th>
-                <th className="px-3 py-2">Total em Débito</th>
                 <th className="px-3 py-2 text-left whitespace-nowrap">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {contatos.length === 0 ? (
                 <tr>
-                    <td colSpan={7} className="py-16 text-center text-sm text-slate-400 dark:text-slate-500">
+                    <td colSpan={6} className="py-16 text-center text-sm text-slate-400 dark:text-slate-500">
                     {busca
                       ? `Nenhum contato encontrado para "${busca}".`
                       : 'Nenhum contato cadastrado.'}
@@ -241,7 +247,23 @@ export const ContatosPage: React.FC = () => {
                   <tr key={c.pessoaId} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors">
                     {/* Nome */}
                     <td className="px-3 py-2 pl-4 font-semibold text-slate-900 dark:text-slate-100 max-w-xs">
-                      <span className="block truncate leading-5">{formatNome(c.nome)}</span>
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <button type="button" aria-label={`Abrir detalhes de ${formatNome(c.nome)}`}
+                          onClick={() => setClienteDetalhesId(c.clientePublicId)}
+                          className="min-w-0 truncate text-left leading-5 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:text-indigo-300">
+                          {formatNome(c.nome)}
+                        </button>
+                        <button type="button" aria-label={`Ver observações de ${formatNome(c.nome)}`}
+                          title={c.observacaoCliente?.texto || 'Ver observações'}
+                          onClick={() => setClienteDetalhesId(c.clientePublicId)}
+                          className={`inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-indigo-50 focus-visible:outline-2 focus-visible:outline-indigo-500 dark:hover:bg-indigo-900/50 ${
+                            c.observacaoCliente?.texto
+                              ? 'text-indigo-600 dark:text-indigo-300'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}>
+                          <FileText className="size-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
                       {/* Badge tipo pessoa */}
                       <span className={`block w-fit mt-0.5 text-[9px] font-medium px-1.5 py-px rounded-full ${
                         c.tipoPessoa === 2
@@ -289,11 +311,6 @@ export const ContatosPage: React.FC = () => {
                       ) : (
                         <span className="text-slate-400 dark:text-slate-600">Sem negócio</span>
                       )}
-                    </td>
-
-                    {/* Soma de todos os negócios ativos do cliente */}
-                    <td className="px-3 py-2 font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                      {formatCurrency(c.totalEmDebito ?? 0)}
                     </td>
 
                     {/* Ações externas */}
@@ -366,6 +383,14 @@ export const ContatosPage: React.FC = () => {
         </div>
       )}
 
+      {contatoDetalhes && (
+        <DetalhesClienteModal key={contatoDetalhes.clientePublicId} contato={contatoDetalhes}
+          nome={formatNome(contatoDetalhes.nome)} documento={formatDocumento(contatoDetalhes.documento, contatoDetalhes.tipoPessoa)}
+          onClose={() => setClienteDetalhesId(undefined)}
+          onObservacaoSalva={observacaoCliente => setContatos(atuais => atuais.map(contato =>
+            contato.clientePublicId === contatoDetalhes.clientePublicId ? { ...contato, observacaoCliente } : contato))}
+        />
+      )}
       {novoClienteAberto && <NovoClienteModal onClose={() => setNovoClienteAberto(false)}
         onCreated={cliente => { setNomeCadastrado(cliente.nome); void carregar(); }} />}
       <dialog ref={dialogAssertiva} aria-labelledby="contato-assertiva-titulo" onClose={() => setContatoAssertiva(null)}

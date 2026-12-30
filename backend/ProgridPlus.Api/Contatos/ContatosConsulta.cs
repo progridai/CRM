@@ -1,5 +1,6 @@
 using Dapper;
 using Npgsql;
+using ProgridPlus.Api.Negocios;
 using System.Text.Json;
 
 namespace ProgridPlus.Api.Contatos;
@@ -33,7 +34,7 @@ public sealed class ContatosConsulta
                 AND p.deleted_at IS NULL
         """;
 
-    private const string QueryContatos = """
+    private static string QueryContatos => """
         WITH contatos_selecionados AS MATERIALIZED (
         """ + "\n" + QuerySelecionarCliente + "\n" + """
             WHERE (
@@ -55,14 +56,14 @@ public sealed class ContatosConsulta
         )
         """ + "\n" + QueryProjetarContatos + "\nORDER BY contato.Nome, contato.PessoaId;";
 
-    private const string QueryContatoPorCliente = """
+    private static string QueryContatoPorCliente => """
         WITH contatos_selecionados AS (
         """ + "\n" + QuerySelecionarCliente + "\n" + """
             WHERE cl.public_id = @clientePublicId
         )
         """ + "\n" + QueryProjetarContatos + ";";
 
-    private const string QueryProjetarContatos = """
+    private static readonly string QueryProjetarContatos = $"""
         SELECT
             contato.ClientePublicId,
             contato.PessoaId,
@@ -72,10 +73,17 @@ public sealed class ContatosConsulta
             COALESCE(telefones.json, '[]'::jsonb)::text AS TelefonesJson,
             COALESCE(ultimo_negocio.origem, '') AS Origem,
             COALESCE(totais.total_em_debito, 0) AS TotalEmDebito,
+            COALESCE(totais.abertos, 0) AS NegociosEmAberto,
+            totais.parcelas::text AS ParcelasAbertasJson,
             COALESCE(ultimo_negocio.etapa_nome, 'Sem negócio') AS StatusGeral,
             COALESCE(ultimo_negocio.etapa_codigo, '') AS StatusCodigo,
-            ultimo_negocio.etapa_cor_hex AS StatusCorHex
+            ultimo_negocio.etapa_cor_hex AS StatusCorHex,
+            obs.texto AS ObservacaoTexto,
+            obs.atualizado_em AS ObservacaoAtualizadoEm,
+            autor.nome AS ObservacaoAtualizadoPor
         FROM contatos_selecionados contato
+        LEFT JOIN crm.cliente_observacao obs ON obs.cliente_id = contato.ClienteId
+        LEFT JOIN seguranca.usuario autor ON autor.id = obs.atualizado_por_usuario_id
         LEFT JOIN LATERAL (
             SELECT JSONB_AGG(
                 JSONB_BUILD_OBJECT(
@@ -100,11 +108,15 @@ public sealed class ContatosConsulta
               AND NULLIF(BTRIM(pc.valor), '') IS NOT NULL
         ) telefones ON true
         LEFT JOIN LATERAL (
-            SELECT COALESCE(SUM(n.valor), 0) AS total_em_debito
+            SELECT SUM(n.valor) AS total_em_debito, COUNT(*)::int AS abertos,
+                JSONB_AGG(JSONB_BUILD_OBJECT('publicId', n.public_id, 'competenciaAno', n.competencia_ano,
+                    'competenciaMes', n.competencia_mes, 'valor', n.valor)
+                    ORDER BY n.competencia_ano, n.competencia_mes, n.id) FILTER (WHERE @Detalhe) AS parcelas
             FROM crm.negocio n
+            JOIN crm.negocio_etapa etapa ON etapa.id = n.etapa_id
             WHERE n.cliente_id = contato.ClienteId
-              AND n.ativo = true
-              AND n.deleted_at IS NULL
+              AND {NegociosConsulta.ParcelaAbertaVisivelSql}
+              AND (@Periodo IS NULL OR {CicloCobranca.NoPeriodo("n", "@Periodo")})
         ) totais ON true
         LEFT JOIN LATERAL (
             SELECT
@@ -117,6 +129,8 @@ public sealed class ContatosConsulta
             WHERE n.cliente_id = contato.ClienteId
               AND n.ativo = true
               AND n.deleted_at IS NULL
+              AND NOT {NegociosConsulta.NegocioOcultoSql}
+              AND (@Periodo IS NULL OR {CicloCobranca.NoPeriodo("n", "@Periodo")})
             ORDER BY n.created_at DESC, n.id DESC
             LIMIT 1
         ) ultimo_negocio ON true
@@ -276,14 +290,14 @@ public sealed class ContatosConsulta
         string busca,
         int    pagina,
         int    tamanhoPagina,
-        CancellationToken ct = default)
+        CancellationToken ct = default, DateOnly? mesCobranca = null)
     {
         busca        = (busca ?? string.Empty).Trim();
         pagina       = Math.Max(1, pagina);
         tamanhoPagina = Math.Clamp(tamanhoPagina, 1, 200);
         var offset   = (pagina - 1) * tamanhoPagina;
 
-        var parametros = new { busca, tamanhoPagina, offset };
+        var parametros = new { busca, tamanhoPagina, offset, Detalhe = false, Periodo = CicloCobranca.Numero(mesCobranca) };
 
         await using var totalConnection = new NpgsqlConnection(_connectionString);
         await using var itemsConnection = new NpgsqlConnection(_connectionString);
@@ -310,11 +324,11 @@ public sealed class ContatosConsulta
             Itens:         itens);
     }
 
-    public async Task<ContatoDto?> ObterPorClienteAsync(Guid clientePublicId, CancellationToken ct = default)
+    public async Task<ContatoDto?> ObterPorClienteAsync(Guid clientePublicId, CancellationToken ct = default, DateOnly? mesCobranca = null)
     {
         await using var connection = new NpgsqlConnection(_connectionString);
         var row = await connection.QuerySingleOrDefaultAsync<ContatoRow>(new CommandDefinition(
-            QueryContatoPorCliente, new { clientePublicId }, cancellationToken: ct));
+            QueryContatoPorCliente, new { clientePublicId, Detalhe = true, Periodo = CicloCobranca.Numero(mesCobranca) }, cancellationToken: ct));
 
         return row is null ? null : MapContato(row);
     }
@@ -375,7 +389,14 @@ public sealed class ContatosConsulta
             row.TotalEmDebito,
             row.StatusGeral ?? "Sem negócio",
             row.StatusCodigo ?? string.Empty,
-            row.StatusCorHex);
+            row.StatusCorHex,
+            row.ObservacaoTexto is { } texto && row.ObservacaoAtualizadoEm is { } atualizadoEm
+                ? new ClienteObservacaoDto { Texto = texto, AtualizadoEm = atualizadoEm, AtualizadoPor = row.ObservacaoAtualizadoPor }
+                : null,
+            row.NegociosEmAberto,
+            row.ParcelasAbertasJson is { } parcelas
+                ? JsonSerializer.Deserialize<List<NegocioAbertoContatoDto>>(parcelas, JsonSerializerOptions.Web)
+                : null);
     }
 
     private sealed class ContatoRow
@@ -388,8 +409,13 @@ public sealed class ContatosConsulta
         public string? TelefonesJson      { get; init; }
         public string? Origem            { get; init; }
         public decimal TotalEmDebito     { get; init; }
+        public int NegociosEmAberto { get; init; }
+        public string? ParcelasAbertasJson { get; init; }
         public string? StatusGeral       { get; init; }
         public string? StatusCodigo      { get; init; }
         public string? StatusCorHex      { get; init; }
+        public string? ObservacaoTexto { get; init; }
+        public DateTime? ObservacaoAtualizadoEm { get; init; }
+        public string? ObservacaoAtualizadoPor { get; init; }
     }
 }

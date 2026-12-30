@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { X, Briefcase, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 import type { ContatoDto } from '../../services/contatosService';
 import { listarUsuarios, obterPerfilLogado, type UsuarioBasicoDto, type UsuarioDto } from '../../services/usuariosService';
 import { criarNegocio, type EtapaDto } from '../../services/negociosService';
 import { formatarMoedaInput, parseMoeda } from '../../utils';
 import { ContatoAutocomplete } from './ContatoAutocomplete';
+import { formatarPeriodo, resolverMesCobranca } from './negociosIndicators';
 
 // ─── Utilitários ─────────────────────────────────────────────────────────────
 
@@ -20,6 +21,9 @@ function getMesAtualFormatado(): string {
 interface NovoNegocioModalProps {
   isOpen: boolean;
   etapas: EtapaDto[];
+  mesesCobranca: string[] | null;
+  mesDoFiltro: string;
+  erroMeses: boolean;
   onClose: () => void;
   onNegocioCriado: () => void;   // callback para refresh do Kanban
 }
@@ -29,6 +33,9 @@ interface NovoNegocioModalProps {
 export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
   isOpen,
   etapas,
+  mesesCobranca,
+  mesDoFiltro,
+  erroMeses,
   onClose,
   onNegocioCriado,
 }) => {
@@ -38,7 +45,9 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
 
   const [valorStr, setValorStr]             = useState('');
   const [referencia, setReferencia]         = useState('');
-  const [competencia, setCompetencia]       = useState(getMesAtualFormatado());
+  const [mesEscolhido, setMesEscolhido] = useState('');
+  const mesCobranca = resolverMesCobranca(mesesCobranca ?? [], mesEscolhido || mesDoFiltro);
+  const campoMesCobranca = useId();
   const [dataVencimento, setDataVencimento] = useState('');
   const [origem, setOrigem]                 = useState('Manual');
   const [etapaPublicId, setEtapaPublicId]   = useState('');
@@ -54,7 +63,6 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
   // Erros individuais
   const [errCliente, setErrCliente] = useState<string | null>(null);
   const [errValor, setErrValor]     = useState<string | null>(null);
-  const [errCompetencia, setErrCompetencia] = useState<string | null>(null);
   const [errEtapa, setErrEtapa]     = useState<string | null>(null);
 
   // ── Efeito: definir etapa default ao abrir ─────────────────────────────────
@@ -96,7 +104,7 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
     setClientePublicId('');
     setValorStr('');
     setReferencia('');
-    setCompetencia(getMesAtualFormatado());
+    setMesEscolhido('');
     setDataVencimento('');
     setOrigem('Manual');
     setEtapaPublicId(etapas[0]?.publicId ?? '');
@@ -106,7 +114,6 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
     setSucesso(false);
     setErrCliente(null);
     setErrValor(null);
-    setErrCompetencia(null);
     setErrEtapa(null);
   };
 
@@ -118,6 +125,7 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
   // ── Submit ─────────────────────────────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!mesesCobranca) return;
 
     // Validações frontend
     let valido = true;
@@ -133,11 +141,6 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
       valido = false;
     }
 
-    if (!competencia) {
-      setErrCompetencia('Informe a competência.');
-      valido = false;
-    }
-
     if (!etapaPublicId) {
       setErrEtapa('Selecione a etapa inicial.');
       valido = false;
@@ -148,7 +151,7 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
     setSalvando(true);
     setErroGlobal(null);
 
-    const [compAnoStr, compMesStr] = competencia.split('-');
+    const [compAnoStr, compMesStr] = (mesCobranca ?? getMesAtualFormatado()).split('-');
     const competenciaAno = parseInt(compAnoStr, 10);
     const competenciaMes = parseInt(compMesStr, 10);
 
@@ -160,6 +163,7 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
         dataVencimento: dataVencimento || new Date().toISOString().split('T')[0],
         competenciaMes,
         competenciaAno,
+        mesCobranca,
         origem:        origem.trim() || undefined,
         etapaPublicId,
         operadorId:    operadorId !== '' ? operadorId : undefined,
@@ -273,21 +277,25 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
             </div>
           </div>
 
-          {/* 6. Competência + Vencimento */}
+          {/* Mês de cobrança e vencimento */}
           <div className="grid grid-cols-2 gap-3">
-            {/* Data de Competência */}
             <div className="flex flex-col gap-1">
-              <label className={labelCls}>
-                Data de Competência <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="month"
-                required
-                value={competencia}
-                onChange={e => { setCompetencia(e.target.value); setErrCompetencia(null); }}
-                className={`${fieldCls} cursor-pointer ${errCompetencia ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-100' : ''}`}
-              />
-              {errCompetencia && <p className={errorCls}>{errCompetencia}</p>}
+              <label htmlFor={campoMesCobranca} className={labelCls}>Mês de Cobrança</label>
+              <select
+                id={campoMesCobranca}
+                value={mesCobranca ?? ''}
+                disabled={!mesesCobranca?.length || salvando}
+                onChange={e => setMesEscolhido(e.target.value)}
+                className={`${fieldCls} cursor-pointer disabled:cursor-default`}
+              >
+                {!mesesCobranca?.length && <option value="">
+                  {erroMeses ? 'Meses indisponíveis' : mesesCobranca ? 'Sem mês de cobrança' : 'Carregando meses…'}
+                </option>}
+                {mesesCobranca?.map(mes => <option key={mes} value={mes}>{formatarPeriodo(mes)}</option>)}
+              </select>
+              {mesesCobranca?.length === 0 && <p className="text-[11px] text-slate-500">
+                O negócio ficará em Sem mês, com competência {formatarPeriodo(getMesAtualFormatado())}.
+              </p>}
             </div>
 
             {/* Data de Vencimento */}
@@ -390,7 +398,7 @@ export const NovoNegocioModal: React.FC<NovoNegocioModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={salvando || sucesso}
+              disabled={salvando || sucesso || !mesesCobranca}
               className="inline-flex items-center gap-2 px-5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white rounded-lg text-xs font-semibold shadow-xs shadow-indigo-200 transition-all"
             >
               {salvando && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

@@ -40,6 +40,7 @@ public sealed class ImportacaoOperacoesServico(IConfiguration configuration)
                 p.quantidade_linhas AS LinhasPendenciaGerada
             FROM crm.importacao_operacao o
             LEFT JOIN crm.importacao_pendencia_lote p ON p.operacao_origem_id = o.id
+            WHERE o.tipo_operacao <> 'CADASTRO_MANUAL'
             ORDER BY o.data_hora DESC, o.id DESC
             LIMIT @limite;
             """;

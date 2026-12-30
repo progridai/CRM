@@ -34,6 +34,117 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-30',
+    titulo: 'Cadastro de clientes e organização da cobrança',
+    itens: [
+      {
+        categoria: 'novidade',
+        titulo: 'Cadastre clientes a partir de outros sistemas',
+        texto: 'Em Integrações → Webhooks, administradores podem configurar o Cadastro de clientes para receber cadastros de outros sistemas, um por vez ou em lote. Em Tokens de acesso, gere ou revogue as chaves que autorizam os envios. O botão “Copiar prompt para IA” copia instruções prontas para pedir ajuda na configuração.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/integracoes-webhooks-cadastro-clientes.png',
+            legenda: 'Na aba Webhooks, encontre o Cadastro de clientes, o botão “Copiar prompt para IA” e os Tokens de acesso.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Veja a ligação em todas as parcelas abertas do mês',
+        texto: 'Quando a Sisnetsul aceita uma ligação feita pelo Discador VoIP a partir de um negócio, o registro aparece nesse negócio e nas outras parcelas abertas e visíveis do cliente no mesmo mês de cobrança. Nos Indicadores, a ligação conta uma única vez.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'O sininho some quando você responde no WhatsApp',
+        texto: 'Depois que você envia uma resposta ao cliente, o sininho da conversa deixa de aparecer como pendente. Isso vale tanto ao responder pelo CRM quanto diretamente na Sisnetsul.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Veja os dados do cliente e do negócio em seções separadas',
+        texto: 'A ficha tem as seções Dados do cliente e Dados do negócio. Em Dados do cliente, você pode editar uma observação que acompanha o cliente em todas as suas parcelas e meses de cobrança. A observação do negócio continua separada e ligada à cobrança daquele mês.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/ficha-dados-cliente-e-negocio.png',
+            legenda: 'A ficha separa Dados do cliente e Dados do negócio. Edite a Observação do cliente na primeira seção.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Abra a observação pela lista de Contatos',
+        texto: 'Clique no ícone de observação ao lado do nome do cliente para consultar ou editar a mesma nota que aparece na ficha do negócio. A lista de Contatos reúne os clientes sem filtro de mês e sem a coluna Total em débito.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolha o mês de cobrança',
+        texto: 'Use o seletor Mês de Cobrança em Negócios e Indicadores para consultar o mês que você quer acompanhar. Os seletores mostram apenas o mês e o ano, como 12/2026.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Veja as atividades dos meses anteriores',
+        texto: 'No cartão do Kanban, o relógio 🕘 mostra quantas atividades existem nos meses anteriores. Clique nele para abrir a aba “Meses anteriores” no Histórico de atividades e ver os registros agrupados por mês. Use a aba “Este mês” para voltar às atividades do mês selecionado.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/kanban-icone-atividades-anteriores.png',
+            legenda: 'O número ao lado do relógio no cartão indica quantas atividades há nos meses anteriores.',
+          },
+          {
+            src: '/versoes/2026-12-30/historico-atividades-meses-anteriores.png',
+            legenda: 'Na aba “Meses anteriores”, as atividades aparecem agrupadas por mês. Neste exemplo, outubro de 2026.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Veja o desempenho dos usuários por mês de cobrança',
+        texto: 'Na tela Usuários, o seletor Mês de Cobrança já abre no mês mais recente. Ao escolher outro mês, a tabela Desempenho por Usuário e os cartões de resumo no topo mostram apenas os números do mês escolhido.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/usuarios-desempenho-mes-cobranca.png',
+            legenda: 'Em Usuários, escolha o Mês de Cobrança para ver o desempenho de cada pessoa naquele mês.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolha o mês ao criar um negócio manualmente',
+        texto: 'Em Criar Novo Negócio, escolha o período no campo Mês de Cobrança. Depois de salvar, o negócio aparece no Kanban do mês escolhido. O histórico de importações mostra apenas as cargas de planilhas e outras operações feitas na tela de importação.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Confirme o fechamento do mês para importação',
+        texto: 'Ao importar uma cobrança mais recente, o CRM avisa qual mês será fechado para novas importações. Marque “Entendi” na etapa Confirmar para continuar. Em Negócios, ao escolher um mês anterior, aparece o aviso “Fechado para importação”. Para ver quem fechou o mês e quando, consulte Meses de cobrança na ficha do negócio.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/importacao-aviso-mes-anterior-fechado.png',
+            legenda: 'Na tela de importação, o aviso aparece quando o mês escolhido já está fechado para novas importações.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Continue trabalhando nos meses anteriores',
+        texto: 'Mesmo fechado para importação, o mês continua disponível para o trabalho do dia a dia. Você pode registrar atividades, mover negócios entre etapas, dar baixa, editar observações e trocar o responsável. Os disparos em massa de WhatsApp ficam no mês de cobrança mais recente.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Confira o que será excluído em Limpar e importar',
+        texto: 'Na etapa Confirmar, um alerta vermelho mostra o mês, quantos negócios serão excluídos e os valores total e em aberto. Se você escolheu limpar só alguns estipulantes, o alerta também mostra quais são. Os negócios cadastrados manualmente são preservados. Marque a confirmação de que entendeu a exclusão para continuar.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/limpar-e-importar-alerta-exclusao.png',
+            legenda: 'Na etapa Confirmar, o alerta vermelho mostra quantos negócios serão excluídos da cobrança e os valores envolvidos.',
+          },
+        ],
+      },
+      {
+        categoria: 'correcao',
+        titulo: 'Leia motivos longos na análise da importação',
+        texto: 'Na análise da planilha, o texto do campo Motivo quebra em linhas para facilitar a leitura. Clique no motivo para abrir os detalhes.',
+      },
+    ],
+  },
+  {
     data: '2026-12-18',
     titulo: 'Etiquetas, personalizações e comunicação',
     itens: [

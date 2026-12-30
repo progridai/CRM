@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { SisnetsulImportarCsv } from '../components/Integracoes/SisnetsulImportarCsv';
 import { SisnetsulModelos } from '../components/Integracoes/SisnetsulModelos';
 import { SisnetsulOperadores } from '../components/Integracoes/SisnetsulOperadores';
+import { WebhooksConfiguracao } from '../components/Integracoes/WebhooksConfiguracao';
 import { resolverFilaPadrao } from '../components/Integracoes/sisnetsulVinculos';
 import { CheckCircle2, KeyRound, Loader2, MessageCircle, PlugZap, RefreshCw, Save, Server } from 'lucide-react';
 import { obterDiretorioSisnetsul, ROTA_SISNETSUL, sincronizarSisnetsul, type SisnetsulDiretorio } from '../services/sisnetsulService';
@@ -24,13 +25,14 @@ const ROTA_CONFIGURACAO = '/api/integracoes/whatsapp';
 
 export const IntegracoesPage: React.FC = () => {
   const { user } = useAuth();
-  const [aba, setAba] = useState<'sisnetsul' | 'assertiva' | 'voip' | 'sms'>('sisnetsul');
+  const [aba, setAba] = useState<'sisnetsul' | 'assertiva' | 'voip' | 'sms' | 'webhooks'>('sisnetsul');
   const exibirAssertiva = user?.isAdmin && user.podeUsarAssertiva;
   const exibirVoip = user?.isAdmin && user.podeUsarDiscadorVoip;
   const exibirSms = user?.isAdmin && user.podeUsarComtele === true;
   const abaAtiva = aba === 'assertiva' && exibirAssertiva ? 'assertiva'
     : aba === 'voip' && exibirVoip ? 'voip'
     : aba === 'sms' && exibirSms ? 'sms'
+    : aba === 'webhooks' && user?.isAdmin ? 'webhooks'
     : 'sisnetsul';
   const botoes = 'border-b-2 px-3 py-2 text-sm font-semibold';
   const ativo = 'border-indigo-500 text-indigo-700 dark:text-indigo-300';
@@ -45,7 +47,7 @@ export const IntegracoesPage: React.FC = () => {
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Configurações técnicas disponíveis somente para administradores.</p>
         </div>
       </div>
-      <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800" aria-label="Integrações">
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 dark:border-slate-800" aria-label="Integrações">
         <button type="button" aria-pressed={abaAtiva === 'sisnetsul'} onClick={() => setAba('sisnetsul')}
           className={`${botoes} ${abaAtiva === 'sisnetsul' ? ativo : inativo}`}>Sisnetsul</button>
         {exibirAssertiva && <button type="button" aria-pressed={abaAtiva === 'assertiva'} onClick={() => setAba('assertiva')}
@@ -54,11 +56,14 @@ export const IntegracoesPage: React.FC = () => {
           className={`${botoes} ${abaAtiva === 'voip' ? ativo : inativo}`}>Discador VoIP</button>}
         {exibirSms && <button type="button" aria-pressed={abaAtiva === 'sms'} onClick={() => setAba('sms')}
           className={`${botoes} ${abaAtiva === 'sms' ? ativo : inativo}`}>SMS</button>}
+        {user?.isAdmin && <button type="button" aria-pressed={abaAtiva === 'webhooks'} onClick={() => setAba('webhooks')}
+          className={`${botoes} ${abaAtiva === 'webhooks' ? ativo : inativo}`}>Webhooks</button>}
       </div>
       <div hidden={abaAtiva !== 'sisnetsul'}>{user?.isAdmin && <SisnetsulConfiguracao />}</div>
       {abaAtiva === 'assertiva' && <AssertivaConfiguracaoForm />}
       {abaAtiva === 'voip' && <VoipConfiguracaoForm />}
       {abaAtiva === 'sms' && <ComteleConfiguracaoForm />}
+      {abaAtiva === 'webhooks' && <WebhooksConfiguracao />}
     </div>
   );
 };

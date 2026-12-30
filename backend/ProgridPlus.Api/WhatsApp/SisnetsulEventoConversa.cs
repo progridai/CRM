@@ -5,9 +5,12 @@ using ProgridPlus.Api.Contatos;
 namespace ProgridPlus.Api.WhatsApp;
 
 internal sealed record SisnetsulEventoConversa(
-    string Id, bool Atendimento, DateTime OcorridoEm, string Numero, string Canal,
+    string Id, string Tipo, DateTime OcorridoEm, string Numero, string Canal,
     string? Agente, string? Fila, string? Protocolo)
 {
+    internal bool Atendimento => Tipo == "atendimento";
+    internal bool MensagemEnviada => Tipo == "mensagem";
+
     internal static SisnetsulEventoConversa? Ler(string payload)
     {
         using var json = JsonDocument.Parse(payload, new JsonDocumentOptions { MaxDepth = int.MaxValue });
@@ -21,14 +24,34 @@ internal sealed record SisnetsulEventoConversa(
         var evento = Texto(raiz, "evento");
         var numero = TelefoneBrasileiro.Normalizar(Texto(dados, "numero"));
         var canal = Texto(dados, "canal");
-        if (id is null || evento is not ("atendimento" or "encerramento") || numero is null ||
+        if (id is null || evento is not ("atendimento" or "encerramento" or "mensagem") || numero is null ||
             VariantesTelefone(numero).Length == 0 || canal is null || canal.Any(c => !char.IsAsciiDigit(c)) ||
             !DateTimeOffset.TryParse(Texto(raiz, "data"), CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal, out var data))
             return null;
 
-        return new(id, evento == "atendimento", data.UtcDateTime, numero, canal,
+        if (evento == "mensagem" && (!EhMensagemEnviada(dados) || !DataComFuso(raiz)))
+            return null;
+
+        return new(id, evento, data.UtcDateTime, numero, canal,
             Texto(dados, "agente"), Texto(dados, "fila"), Texto(dados, "protocolo"));
+    }
+
+    private static bool EhMensagemEnviada(JsonElement dados)
+    {
+        var temFromMe = dados.TryGetProperty("fromMe", out var fromMe);
+        var temDirecao = dados.TryGetProperty("direcao", out var direcao);
+        return (temFromMe || temDirecao)
+            && (!temFromMe || fromMe.ValueKind == JsonValueKind.True)
+            && (!temDirecao || direcao.ValueKind == JsonValueKind.String && direcao.GetString() == "outbound");
+    }
+
+    private static bool DataComFuso(JsonElement raiz)
+    {
+        var data = raiz.GetProperty("data");
+        var texto = Texto(raiz, "data");
+        return data.TryGetDateTimeOffset(out _) && texto is { Length: >= 20 }
+            && (texto.EndsWith('Z') || texto[^6] is '+' or '-');
     }
 
     internal static string[] VariantesTelefone(string? numero)

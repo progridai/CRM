@@ -71,7 +71,7 @@ export const WhatsAppPage: React.FC = () => {
         const catalogo = await obter(listarMesesCobrancaNegocios(signal), 'carregar os meses de cobrança', endpointMeses);
         if (signal.aborted || !catalogo) return;
 
-        mes = resolverMesCobrancaDisparo(catalogo, escolha);
+        mes = resolverMesCobrancaDisparo(catalogo);
         if (escolha !== undefined && escolha !== mes) setMesEscolhido(undefined);
         setMesesCobranca(catalogo.meses);
       }
@@ -178,7 +178,7 @@ export const WhatsAppPage: React.FC = () => {
       {loading && mesesCobranca === null ? (
         <div role="status" className="flex min-h-[420px] items-center justify-center gap-2 text-sm text-slate-500"><Loader2 className="h-5 w-5 animate-spin text-emerald-600" />Carregando…</div>
       ) : activeTab === 'novo' ? (
-        mesesCobranca !== null && <SelecaoNegociosDisparo selecao={selecao} onReview={() => setModalOpen(true)} bloquearRevisao={!acesso?.ativo || !acesso.agenteVinculado} carregando={loading} />
+        mesesCobranca !== null && <SelecaoNegociosDisparo apenasMesAtual selecao={selecao} onReview={() => setModalOpen(true)} bloquearRevisao={!acesso?.ativo || !acesso.agenteVinculado} carregando={loading} />
       ) : (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="border-b border-slate-100 p-4 dark:border-slate-800"><h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">Histórico de disparos</h2><p className="mt-0.5 text-[11px] text-slate-500">“Aceito” confirma a criação da campanha, não a entrega da mensagem.</p></div>

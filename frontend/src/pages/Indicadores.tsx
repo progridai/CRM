@@ -1,8 +1,8 @@
+import { formatarPeriodo } from '../components/Negocios/negociosIndicators';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BarChart3, CircleHelp, Download, SlidersHorizontal, Target, X } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
-import { formatarPeriodo } from '../components/Negocios/negociosIndicators';
-import { filtrosDaAba, filtrosDaCarteira, MOSTRAR_DATAS_ENTRADA, type PeriodoIndicadores } from '../components/Indicadores/filtrosIndicadores';
+import { filtrosDaAba, filtrosDaCarteira, mesSelecionadoIndicadores, MOSTRAR_DATAS_ENTRADA, type PeriodoIndicadores } from '../components/Indicadores/filtrosIndicadores';
 import {
   competenciaBr, dataBr, GraficoDias, moeda, percentual, TabelaDiaria, TabelaEstipulantes,
   TabelaEtiquetas, TabelaProdutividade, VisaoGeral,
@@ -95,7 +95,7 @@ function AjudaIndicadores({ relatorio, aba }: { relatorio: RelatorioIndicadores 
             </button>
           </div>
           <div className="space-y-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-            <p>Os números são da carteira do Mês de Cobrança escolhido, o mesmo da tela Negócios. No Diário, as datas opcionais filtram quando os eventos aconteceram.</p>
+            <p>O filtro começa no ciclo de cobrança mais recente. A carteira, a recuperação e a produtividade consideram o ciclo escolhido. No Diário, as datas opcionais filtram quando os eventos aconteceram.</p>
             <p>Quitado conta o valor integral na data do histórico do Kanban, no horário de São Paulo. Apólice e grupo vêm do texto da origem. O relatório usa a etiqueta atual.</p>
             {relatorio && <p>Meta global de {percentual(relatorio.metaPercentual)} da carteira. O mês escolhido pode ter metas específicas por empresa.
               {aba !== 'diario' && aba !== 'etiquetas' && <> A meta neste recorte é de {moeda(relatorio.totais.meta)}.</>}
@@ -231,9 +231,7 @@ export function IndicadoresPage() {
     }
   }
 
-  const mesSelecionado = filtros.mesCobranca === 'recente'
-    ? (relatorio?.mesCobranca ?? opcoes?.mesesCobranca[0] ?? (opcoes ? 'Todos' : ''))
-    : filtros.mesCobranca;
+  const mesSelecionado = mesSelecionadoIndicadores(filtros.mesCobranca, opcoes?.mesesCobranca, relatorio?.mesCobranca);
   const opcoesEtiqueta = [{ valor: 'sem-etiqueta', nome: 'Sem etiqueta' }, ...(opcoes?.etiquetas ?? [])];
   const opcoesCompetencia = opcoes?.competencias.map(valor => ({ valor: String(valor), nome: competenciaBr(valor) }));
   const chips = [
@@ -377,6 +375,9 @@ export function IndicadoresPage() {
           <button type="button" className={botao} onClick={() => { iniciarConsulta(); setAtualizacao(v => v + 1); }}>Tentar novamente</button>
         </>}
         {carregando && <p role="status" className="px-1 py-4 text-sm text-slate-500 dark:text-slate-400">Carregando indicadores…</p>}
+        {relatorio?.mesCobranca === 'Todos' && <p className="text-sm text-slate-600 dark:text-slate-300">
+          Os totais somam os negócios de todos os meses. Uma dívida importada em mais de um mês pode aparecer mais de uma vez.
+        </p>}
         {relatorio && aba === 'visao-geral' && <>
           {relatorio.totais.negocios === 0 && <p className="text-sm text-slate-600 dark:text-slate-300">
             Nenhum negócio no recorte. Revise o Mês de Cobrança e os filtros ativos.

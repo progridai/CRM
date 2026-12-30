@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ProgridPlus.Api.Contatos;
+using ProgridPlus.Api.Negocios;
 
 namespace ProgridPlus.Api.Controllers;
 
@@ -64,9 +65,11 @@ public class ContatosController : ControllerBase
         [FromQuery] string busca         = "",
         [FromQuery] int    pagina        = 1,
         [FromQuery] int    tamanhoPagina = 50,
-        CancellationToken  ct            = default)
+        CancellationToken  ct            = default, [FromQuery] string? mesCobranca = null)
     {
-        var resultado = await _consulta.ListarAsync(busca, pagina, tamanhoPagina, ct);
+        if (!CicloCobranca.TentarLerMes(mesCobranca, out var periodo))
+            return BadRequest(new { message = "Informe um mês de cobrança no formato AAAA-MM." });
+        var resultado = await _consulta.ListarAsync(busca, pagina, tamanhoPagina, ct, periodo);
         return Ok(resultado);
     }
 
@@ -82,9 +85,12 @@ public class ContatosController : ControllerBase
     }
 
     [HttpGet("por-cliente/{clientePublicId:guid}")]
-    public async Task<ActionResult<ContatoDto>> ObterPorCliente(Guid clientePublicId, CancellationToken ct)
+    public async Task<ActionResult<ContatoDto>> ObterPorCliente(Guid clientePublicId, CancellationToken ct,
+        [FromQuery] string? mesCobranca = null)
     {
-        var contato = await _consulta.ObterPorClienteAsync(clientePublicId, ct);
+        if (!CicloCobranca.TentarLerMes(mesCobranca, out var periodo))
+            return BadRequest(new { message = "Informe um mês de cobrança no formato AAAA-MM." });
+        var contato = await _consulta.ObterPorClienteAsync(clientePublicId, ct, periodo);
         return contato is null ? NotFound() : Ok(contato);
     }
 
@@ -114,6 +120,24 @@ public class ContatosController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return NotFound(new { message = ex.Message });
+        }
+    }
+
+    [HttpPut("{clienteId:guid}/observacao")]
+    public async Task<IActionResult> AtualizarObservacao(Guid clienteId, AtualizarObservacaoClienteRequest request,
+        [FromServices] ClienteObservacaoComando comando, CancellationToken ct)
+    {
+        if (HttpContext.Items["UsuarioId"] is not long usuarioId)
+            return Unauthorized(new { message = "Usuário não identificado." });
+
+        try
+        {
+            var (encontrado, observacao) = await comando.AtualizarAsync(clienteId, request.Texto, usuarioId, ct);
+            return encontrado ? Ok(new { observacao }) : NotFound(new { message = "Cliente não encontrado." });
+        }
+        catch (ArgumentException ex)
+        {
+            return UnprocessableEntity(new { message = ex.Message });
         }
     }
 

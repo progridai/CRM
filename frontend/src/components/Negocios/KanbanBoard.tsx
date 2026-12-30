@@ -1,7 +1,8 @@
 import { isAxiosError } from 'axios';
+import { useAuth } from '../../auth/AuthProvider';
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Loader2, X, MessageCircle, MessageSquare, Plus, FileText, ChevronDown, ChevronLeft, Trash2, Bell } from 'lucide-react';
+import { Loader2, X, MessageCircle, MessageSquare, Plus, FileText, ChevronDown, ChevronLeft, Trash2, Bell, History, Phone } from 'lucide-react';
 import { listarAtividades, registrarAtividadeLote, type AtividadeDto, type EtapaDto, type NegocioDto } from '../../services/negociosService';
 import { FiltroTipoAtividade, IconeTipoAtividade, SeletorTipoAtividade } from './TipoAtividadeCampos';
 import { apresentacaoAtividade, resolverTipoSelecionado, tiposParaRegistro } from './tiposAtividade';
@@ -17,16 +18,22 @@ import { ExcluirAtividadeModal } from './ExcluirAtividadeModal';
 import { alertaMaisRecenteDoGrupo, compararRespostasSisnetsul, detalhesRespostaSisnetsul, linkConversaSisnetsul } from './alertasSisnetsul';
 import type { SisnetsulAlerta } from '../../services/sisnetsulAlertasService';
 
+import { AbasAtividadesCiclo, HistoricoAtividadesAnteriores, type AbaAtividadesCiclo } from './HistoricoAtividadesPorCiclo';
+import { mesDoNegocio, formatarPeriodo } from './negociosIndicators';
+import { resumirContagemAtividades } from './atividadesPorCiclo';
+
 interface KanbanBoardProps {
   etapas: EtapaDto[];
+  mesCobranca?: string;
+  mostrarMes: boolean;
   alertasPorNegocio: ReadonlyMap<string, SisnetsulAlerta>;
   onAlertaVisto: (id: string) => void;
   atalhos: QuickActivityTemplates;
   catalogoAtividades: ReturnType<typeof useTiposAtividade>;
   negocios: NegocioDto[];
-  onCardClick: (negocio: NegocioDto) => void;
+  onCardClick: (negocio: NegocioDto, abrirVoip?: boolean) => void;
   onGerenciarEtiqueta: (negocios: NegocioDto[]) => void;
-  etiquetaGrupoAberta?: Pick<NegocioDto, 'clientePublicId' | 'etapaCodigo'>;
+  etiquetaGrupoAberta?: NegocioDto;
   onDropCard: (negocioPublicIds: string[], novaEtapaCodigo: string) => void;
   onOpenWhatsApp: (negocio: NegocioDto) => void;
   onAtividadeRegistrada?: () => void;
@@ -128,10 +135,12 @@ function DescricaoAtividade({ descricao, titulo }: { descricao: string; titulo: 
   );
 }
 
-export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atalhos, catalogoAtividades, alertasPorNegocio, onAlertaVisto, onCardClick, onGerenciarEtiqueta, etiquetaGrupoAberta, onDropCard, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, mesCobranca, mostrarMes, negocios, atalhos, catalogoAtividades, alertasPorNegocio, onAlertaVisto, onCardClick, onGerenciarEtiqueta, etiquetaGrupoAberta, onDropCard, onOpenWhatsApp, onAtividadeRegistrada, sortMode }) => {
+  const { user } = useAuth();
   const { getWhatsAppLink } = useWhatsAppLink();
   const [limitesPorEtapa, setLimitesPorEtapa] = useState<Record<string, number>>({});
   const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [abaAtividades, setAbaAtividades] = useState<AbaAtividadesCiclo>('atual');
   const [groupAtividades, setGroupAtividades] = useState<AtividadeDto[] | null>(null);
   const [atividadeParaExcluir, setAtividadeParaExcluir] = useState<AtividadeDto | null>(null);
   const [loadingAtividades, setLoadingAtividades] = useState(false);
@@ -167,9 +176,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
     for (const negocio of negocios) {
       const { etapaCodigo, clientePublicId } = negocio;
       const coluna = porEtapa.get(etapaCodigo) ?? { clientes: new Map<string, NegocioDto[]>(), totalValor: 0, quantidade: 0 };
-      const grupo = coluna.clientes.get(clientePublicId) ?? [];
+      const chave = mostrarMes ? `${clientePublicId}|${mesDoNegocio(negocio) ?? ""}` : clientePublicId;
+      const grupo = coluna.clientes.get(chave) ?? [];
       grupo.push(negocio);
-      coluna.clientes.set(clientePublicId, grupo);
+      coluna.clientes.set(chave, grupo);
       coluna.totalValor += negocio.valor;
       coluna.quantidade++;
       porEtapa.set(etapaCodigo, coluna);
@@ -200,7 +210,7 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
       });
       return [codigo, { grupos, totalValor: coluna.totalValor, quantidade: coluna.quantidade }] as const;
     }));
-  }, [negocios, etapas, sortMode, primeiroMesRecente, alertasParaOrdenar]);
+  }, [negocios, etapas, sortMode, primeiroMesRecente, alertasParaOrdenar, mostrarMes]);
 
   const atividadesAgrupadas = useMemo(() => groupAtividades ? agruparAtividades(groupAtividades) : null, [groupAtividades]);
   const atividadesVisiveis = filtroTipo === null
@@ -273,12 +283,13 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
     e: React.MouseEvent,
     chave: string,
     idsStr: string,
-    mode: 'history' | 'menu'
+    mode: 'history' | 'menu',
+    aba: AbaAtividadesCiclo = 'atual',
   ) => {
     e.stopPropagation();
     if (enviandoAtividade.current) return;
     consultaAtividades.current?.abort();
-    if (openGroup === chave && panelMode === mode) {
+    if (openGroup === chave && panelMode === mode && (mode !== 'history' || abaAtividades === aba)) {
       setOpenGroup(null);
       return;
     }
@@ -301,11 +312,12 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
 
     const consulta = new AbortController();
     consultaAtividades.current = consulta;
+    setAbaAtividades(aba);
     setFiltroTipo(null);
     setGroupAtividades(null);
     setLoadingAtividades(true);
     try {
-      const data = await listarAtividades(ids, consulta.signal);
+      const data = await listarAtividades(ids, consulta.signal, mesCobranca);
       if (!consulta.signal.aborted) setGroupAtividades(data);
     } catch (err) {
       if (!consulta.signal.aborted) console.error(err);
@@ -426,8 +438,10 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                     </span>
                   </div>
                 ) : grupos.slice(0, limite).map(({ chave, grupo, totalGrupo, alertaParaOrdenacao }) => {
-                      const totalAtividades = grupo.reduce((acc, n) => acc + (n.atividadesCount || 0), 0);
+                      const { desteMes: totalAtividades, anteriores } = resumirContagemAtividades(grupo);
+                      const resumoAtividades = `${totalAtividades} atividades neste mês de cobrança · ${anteriores} em meses anteriores`;
                       const primeiro = grupo[0];
+                      const mesGrupo = mostrarMes ? mesDoNegocio(primeiro) : undefined;
                       const alerta = alertasParaOrdenar ? alertaParaOrdenacao : alertaMaisRecenteDoGrupo(grupo, alertasPorNegocio);
                       const telefonePrincipal = primeiro.telefonePrincipal;
                       const telefoneDoCartao = alerta && alerta.numero !== normalizarTelefoneWhatsApp(telefonePrincipal ?? '')
@@ -533,12 +547,20 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                             data-activity-trigger
                             onClick={(e) => handleOpenActivitiesPanel(e, chave, idsGrupo, 'history')}
                             className={`inline-flex ${agrupado ? 'h-5' : 'h-6'} items-center gap-1 rounded-md border px-1.5 text-[10px] font-semibold transition-colors ${openGroup === chave && panelMode === 'history' ? 'border-indigo-300 bg-indigo-50 text-indigo-600 dark:border-indigo-800 dark:bg-indigo-900/30 dark:text-indigo-400' : 'border-slate-200/70 bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300'}`}
-                            title={`Ver histórico de atividades (${totalAtividades})`}
+                            title={mesCobranca ? resumoAtividades : `Ver histórico de atividades (${totalAtividades})`}
                             aria-label={`Ver histórico de atividades de ${primeiro.nomeCliente}`}
                           >
                             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
                             <span>{totalAtividades}</span>
                           </button>
+                          {mesCobranca && anteriores > 0 && (
+                            <button type="button" data-activity-trigger
+                              onClick={event => void handleOpenActivitiesPanel(event, chave, idsGrupo, 'history', 'anteriores')}
+                              title={resumoAtividades} aria-label={`Ver ${anteriores} atividades de meses anteriores`}
+                              className="inline-flex h-5 items-center gap-1 rounded-md border border-slate-200 px-1.5 text-[10px] text-slate-600 dark:border-slate-700 dark:text-slate-300">
+                              <History aria-hidden="true" className="size-3" /> {anteriores}
+                            </button>
+                          )}
                           <button
                             type="button"
                             data-activity-trigger
@@ -582,6 +604,9 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                               <div className={agrupado ? 'col-span-full flex min-w-0 items-start justify-between' : 'contents'}>
                                 <h3 className="min-w-0 truncate font-display text-xs font-semibold tracking-tight text-slate-900 dark:text-slate-100">
                                   {primeiro.nomeCliente}
+                                  {mostrarMes && <span className="ml-1 text-[10px] font-normal">
+                                    {mesGrupo ? formatarPeriodo(mesGrupo) : 'Sem mês'}
+                                  </span>}
                                 </h3>
                                 {agrupado && acoesCabecalho}
                               </div>
@@ -622,7 +647,8 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                 {agrupado && (
                                   <BotaoEtiquetaGrupo
                                     aberto={etiquetaGrupoAberta?.clientePublicId === primeiro.clientePublicId &&
-                                      etiquetaGrupoAberta?.etapaCodigo === primeiro.etapaCodigo}
+                                      etiquetaGrupoAberta?.etapaCodigo === primeiro.etapaCodigo &&
+                                      (!mostrarMes || mesDoNegocio(etiquetaGrupoAberta) === mesGrupo)}
                                     aoClicar={() => onGerenciarEtiqueta(grupo)}
                                   />
                                 )}
@@ -683,11 +709,17 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                     {activityError}
                                   </p>
                                 )}
-                                {panelMode === 'history' && !!groupAtividades?.length && (
+                                {panelMode === 'history' && mesCobranca && (
+                                  <AbasAtividadesCiclo aba={abaAtividades} onChange={setAbaAtividades} />
+                                )}
+                                {panelMode === 'history' && abaAtividades === 'atual' && !!groupAtividades?.length && (
                                   <FiltroTipoAtividade tipos={tipos} atividades={groupAtividades} valor={filtroTipo} onChange={setFiltroTipo} />
                                 )}
                                 {panelMode === 'history' ? (
-                                  loadingAtividades ? (
+                                  abaAtividades === 'anteriores' && mesCobranca ? (
+                                    <HistoricoAtividadesAnteriores key={`${primeiro.publicId}-${mesCobranca}`}
+                                      negocioId={primeiro.publicId} mesCobranca={mesCobranca} />
+                                  ) : loadingAtividades ? (
                                     <div className="flex items-center justify-center py-4">
                                       <Loader2 className="w-5 h-5 animate-spin text-indigo-500" />
                                     </div>
@@ -780,6 +812,14 @@ export const KanbanBoard: React.FC<KanbanBoardProps> = ({ etapas, negocios, atal
                                       </span>
                                     </button>
 
+                                    {!primeiro.oculto && user?.podeUsarDiscadorVoip && (
+                                      <button type="button" onClick={() => {
+                                        setOpenGroup(null);
+                                        onCardClick(primeiro, true);
+                                      }} className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800">
+                                        <Phone className="size-4" /> Discador VoIP
+                                      </button>
+                                    )}
                                     {!primeiro.oculto && (
                                       <button
                                         type="button"

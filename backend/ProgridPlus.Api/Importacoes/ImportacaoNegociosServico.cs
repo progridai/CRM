@@ -1,7 +1,9 @@
+using ProgridPlus.Api.Negocios;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Dapper;
 using Npgsql;
@@ -29,22 +31,27 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         FROM seguranca.usuario ORDER BY id;
         """;
 
-    private const string QueryNegocios = """
-        SELECT id AS Id, public_id AS PublicId, cliente_id AS ClienteId, operador_id AS OperadorId,
-            competencia_mes::int AS Mes, competencia_ano::int AS Ano,
-            referencia AS Referencia, origem AS Origem, valor AS Valor, data_fim_cobranca AS DataFimCobranca
-        FROM crm.negocio
-        WHERE ativo = true AND deleted_at IS NULL AND cliente_id = ANY(@Clientes)
-        ORDER BY id
+    private static readonly string QueryNegocios = $"""
+        SELECT n.id AS Id, n.public_id AS PublicId, n.cliente_id AS ClienteId, n.operador_id AS OperadorId,
+            n.competencia_mes::int AS Mes, n.competencia_ano::int AS Ano,
+            n.referencia AS Referencia, n.origem AS Origem, n.valor AS Valor, n.data_fim_cobranca AS DataFimCobranca,
+            {CicloCobranca.TemOutroPeriodo("n", "@Periodo")} AS Compartilhado
+        FROM crm.negocio n
+        WHERE n.ativo AND n.deleted_at IS NULL AND n.cliente_id = ANY(@Clientes)
+          AND {CicloCobranca.NoPeriodo("n", "@Periodo", aberto: false, somenteImportacao: true)}
+        ORDER BY n.id
         """;
 
     private const string QueryVinculos = """
-        SELECT i.importacao_operacao_id AS OperacaoId, i.negocio_id AS NegocioId, n.origem AS Origem
+        SELECT i.importacao_operacao_id AS OperacaoId, i.negocio_id AS NegocioId, n.origem AS Origem,
+            CASE WHEN @Limpar THEN n.valor ELSE 0 END AS Valor,
+            @Limpar AND COALESCE(e.classificacao = 'aberta', false) AS EmAberto
         FROM crm.importacao_negocio i
         JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
         JOIN crm.negocio n ON n.id = i.negocio_id
+        LEFT JOIN crm.negocio_etapa e ON e.id = n.etapa_id
         WHERE o.ano_cobranca = @Ano AND o.mes_cobranca = @Mes
-            AND o.resultado = 'SUCESSO' AND i.encerrado_por_operacao_id IS NULL
+            AND o.tipo_operacao = 'IMPORTACAO' AND o.resultado = 'SUCESSO' AND i.encerrado_por_operacao_id IS NULL
         ORDER BY i.importacao_operacao_id, i.negocio_id
         """;
 
@@ -73,7 +80,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
     public async Task<ImportacaoNegociosResultadoDto> ImportarAsync(
         Stream arquivo, string nome, int mes, int ano, string modo, long[] participantes, string? clientesSelecionadosJson, string revisao,
         string? datasFimCobrancaJson, string? codigoPendencia, string? rebalanceamentoJson, string? escopoSubstituicaoJson,
-        bool administrador, long usuarioId, string? usuarioNome, CancellationToken ct)
+        bool administrador, long usuarioId, string? usuarioNome, CancellationToken ct, string? mesFechamentoAceito = null,
+        string? revisaoLimpezaAceita = null)
     {
         ValidarMesCobranca(mes, ano);
         ValidarModo(modo, codigoPendencia, administrador);
@@ -85,7 +93,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         await conn.OpenAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
         await conn.ExecuteAsync(new CommandDefinition(
-            "SELECT pg_advisory_xact_lock(67394821);", transaction: tx, cancellationToken: ct));
+            CicloCobranca.BloquearViradaSql, transaction: tx, cancellationToken: ct));
         var loteAnterior = await ImportacaoPendenciasStore.ValidarOperacaoAsync(conn, tx, modo, codigoPendencia, nome, mes, ano, bloquearLote: true, ct);
         planilha ??= PlanilhaXlsxLeitor.Ler(arquivo);
         var selecao = LerSelecao(clientesSelecionadosJson, planilha.Linhas.Count);
@@ -95,6 +103,10 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
         if (!string.Equals(revisao, analise.Revisao, StringComparison.Ordinal))
             throw new InvalidOperationException("A análise mudou. Revise o arquivo e a distribuição antes de confirmar.");
+        if (modo == "limpar" && !string.Equals(revisaoLimpezaAceita, analise.Revisao, StringComparison.Ordinal))
+            throw new ArgumentException("Confirme a exclusão dos negócios da cobrança antes de limpar e importar.");
+        if (analise.MesAFechar is { } mesAFechar && !string.Equals(mesFechamentoAceito, mesAFechar, StringComparison.Ordinal))
+            throw new ArgumentException("Marque Entendi para confirmar o fechamento do mês de cobrança anterior para importação.");
         if (plano.Registros.Length == 0 || analise.SemDistribuicao > 0)
             throw new InvalidOperationException("A carga precisa de negócios aptos e distribuição completa.");
         if (modo == "substituir" && analise.Rejeitados > 0)
@@ -158,8 +170,8 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
                 await conn.ExecuteAsync(new CommandDefinition("""
                     UPDATE crm.negocio
                     SET data_fim_cobranca = @Data, updated_at = now()
-                    WHERE id = @Id AND data_fim_cobranca IS DISTINCT FROM @Data;
-                    """, new { Data = dataFimCobranca, existente.Id }, tx, cancellationToken: ct));
+                    WHERE id = @Id AND NOT @Compartilhado AND data_fim_cobranca IS DISTINCT FROM @Data;
+                    """, new { Data = dataFimCobranca, existente.Id, existente.Compartilhado }, tx, cancellationToken: ct));
                 ids.Add(existente.Id);
                 continue;
             }
@@ -216,6 +228,11 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         var pendencia = plano.Pendencias.Length == 0 ? null : await ImportacaoPendenciasStore.CriarAsync(
             conn, tx, mes, ano, operacao, loteAnterior, usuarioId, plano.Pendencias, ct);
 
+        if (plano.PeriodoAFechar is int periodoAnterior)
+            await FechamentosCobranca.RegistrarAsync(conn, tx, periodoAnterior, usuarioId,
+                Limitar(usuarioNome?.Trim(), 200) is { Length: > 0 } nomeFechamento ? nomeFechamento : $"Usuário {usuarioId}",
+                operacao, ct);
+
         await tx.CommitAsync(ct);
         return new ImportacaoNegociosResultadoDto(nome, mes, ano, planilha.AbasLidas, analise.TotalLinhas,
             analise.Novos, analise.Existentes, analise.Rejeitados, analise.ValorTotal, analise.Logs, pendencia);
@@ -227,7 +244,19 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         ImportacaoRebalanceamento.Parametros? rebalanceamento, EscopoSubstituicao? escopoSubstituicao,
         bool confirmando, CancellationToken ct)
     {
-        var estipulantes = escopoSubstituicao is null ? [] :
+        var cicloAtual = await conn.QuerySingleAsync<int?>(new CommandDefinition(
+            $"SELECT {CicloCobranca.AtualSql};", transaction: tx, cancellationToken: ct));
+        var periodo = ano * 100 + mes;
+        var fechamento = await FechamentosCobranca.ObterAsync(conn, tx, periodo, ct);
+        if (fechamento is not null)
+            throw new ArgumentException(FechamentosCobranca.MensagemMesFechado(fechamento));
+        if (periodo < cicloAtual)
+            throw new ArgumentException("Mês anterior fechado para importação. Não há registro de quem fechou este mês nem da data do fechamento.");
+
+        int? periodoAFechar = periodo > cicloAtual ? cicloAtual : null;
+        var mesAFechar = periodoAFechar is int anterior ? FechamentosCobranca.MesIso(anterior) : null;
+
+        var estipulantes = escopoSubstituicao is null && modo != "limpar" ? [] :
             EscopoSubstituicao.Agrupar(planilha.Linhas.Select(linha => linha.Estipulante));
         escopoSubstituicao?.ValidarEstipulantesDoArquivo(estipulantes);
 
@@ -244,15 +273,19 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         var bloquearNegocios = confirmando && (modo == "limpar" || rebalanceamento is not null);
         var existentePorCliente = (await conn.QueryAsync<Negocio>(new CommandDefinition(
             bloquearNegocios ? QueryNegocios + " FOR UPDATE" : QueryNegocios,
-            new { Clientes = clientes.SelectMany(grupo => grupo).Select(c => c.Id).ToArray() },
+            new { Clientes = clientes.SelectMany(grupo => grupo).Select(c => c.Id).ToArray(), Periodo = ano * 100 + mes },
             tx, cancellationToken: ct))).ToLookup(n => n.ClienteId);
-        // A origem pode ser editada na ficha. Preserve-a entre a leitura do escopo e o encerramento.
-        var consultaVinculos = confirmando && escopoSubstituicao?.Limitado == true
-            ? QueryVinculos + " FOR NO KEY UPDATE OF n"
-            : QueryVinculos;
+        // Preserve os vínculos, a origem, o valor e a etapa até o encerramento.
+        var consultaVinculos = QueryVinculos;
+        if (confirmando && modo == "limpar")
+            consultaVinculos += " FOR NO KEY UPDATE OF n, i";
+        else if (confirmando && escopoSubstituicao?.Limitado == true)
+            consultaVinculos += " FOR NO KEY UPDATE OF n";
         var anteriores = modo is "substituir" or "limpar" ? (await conn.QueryAsync<Vinculo>(new CommandDefinition(
             consultaVinculos,
-            new { Mes = mes, Ano = ano }, tx, cancellationToken: ct))).ToArray() : [];
+            new { Mes = mes, Ano = ano, Limpar = modo == "limpar" }, tx, cancellationToken: ct))).ToArray() : [];
+        if (modo == "limpar" && escopoSubstituicao?.Limitado == true)
+            anteriores = anteriores.Where(v => escopoSubstituicao.DeveEncerrar(v.Origem, constaNaCarga: false)).ToArray();
         var resetaveis = modo == "limpar" ? await ConsultarResetaveisAsync(conn, tx, anteriores,
             existentePorCliente.SelectMany(g => g).Select(n => n.Id).ToHashSet(), mes, ano, ct) : [];
         var candidatos = new List<Registro>();
@@ -296,7 +329,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
                 if (existente is not null && existente.Valor != valor)
                     erros.Add($"Prêmio (coluna PREMIO: {ValorExibido(linha.Premio)}) diferente do valor cadastrado para a parcela ({existente.Valor.ToString("N2", CultureInfo.GetCultureInfo("pt-BR"))}). Confira o valor antes de importar.");
-                reiniciado = existente is not null && resetaveis.Contains(existente.Id);
+                reiniciado = existente is { Compartilhado: false } && resetaveis.Contains(existente.Id);
                 if (erros.Count == 0 && (existente is null || reiniciado) && linha.Cobrador.Length > 0)
                 {
                     var cobradoras = ativos.Where(u => NormalizarNome(u.Nome) == NormalizarNome(linha.Cobrador)
@@ -338,7 +371,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
 
         var aptos = Distribuir(registrosAptos, participantes).OrderBy(r => r.Linha.Ordem).ToArray();
         var planoRebalanceamento = rebalanceamento is null ? null : await RebalancearAsync(conn, tx, rebalanceamento,
-            aptos, participantes, existentePorCliente, usuarios, ct);
+            aptos, participantes, existentePorCliente, usuarios, ano * 100 + mes, ct);
         var alteracoes = (planoRebalanceamento?.OutrosNegocios ?? []).Concat(aptos
             .Where(r => r.Existente is not null && r.OperadorId is long && r.Existente.OperadorId != r.OperadorId)
             .Select(r => new AlteracaoResponsavel(r.Existente!.Id, r.Existente.OperadorId, r.OperadorId!.Value,
@@ -353,6 +386,13 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         var encerrar = modo == "limpar" ? anteriores : anteriores
             .Where(v => escopoSubstituicao?.DeveEncerrar(v.Origem, idsMantidos.Contains(v.NegocioId)) == true)
             .ToArray();
+        AlertaLimpezaDto? alertaLimpeza = null;
+        if (modo == "limpar")
+        {
+            // Um negócio pode ter vários vínculos abertos no mesmo mês.
+            var negocios = encerrar.DistinctBy(v => v.NegocioId).ToArray();
+            alertaLimpeza = new(negocios.Length, negocios.Sum(v => v.Valor), negocios.Where(v => v.EmAberto).Sum(v => v.Valor));
+        }
         var operadores = ativos.Select(u => new ImportacaoCobradoraDto(u.Id, u.Nome))
             .OrderBy(u => u.Nome).ThenBy(u => u.Id).ToArray();
         var totais = ResumirDistribuicao(aptos, participantes, usuarios);
@@ -373,13 +413,13 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             .ToArray();
         var revisao = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             new { nome, mes, ano, modo, codigoPendencia, participantes, aptos, encerrar, ordenados, totais, pendencias,
-                rebalanceamento, planoRebalanceamento, alteracoes, escopoSubstituicao })));
+                rebalanceamento, planoRebalanceamento, alteracoes, escopoSubstituicao, mesAFechar })));
         return new PlanoImportacao(new ImportacaoPlanilhaAnaliseDto(nome, competencias, planilha.AbasLidas,
             planilha.Linhas.Count, valorEncontrado, aptos.Sum(r => r.Valor), aptos.Count(r => r.Existente is null),
             idsMantidos.Count, ordenados.Count(l => l.Status == "nao_importado"),
             aptos.Count(r => r.Distribuivel && r.OperadorId is null), encerrar.Length, ordenados,
-            operadores, totais, apolices, estipulantes, planoRebalanceamento?.Resumo, revisao), aptos, encerrar, clientesAptos.Count,
-            totalRegistrosAptos, pendencias, alteracoes);
+            operadores, totais, apolices, estipulantes, planoRebalanceamento?.Resumo, revisao, mesAFechar, alertaLimpeza), aptos, encerrar, clientesAptos.Count,
+            totalRegistrosAptos, pendencias, alteracoes, periodoAFechar);
     }
 
     private static List<Registro> ResolverResponsaveis(List<Registro> registros, ILookup<long, Negocio> existentes,
@@ -598,7 +638,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         valor is null ? null : valor[..Math.Min(valor.Length, tamanho)];
 
     private sealed record PlanoImportacao(ImportacaoPlanilhaAnaliseDto Analise, Registro[] Registros, Vinculo[] Encerrar,
-        int TotalClientesAptos, int TotalRegistrosAptos, ImportacaoPendenciaLinha[] Pendencias, AlteracaoResponsavel[] Alteracoes);
+        int TotalClientesAptos, int TotalRegistrosAptos, ImportacaoPendenciaLinha[] Pendencias, AlteracaoResponsavel[] Alteracoes, int? PeriodoAFechar);
     private sealed record Registro(ImportacaoPlanilhaLinha Linha, Cliente Cliente, decimal Valor, Negocio? Existente,
         long? Indicado, long? OperadorId, OrigemAtribuicao? Origem, bool Reiniciado, bool IndicacaoInvalida)
     {
@@ -608,6 +648,9 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
     private sealed record Cliente(long Id, string Nome, string Documento);
     private sealed record Cobradora(long Id, string Nome, string? Username, bool Ativo);
     private sealed record Negocio(long Id, Guid PublicId, long ClienteId, long? OperadorId, int Mes, int Ano,
-        string? Referencia, string? Origem, decimal Valor, DateOnly? DataFimCobranca);
-    private sealed record Vinculo(long OperacaoId, long NegocioId, string? Origem);
+        string? Referencia, string? Origem, decimal Valor, DateOnly? DataFimCobranca, bool Compartilhado);
+    // Os campos exclusivos da limpeza não alteram a revisão de Substituir.
+    private sealed record Vinculo(long OperacaoId, long NegocioId, string? Origem,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] decimal Valor,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool EmAberto);
 }

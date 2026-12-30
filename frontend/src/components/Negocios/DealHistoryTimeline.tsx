@@ -49,7 +49,7 @@ export const DealHistoryTimeline: React.FC<DealHistoryTimelineProps> = ({ events
       case 'valor_alterado':
         return 'Valor alterado';
       case 'notas_alteradas':
-        return 'Observações alteradas';
+        return 'Observação da competência alterada';
       case 'etiqueta_alterada':
         return 'Etiqueta alterada';
       case 'whatsapp_resposta':

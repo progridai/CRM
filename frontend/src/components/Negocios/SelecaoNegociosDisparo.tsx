@@ -1,6 +1,6 @@
+import { formatarPeriodo } from './negociosIndicators';
 import { Loader2, Search, Send } from 'lucide-react';
 import type { useSelecaoNegociosDisparo } from '../../hooks/useSelecaoNegociosDisparo';
-import { formatarPeriodo } from './negociosIndicators';
 
 import { NegociosOriginFilter } from './NegociosOriginFilter';
 import { formatarCompetenciasDisparo } from './gruposDisparo';
@@ -9,11 +9,12 @@ interface SelecaoNegociosDisparoProps {
   selecao: ReturnType<typeof useSelecaoNegociosDisparo>;
   onReview: (ids: string[]) => void;
   limite?: number;
+  apenasMesAtual?: boolean;
   bloquearRevisao?: boolean;
   carregando?: boolean;
 }
 
-export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevisao, carregando: carregandoLista }: SelecaoNegociosDisparoProps) {
+export function SelecaoNegociosDisparo({ selecao, onReview, limite, apenasMesAtual, bloquearRevisao, carregando: carregandoLista }: SelecaoNegociosDisparoProps) {
   const {
     etapas, chavesSelecionadas, gruposSelecionados, selectedIdsParaDisparo, mesCobranca, mesesCobranca, changeMesCobranca,
     search, setSearch, stage, changeStage, operator, operators, changeOperator, stageCounts, totalNoRecorte,
@@ -21,12 +22,13 @@ export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevi
     filtered, allVisibleSelected, toggleVisible, marcarGrupos,
   } = selecao;
   const carregando = carregandoLista || carregandoRecorte;
+  const foraDoMesAtual = apenasMesAtual && mesCobranca !== (mesesCobranca[0] ?? '');
   const excedeuLimite = limite !== undefined && selectedIdsParaDisparo.length > limite;
 
   return (
   <section className="flex h-[calc(100dvh-17rem)] min-h-[520px] flex-col rounded-2xl border border-slate-200 bg-white shadow-2xs dark:border-slate-800 dark:bg-slate-900">
     <div className="flex flex-col gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
-      <div><h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">Selecionar negócios</h2><p className="mt-0.5 text-[11px] text-slate-500">Escolha uma fila do Kanban. Telefones repetidos serão enviados uma única vez.</p></div>
+      <div><h2 className="font-display text-sm font-bold text-slate-900 dark:text-slate-100">Selecionar negócios</h2><p className="mt-0.5 text-[11px] text-slate-500">{apenasMesAtual && 'Campanhas disponíveis no mês atual. '}Escolha uma fila do Kanban. Telefones repetidos serão enviados uma única vez.</p></div>
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.85fr)_minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <select
           aria-label="Filtrar por mês de cobrança"
@@ -36,9 +38,11 @@ export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevi
           onChange={(event) => changeMesCobranca(event.target.value)}
           className="h-9 min-w-0 rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-700 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
         >
-          <option value="">Todos os meses de cobrança</option>
+          {(!apenasMesAtual || !mesesCobranca.length) && <option value="">Todos os meses de cobrança</option>}
           {mesesCobranca.map((periodo) => (
-            <option key={periodo} value={periodo}>{formatarPeriodo(periodo)}</option>
+            <option key={periodo} value={periodo} disabled={apenasMesAtual && periodo !== mesesCobranca[0]}>
+              {formatarPeriodo(periodo)}
+            </option>
           ))}
         </select>
         <div className="relative"><Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar cliente, documento ou telefone" className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" /></div>
@@ -50,7 +54,7 @@ export function SelecaoNegociosDisparo({ selecao, onReview, limite, bloquearRevi
 
     <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/30">
       <label className="flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300"><input type="checkbox" checked={allVisibleSelected} disabled={carregando} onChange={toggleVisible} className="h-4 w-4 rounded accent-emerald-600" />{filtered.length === 1 ? 'Selecionar o cliente exibido' : `Selecionar os ${filtered.length} clientes exibidos`}</label>
-      <div className="flex items-center gap-3"><span className="text-[11px] font-semibold text-slate-500">{gruposSelecionados.length} {gruposSelecionados.length === 1 ? 'cliente selecionado' : 'clientes selecionados'}{excedeuLimite ? ` · ${selectedIdsParaDisparo.length} negócios, máximo de ${limite}` : limite && ` · máximo de ${limite} negócios`}</span><button type="button" onClick={() => onReview(selectedIdsParaDisparo)} disabled={carregando || bloquearRevisao || selectedIdsParaDisparo.length === 0 || excedeuLimite} className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" />Revisar disparo</button></div>
+      <div className="flex items-center gap-3"><span className="text-[11px] font-semibold text-slate-500">{gruposSelecionados.length} {gruposSelecionados.length === 1 ? 'cliente selecionado' : 'clientes selecionados'}{excedeuLimite ? ` · ${selectedIdsParaDisparo.length} negócios, máximo de ${limite}` : limite && ` · máximo de ${limite} negócios`}</span><button type="button" onClick={() => onReview(selectedIdsParaDisparo)} disabled={carregando || foraDoMesAtual || bloquearRevisao || selectedIdsParaDisparo.length === 0 || excedeuLimite} className="inline-flex h-9 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"><Send className="h-3.5 w-3.5" />Revisar disparo</button></div>
     </div>
 
     <div className="min-h-0 flex-1 overflow-auto custom-scrollbar">

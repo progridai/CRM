@@ -1,3 +1,4 @@
+import { avisarEnvioWhatsAppAceito } from './atualizacaoAlertasSisnetsul';
 import { isAxiosError } from 'axios';
 import { api } from './api';
 
@@ -256,6 +257,7 @@ export async function criarDisparoWhatsApp(
 ): Promise<WhatsAppDisparoResumoDto> {
   try {
     const { data } = await api.post<WhatsAppDisparoResumoDto>('/api/whatsapp/disparos', payload);
+    avisarEnvioWhatsAppAceito(data.status);
     return data;
   } catch (erro) {
     if (isAxiosError<Partial<WhatsAppDisparoResumoDto> & {

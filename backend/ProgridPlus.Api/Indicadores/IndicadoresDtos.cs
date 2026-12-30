@@ -1,3 +1,5 @@
+using ProgridPlus.Api.Negocios;
+
 namespace ProgridPlus.Api.Indicadores;
 
 public sealed record IndicadoresFiltro(DateOnly? Inicio, DateOnly? Fim, string? Estipulante, string? Apolice,
@@ -9,7 +11,10 @@ public sealed record SalvarMetaEstipulante(string ChaveEmpresa, string MesCobran
 public sealed record OpcaoIndicador(string Valor, string Nome);
 public sealed record OpcoesIndicadores(IReadOnlyList<OpcaoIndicador> Estipulantes,
     IReadOnlyList<OpcaoIndicador> Apolices, IReadOnlyList<OpcaoIndicador> Cobradores,
-    IReadOnlyList<OpcaoIndicador> Etiquetas, IReadOnlyList<int> Competencias, IReadOnlyList<string> MesesCobranca);
+    IReadOnlyList<OpcaoIndicador> Etiquetas, IReadOnlyList<int> Competencias, IReadOnlyList<string> MesesCobranca)
+{
+    public IReadOnlyList<FechamentoCobrancaDto> Fechamentos { get; init; } = [];
+}
 
 public sealed record TotaisIndicadores(decimal Carteira, decimal Recuperado, decimal Pendente,
     decimal EncerradoSemPagamento, decimal? PercentualRecuperacao, decimal Meta,

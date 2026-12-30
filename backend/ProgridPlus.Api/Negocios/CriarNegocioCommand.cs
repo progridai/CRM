@@ -37,5 +37,8 @@ public sealed record CriarNegocioCommand(
     long? OperadorId,
 
     /// <summary>Observações livres. Persistidas em crm.negocio.notas.</summary>
-    string? Notas
+    string? Notas,
+
+    /// <summary>Mês de cobrança já importado, em AAAA-MM. Preenche também a competência.</summary>
+    string? MesCobranca = null
 );

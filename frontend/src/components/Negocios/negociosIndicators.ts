@@ -1,4 +1,4 @@
-import type { NegocioDto } from '../../services/negociosService';
+import type { EtapaDto, NegocioDto } from '../../services/negociosService';
 import { correspondeFiltroEtiqueta } from './etiquetasNegocio.ts';
 
 export interface NegociosFilters {
@@ -28,6 +28,10 @@ export const DEFAULT_NEGOCIOS_FILTERS: NegociosFilters = {
   responderam: false,
 };
 
+export function resolverMesCobranca(meses: string[], escolha?: string) {
+  return escolha && meses.includes(escolha) ? escolha : meses[0];
+}
+
 export function resolverFiltrosNegocios(
   meses: string[],
   escolhas: Partial<NegociosFilters> = {},
@@ -37,19 +41,19 @@ export function resolverFiltrosNegocios(
   return {
     ...DEFAULT_NEGOCIOS_FILTERS,
     ...escolhas,
-    mesCobranca: mesEscolhido && (mesEscolhido === todos || mesEscolhido === NEGOCIOS_OCULTOS || meses.includes(mesEscolhido))
+    mesCobranca: mesEscolhido === todos || mesEscolhido === NEGOCIOS_OCULTOS
       ? mesEscolhido
-      : meses[0] ?? NEGOCIOS_SEM_MES,
+      : resolverMesCobranca(meses, mesEscolhido) ?? NEGOCIOS_SEM_MES,
   };
 }
 
 export function parametrosCarteira(mes: string): {
   mesCobranca?: string;
   incluirOcultos?: boolean;
-  recorte?: 'ocultos' | 'sem-mes';
+  recorte?: 'ocultos' | 'sem-mes' | 'todos';
 } {
   switch (mes) {
-    case 'Todos': return {};
+    case 'Todos': return { recorte: 'todos' };
     case NEGOCIOS_OCULTOS: return { incluirOcultos: true, recorte: 'ocultos' };
     case NEGOCIOS_SEM_MES: return { recorte: 'sem-mes' };
     default: return { mesCobranca: mes };
@@ -103,7 +107,7 @@ export function filterNegocios(
       : !negocio.oculto && (filters.mesCobranca === DEFAULT_NEGOCIOS_FILTERS.mesCobranca ||
         (filters.mesCobranca === NEGOCIOS_SEM_MES
           ? negocio.mesesCobranca.length === 0
-          : negocio.mesesCobranca.includes(filters.mesCobranca)));
+          : mesDoNegocio(negocio) === filters.mesCobranca));
 
     const matchesFimCobranca = filters.fimCobranca === 'Todas' ||
       (filters.fimCobranca === 'Sem data' && negocio.dataFimCobranca == null) ||
@@ -165,4 +169,18 @@ export function computeIndicators(
     targetAmount,
     targetPercent,
   };
+}
+
+export function mesDoNegocio(negocio: NegocioDto) {
+  return negocio.mesesCobranca.reduce<string | undefined>((ultimo, mes) => !ultimo || mes > ultimo ? mes : ultimo, undefined);
+}
+
+export function carteiraClienteDoCiclo(negocios: NegocioDto[], etapas: EtapaDto[], mes?: string) {
+  const negociosDoPeriodo = negocios.filter(negocio => mes
+    ? negocio.mesesCobranca.includes(mes)
+    : negocio.mesesCobranca.length === 0);
+  const etapasAbertas = new Set(etapas.filter(etapa => etapa.classificacao === 'aberta').map(etapa => etapa.codigo));
+  const abertos = negociosDoPeriodo.filter(negocio => !negocio.oculto && etapasAbertas.has(negocio.etapaCodigo));
+  const totalEmAberto = abertos.reduce((total, negocio) => total + negocio.valor, 0);
+  return { negociosDoPeriodo, abertos, totalEmAberto };
 }

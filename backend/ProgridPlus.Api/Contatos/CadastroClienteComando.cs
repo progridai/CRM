@@ -16,7 +16,13 @@ public sealed partial class CadastroClienteComando(IConfiguration configuration,
 {
     private static readonly TimeZoneInfo FusoCadastro = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");
 
-    public async Task<ClienteCriadoDto> CriarAsync(CriarClienteRequest request, long usuarioId, CancellationToken ct)
+    public Task<ClienteCriadoDto> CriarAsync(CriarClienteRequest request, long usuarioId, CancellationToken ct) =>
+        CriarAsync(request, usuarioId, null, ct);
+
+    internal Task<ClienteCriadoDto> CriarPorWebhookAsync(CriarClienteRequest request, Guid tokenId, CancellationToken ct) =>
+        CriarAsync(request, null, tokenId, ct);
+
+    private async Task<ClienteCriadoDto> CriarAsync(CriarClienteRequest request, long? usuarioId, Guid? tokenId, CancellationToken ct)
     {
         var hoje = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, FusoCadastro));
         var dados = Normalizar(request, hoje);
@@ -75,8 +81,8 @@ public sealed partial class CadastroClienteComando(IConfiguration configuration,
         }
 
         await tx.CommitAsync(ct);
-        logger.LogInformation("Cliente {ClienteId}, pessoa {PessoaId}, cadastrado pelo usuário {UsuarioId}.",
-            cliente.Id, pessoa.Id, usuarioId);
+        logger.LogInformation("Cliente {ClienteId}, pessoa {PessoaId}, cadastrado. Usuário {UsuarioId}, tokenId {TokenId}.",
+            cliente.Id, pessoa.Id, usuarioId, tokenId);
         return new ClienteCriadoDto(publicId, pessoa.Id, nome, dados.Documento);
     }
 

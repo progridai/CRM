@@ -60,7 +60,7 @@ export function ObservacoesDoNegocio({ negocio, onAtualizado }: ObservacoesDoNeg
     <div className="col-span-2 mt-1 flex flex-col gap-1.5 border-t border-slate-200/70 pt-3 dark:border-slate-700/70">
       <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
         <FileText className="size-3.5" aria-hidden="true" />
-        <span className="text-[11px] font-medium">Observações</span>
+        <span className="text-[11px] font-medium">Observação desta competência</span>
         <button
           ref={botaoEditar}
           type="button"
@@ -68,8 +68,8 @@ export function ObservacoesDoNegocio({ negocio, onAtualizado }: ObservacoesDoNeg
           disabled={salvando}
           aria-expanded={aberto}
           aria-controls={aberto ? editorId : undefined}
-          aria-label="Editar observações"
-          title="Editar observações"
+          aria-label="Editar observação desta competência"
+          title="Editar observação desta competência"
           className="inline-flex size-6 shrink-0 items-center justify-center rounded text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-800 focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
         >
           <Pencil aria-hidden="true" className="size-3.5" />
@@ -86,7 +86,7 @@ export function ObservacoesDoNegocio({ negocio, onAtualizado }: ObservacoesDoNeg
         >
           <textarea
             autoFocus
-            aria-label="Observações do negócio"
+            aria-label="Observação desta competência"
             rows={4}
             maxLength={LIMITE_NOTAS}
             disabled={salvando}

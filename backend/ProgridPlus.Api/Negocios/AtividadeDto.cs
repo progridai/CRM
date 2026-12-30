@@ -14,3 +14,6 @@ public record AtividadeDto(
     string? TipoIcone = null,
     string? TipoCor = null
 );
+
+public sealed record AtividadeCicloDto(string Id, string MesCobranca, string Titulo, string? Descricao,
+    DateTime OcorridoEm, string? NomeUsuario, string? Responsavel);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filtrosDaAba } from './filtrosIndicadores.ts';
+import { filtrosDaAba, mesSelecionadoIndicadores } from './filtrosIndicadores.ts';
 
 const filtros = {
   inicio: '', fim: '', mesCobranca: 'Todos', estipulante: '', apolice: '',
@@ -22,4 +22,14 @@ test('datas antigas da carteira são descartadas em todas as abas enquanto o fil
   }
   const eventos = { inicio: '2026-11-01', fim: '2026-11-06' };
   assert.deepEqual(filtrosDaAba('diario', carteira, eventos), { ...carteira, ...eventos });
+});
+
+test('o combo de Indicadores usa o ciclo mais recente e mantém a seleção de um ciclo anterior em todas as abas', () => {
+  const meses = ['2026-12', '2026-11'];
+  assert.equal(mesSelecionadoIndicadores('recente', meses), '2026-12');
+  assert.equal(mesSelecionadoIndicadores('recente', meses, '2026-12'), '2026-12');
+  assert.equal(mesSelecionadoIndicadores('2026-11', meses, '2026-12'), '2026-11');
+  for (const aba of ['visao-geral', 'diario', 'produtividade'] as const) {
+    assert.equal(filtrosDaAba(aba, { ...filtros, mesCobranca: '2026-11' }, { inicio: '', fim: '' }).mesCobranca, '2026-11');
+  }
 });

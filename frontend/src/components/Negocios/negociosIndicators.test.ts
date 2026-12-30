@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { NegocioDto } from '../../services/negociosService';
-import { computeIndicators, filterNegocios, manterOrigensDoRecorte, parametrosCarteira, resolverFiltrosNegocios } from './negociosIndicators.ts';
+import { carteiraClienteDoCiclo, computeIndicators, filterNegocios, manterOrigensDoRecorte, mesDoNegocio, parametrosCarteira, resolverFiltrosNegocios, resolverMesCobranca } from './negociosIndicators.ts';
 
 const negocios = [
   { publicId: 'anterior', mesesCobranca: ['2026-12', '2026-11'], valor: 200, etapaCodigo: 'nova_posicao' },
@@ -17,8 +17,15 @@ test('envia o mês mais recente já no primeiro pedido da carteira', () => {
   const padrao = resolverFiltrosNegocios(catalogoMeses).mesCobranca;
   assert.deepEqual(parametrosCarteira(padrao), { mesCobranca: '2027-01' });
   assert.deepEqual(parametrosCarteira(resolverFiltrosNegocios([]).mesCobranca), { recorte: 'sem-mes' });
-  assert.deepEqual(parametrosCarteira('Todos'), {});
+  assert.deepEqual(parametrosCarteira('Todos'), { recorte: 'todos' });
   assert.deepEqual(parametrosCarteira('Ocultos'), { incluirOcultos: true, recorte: 'ocultos' });
+});
+
+test('o cadastro manual usa o mês da carteira ou o último mês importado', () => {
+  assert.equal(resolverMesCobranca(catalogoMeses, '2026-12'), '2026-12');
+  assert.equal(resolverMesCobranca(catalogoMeses, 'Todos'), '2027-01');
+  assert.equal(resolverMesCobranca(catalogoMeses, 'Ocultos'), '2027-01');
+  assert.equal(resolverMesCobranca([], 'Todos'), undefined);
 });
 
 test('preserva Todos e meses escolhidos que continuam disponíveis', () => {
@@ -39,6 +46,13 @@ test('aplica o mês padrão ao mesmo conjunto usado nos totais e mantém Todos d
   const todos = filterNegocios(negocios, resolverFiltrosNegocios(meses, { mesCobranca: 'Todos' }));
   assert.equal(todos.length, 3);
   assert.equal(computeIndicators(todos).openAmount, 600);
+});
+
+test('abre a ficha no último vínculo e exibe cada negócio legado uma vez na carteira mensal', () => {
+  assert.equal(mesDoNegocio(negocios[0]), '2026-12');
+  assert.equal(mesDoNegocio(negocios[2]), undefined);
+  const dezembro = resolverFiltrosNegocios(catalogoMeses, { mesCobranca: '2026-12' });
+  assert.deepEqual(filterNegocios(negocios, dezembro).map(item => item.publicId), ['anterior']);
 });
 
 test('Todos preserva manuais e legados e Ocultos isola retirados da carteira', () => {
@@ -109,4 +123,24 @@ test('Responderam filtra somente alertas pendentes no recorte atual', () => {
   assert.deepEqual(filterNegocios(negocios, filtros, new Set(['anterior', 'recente'])).map(item => item.publicId), ['recente']);
   assert.deepEqual(filterNegocios(negocios, filtros, new Set(['anterior'])), []);
   assert.deepEqual(filterNegocios(negocios, { ...filtros, responderam: false }, new Set()).map(item => item.publicId), ['recente']);
+});
+
+test('o total da ficha usa somente parcelas abertas e visíveis do ciclo consultado', () => {
+  const carteira = [
+    { ...negocios[0], mesesCobranca: ['2026-12'] },
+    { ...negocios[1], mesesCobranca: ['2027-01'] },
+    { ...negocios[1], publicId: 'pago', mesesCobranca: ['2027-01'], etapaCodigo: 'pago', valor: 80 },
+    { ...negocios[1], publicId: 'oculto', mesesCobranca: ['2027-01'], oculto: true, valor: 70 },
+  ];
+  const etapas = [
+    { codigo: 'nova_posicao', classificacao: 'aberta' },
+    { codigo: 'aguardando_pagamento', classificacao: 'aberta' },
+    { codigo: 'pago', classificacao: 'fechada_positiva' },
+  ] as Parameters<typeof carteiraClienteDoCiclo>[1];
+  const mes = resolverFiltrosNegocios(catalogoMeses).mesCobranca;
+
+  const janeiro = carteiraClienteDoCiclo(carteira, etapas, mes);
+  assert.deepEqual(janeiro.abertos.map(item => item.publicId), ['recente']);
+  assert.equal(janeiro.totalEmAberto, 300);
+  assert.equal(carteiraClienteDoCiclo(carteira, etapas, '2026-12').totalEmAberto, 200);
 });
