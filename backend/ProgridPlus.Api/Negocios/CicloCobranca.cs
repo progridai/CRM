@@ -12,12 +12,16 @@ internal static class CicloCobranca
         JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
         """;
 
+    internal const string MesesImportadosSql = $"""
+        FROM crm.importacao_operacao o
+        WHERE {OperacaoMensalSql} AND o.tipo_operacao = 'IMPORTACAO'
+          AND EXISTS (SELECT 1 FROM crm.importacao_negocio i WHERE i.importacao_operacao_id = o.id)
+        """;
+
     // Um mês importado continua sendo o ciclo atual mesmo se sua carteira ficar vazia.
     internal const string AtualSql = $"""
         (SELECT MAX({PeriodoSql})
-         FROM crm.importacao_operacao o
-         WHERE {OperacaoMensalSql}
-           AND EXISTS (SELECT 1 FROM crm.importacao_negocio i WHERE i.importacao_operacao_id = o.id))
+         {MesesImportadosSql})
         """;
 
     internal static bool TentarLerMes(string? mes, out DateOnly? periodo)
@@ -44,10 +48,11 @@ internal static class CicloCobranca
     internal static string MesmoCiclo(string negocio, string origem) =>
         $"({PeriodoAtividade(negocio)} IS NOT DISTINCT FROM {PeriodoAtividade(origem)})";
 
-    internal static string NoPeriodo(string negocio, string periodo, bool aberto = true) => $"""
+    internal static string NoPeriodo(string negocio, string periodo, bool aberto = true, bool somenteImportacao = false) => $"""
         EXISTS (SELECT 1 {VinculosSql}
             WHERE {OperacaoMensalSql} AND i.negocio_id = {negocio}.id AND {PeriodoSql} = {periodo}
-            {(aberto ? "AND i.encerrado_por_operacao_id IS NULL" : "")})
+            {(aberto ? "AND i.encerrado_por_operacao_id IS NULL" : "")}
+            {(somenteImportacao ? "AND o.tipo_operacao = 'IMPORTACAO'" : "")})
         """;
 
     internal static string TemOutroPeriodo(string negocio, string periodo) => $"""

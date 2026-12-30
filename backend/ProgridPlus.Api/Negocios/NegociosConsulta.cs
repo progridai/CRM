@@ -83,9 +83,7 @@ public sealed class NegociosConsulta
 
     internal const string QueryMesesCobranca = $"""
         SELECT DISTINCT {PeriodoMesCobrancaSql}
-        FROM crm.importacao_operacao o
-        WHERE {ImportacaoMensalSql}
-          AND EXISTS (SELECT 1 FROM crm.importacao_negocio i WHERE i.importacao_operacao_id = o.id)
+        {CicloCobranca.MesesImportadosSql}
         ORDER BY 1 DESC;
         """;
 
@@ -473,7 +471,8 @@ public sealed class NegociosConsulta
             FROM crm.negocio n
             INNER JOIN crm.importacao_negocio i ON i.negocio_id = n.id
             INNER JOIN crm.importacao_operacao o ON o.id = i.importacao_operacao_id
-            WHERE n.public_id = @negocioPublicId AND o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
+            WHERE n.public_id = @negocioPublicId AND o.tipo_operacao = 'IMPORTACAO'
+                AND o.resultado = 'SUCESSO' AND o.ano_cobranca IS NOT NULL
             ORDER BY o.data_hora DESC, o.id DESC;
             """;
 

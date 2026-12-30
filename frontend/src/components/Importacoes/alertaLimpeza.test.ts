@@ -8,7 +8,7 @@ const analise = { revisao: 'r1', alertaLimpeza };
 test('o alerta e o checkbox identificam o mês, a quantidade e os valores em reais', () => {
   const textos = textosLimpeza('12/2026', alertaLimpeza, false);
   assert.equal(textos.titulo, 'Serão EXCLUÍDOS 3.605 negócios da cobrança 12/2026, com valor total de R$\u00a0712.345,67 (R$\u00a0654.321,09 em aberto).');
-  assert.equal(textos.aviso, 'Depois da limpeza, só os clientes da planilha ficarão no mês.');
+  assert.equal(textos.aviso, 'A planilha substituirá os vínculos importados do mês. Os cadastros manuais serão preservados.');
   assert.equal(textos.orientacao, 'Para mexer só nos clientes da planilha, use a opção Substituir.');
   assert.equal(textos.checkbox, 'Entendi que os negócios acima serão excluídos da cobrança 12/2026.');
   assert.match(textosLimpeza('12/2026', alertaLimpeza, true).aviso, /Os demais estipulantes manterão seus vínculos/);

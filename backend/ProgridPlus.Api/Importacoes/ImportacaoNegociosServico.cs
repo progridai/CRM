@@ -38,7 +38,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
             {CicloCobranca.TemOutroPeriodo("n", "@Periodo")} AS Compartilhado
         FROM crm.negocio n
         WHERE n.ativo AND n.deleted_at IS NULL AND n.cliente_id = ANY(@Clientes)
-          AND {CicloCobranca.NoPeriodo("n", "@Periodo", aberto: false)}
+          AND {CicloCobranca.NoPeriodo("n", "@Periodo", aberto: false, somenteImportacao: true)}
         ORDER BY n.id
         """;
 
@@ -51,7 +51,7 @@ public sealed partial class ImportacaoNegociosServico(IConfiguration configurati
         JOIN crm.negocio n ON n.id = i.negocio_id
         LEFT JOIN crm.negocio_etapa e ON e.id = n.etapa_id
         WHERE o.ano_cobranca = @Ano AND o.mes_cobranca = @Mes
-            AND o.resultado = 'SUCESSO' AND i.encerrado_por_operacao_id IS NULL
+            AND o.tipo_operacao = 'IMPORTACAO' AND o.resultado = 'SUCESSO' AND i.encerrado_por_operacao_id IS NULL
         ORDER BY i.importacao_operacao_id, i.negocio_id
         """;
 

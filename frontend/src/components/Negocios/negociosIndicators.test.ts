@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { NegocioDto } from '../../services/negociosService';
-import { carteiraClienteDoCiclo, computeIndicators, filterNegocios, manterOrigensDoRecorte, mesDoNegocio, parametrosCarteira, resolverFiltrosNegocios } from './negociosIndicators.ts';
+import { carteiraClienteDoCiclo, computeIndicators, filterNegocios, manterOrigensDoRecorte, mesDoNegocio, parametrosCarteira, resolverFiltrosNegocios, resolverMesCobranca } from './negociosIndicators.ts';
 
 const negocios = [
   { publicId: 'anterior', mesesCobranca: ['2026-12', '2026-11'], valor: 200, etapaCodigo: 'nova_posicao' },
@@ -19,6 +19,13 @@ test('envia o mês mais recente já no primeiro pedido da carteira', () => {
   assert.deepEqual(parametrosCarteira(resolverFiltrosNegocios([]).mesCobranca), { recorte: 'sem-mes' });
   assert.deepEqual(parametrosCarteira('Todos'), { recorte: 'todos' });
   assert.deepEqual(parametrosCarteira('Ocultos'), { incluirOcultos: true, recorte: 'ocultos' });
+});
+
+test('o cadastro manual usa o mês da carteira ou o último mês importado', () => {
+  assert.equal(resolverMesCobranca(catalogoMeses, '2026-12'), '2026-12');
+  assert.equal(resolverMesCobranca(catalogoMeses, 'Todos'), '2027-01');
+  assert.equal(resolverMesCobranca(catalogoMeses, 'Ocultos'), '2027-01');
+  assert.equal(resolverMesCobranca([], 'Todos'), undefined);
 });
 
 test('preserva Todos e meses escolhidos que continuam disponíveis', () => {

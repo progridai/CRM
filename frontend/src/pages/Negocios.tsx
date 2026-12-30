@@ -331,6 +331,9 @@ export const NegociosPage: React.FC = () => {
       <NovoNegocioModal
         isOpen={modalAberto}
         etapas={etapas}
+        mesesCobranca={catalogoMeses}
+        mesDoFiltro={mesCobranca}
+        erroMeses={erroMeses}
         onClose={() => setModalAberto(false)}
         onNegocioCriado={carregarDados}
       />

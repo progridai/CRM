@@ -9,8 +9,8 @@ export function textosLimpeza(periodo: string, alerta: Alerta, limitado: boolean
   return {
     titulo: `Serão EXCLUÍDOS ${alerta.negocios.toLocaleString('pt-BR')} negócios da cobrança ${periodo}, com valor total de ${total} (${aberto} em aberto).`,
     aviso: limitado
-      ? 'Depois da limpeza, só os clientes da planilha ficarão no mês para os estipulantes selecionados. Os demais estipulantes manterão seus vínculos.'
-      : 'Depois da limpeza, só os clientes da planilha ficarão no mês.',
+      ? 'A planilha substituirá os vínculos importados dos estipulantes selecionados. Os demais estipulantes manterão seus vínculos, e os cadastros manuais serão preservados.'
+      : 'A planilha substituirá os vínculos importados do mês. Os cadastros manuais serão preservados.',
     orientacao: 'Para mexer só nos clientes da planilha, use a opção Substituir.',
     checkbox: `Entendi que os negócios acima serão excluídos da cobrança ${periodo}.`,
   };

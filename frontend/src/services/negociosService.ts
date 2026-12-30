@@ -31,6 +31,7 @@ export interface CriarNegocioPayload {
   dataVencimento: string; // ISO date format YYYY-MM-DD
   competenciaMes: number;
   competenciaAno: number;
+  mesCobranca?: string;
   origem?: string;
   etapaPublicId: string;
   operadorId?: number;

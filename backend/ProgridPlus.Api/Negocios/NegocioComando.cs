@@ -169,11 +169,13 @@ public sealed partial class NegocioComando
         if (cmd.DataVencimento.Year is < 2000 or > 2100)
             throw new ArgumentException("Data de Vencimento inválida.", nameof(cmd.DataVencimento));
 
-        if (cmd.CompetenciaAno is < 2000 or > 2100)
-            throw new ArgumentException("Ano de Competência inválido.", nameof(cmd.CompetenciaAno));
+        if (!CicloCobranca.TentarLerMes(cmd.MesCobranca, out var mesCobranca) || mesCobranca is { Year: < 2000 or > 2100 })
+            throw new ArgumentException("Informe um mês de cobrança válido no formato AAAA-MM.");
 
-        if (cmd.CompetenciaMes is < 1 or > 12)
-            throw new ArgumentException("Mês de Competência inválido.", nameof(cmd.CompetenciaMes));
+        var competenciaAno = mesCobranca?.Year ?? cmd.CompetenciaAno;
+        var competenciaMes = mesCobranca?.Month ?? cmd.CompetenciaMes;
+        if (competenciaAno is < 2000 or > 2100 || competenciaMes is < 1 or > 12)
+            throw new ArgumentException("Competência inválida.");
 
         if (cmd.Origem is not null && cmd.Origem.Length > 150)
             throw new ArgumentException("Origem não pode exceder 150 caracteres.", nameof(cmd.Origem));
@@ -214,9 +216,17 @@ public sealed partial class NegocioComando
                 throw new InvalidOperationException(
                     $"Etapa não encontrada ou inativa: {cmd.EtapaPublicId}.");
 
+            if (mesCobranca is not null)
+            {
+                var mesImportado = await conn.QuerySingleAsync<bool>(new CommandDefinition($"""
+                    SELECT EXISTS (SELECT 1 {CicloCobranca.MesesImportadosSql}
+                        AND o.ano_cobranca = @competenciaAno AND o.mes_cobranca = @competenciaMes);
+                    """, new { competenciaAno, competenciaMes }, tx, cancellationToken: ct));
+                if (!mesImportado)
+                    throw new ArgumentException("Selecione um mês de cobrança que já tenha sido importado.");
+            }
+
             // ── 3. Inserir negócio ─────────────────────────────────────────────
-            var competenciaMes = cmd.CompetenciaMes;
-            var competenciaAno = cmd.CompetenciaAno;
             var competenciaInt = competenciaAno * 100 + competenciaMes;
 
             var negocioRow = await conn.QuerySingleAsync<NegocioRow>(
@@ -252,6 +262,22 @@ public sealed partial class NegocioComando
                     },
                     transaction: tx,
                     cancellationToken: ct));
+
+            if (mesCobranca is not null)
+                await conn.ExecuteAsync(new CommandDefinition("""
+                    WITH cadastro AS (
+                        INSERT INTO crm.importacao_operacao (
+                            tipo_operacao, mes_cobranca, ano_cobranca, usuario_id,
+                            quantidade_registros, quantidade_inseridos, valor_total, resultado, mensagem
+                        )
+                        VALUES ('CADASTRO_MANUAL', @competenciaMes, @competenciaAno, @usuarioLogadoId,
+                            1, 1, @Valor, 'SUCESSO', 'Negócio criado manualmente.')
+                        RETURNING id
+                    )
+                    INSERT INTO crm.importacao_negocio (importacao_operacao_id, negocio_id, aba, linha)
+                    SELECT id, @NegocioId, 'Cadastro manual', 1 FROM cadastro;
+                    """, new { competenciaMes, competenciaAno, usuarioLogadoId, cmd.Valor, NegocioId = negocioRow.Id },
+                    tx, cancellationToken: ct));
 
             await tx.CommitAsync(ct);
 

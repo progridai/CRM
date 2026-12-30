@@ -1291,10 +1291,13 @@ public sealed class EtiquetasNegocioPostgresTests
                     ADD PRIMARY KEY (importacao_operacao_id, negocio_id);
                 DROP TABLE crm.importacao_operacao;
                 CREATE TABLE crm.importacao_operacao (
-                    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tipo_operacao text, ano_cobranca int, mes_cobranca int,
+                    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, tipo_operacao text NOT NULL DEFAULT 'IMPORTACAO',
+                    ano_cobranca int, mes_cobranca int, competencia_legado_mes int, competencia_legado_ano int,
                     resultado text, nome_arquivo text, usuario_id bigint, usuario_nome text, quantidade_registros int,
                     quantidade_inseridos int, quantidade_vinculados int, quantidade_excluidos int, valor_total numeric,
-                    mensagem text, dados_adicionais jsonb
+                    mensagem text, dados_adicionais jsonb,
+                    CONSTRAINT chk_importacao_operacao_tipo CHECK (tipo_operacao IN ('IMPORTACAO', 'EXCLUSAO_COMPETENCIA')),
+                    CONSTRAINT chk_importacao_operacao_periodo CHECK (tipo_operacao = 'IMPORTACAO')
                 );
                 CREATE TABLE crm.importacao_pendencia_lote (
                     ano_cobranca int, mes_cobranca int, status text, operacao_resolucao_id bigint,
@@ -1315,6 +1318,9 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Contains(migrationFechamento, await contexto.Database.GetPendingMigrationsAsync());
             await contexto.Database.MigrateAsync(migrationFechamento);
             Assert.Contains(migrationFechamento, await contexto.Database.GetAppliedMigrationsAsync());
+            const string migrationManual = "20261230120000_PermitirVinculoCobrancaManual";
+            await contexto.Database.MigrateAsync(migrationManual);
+            Assert.Contains(migrationManual, await contexto.Database.GetAppliedMigrationsAsync());
             var config = new ConfigurationBuilder().AddInMemoryCollection(
                 new Dictionary<string, string?> { ["ConnectionStrings:DefaultConnection"] = opcoes.ConnectionString }).Build();
             await executar(db, config);
@@ -1324,6 +1330,142 @@ public sealed class EtiquetasNegocioPostgresTests
             await db.ExecuteAsync("DROP SCHEMA crm, core, cadastro, seguranca CASCADE;");
         }
     }
+
+    [EtiquetasPostgresLocalFact]
+    public Task CadastroManualVinculaAoMesImportadoEPreservaVinculoNaLimpeza() =>
+        ComBancoImportacaoAsync(async (db, config) =>
+        {
+            var comando = new NegocioComando(config, NullLogger<NegocioComando>.Instance);
+            var consulta = new NegociosConsulta(config);
+            var operacoes = new ImportacaoOperacoesServico(config);
+            var importacoes = new ImportacaoNegociosServico(config);
+            var cliente = await db.QuerySingleAsync<Guid>("SELECT public_id FROM cadastro.cliente WHERE id = 1");
+            var etapa = await db.QuerySingleAsync<Guid>("SELECT public_id FROM crm.negocio_etapa WHERE id = 1");
+            var pedido = new CriarNegocioCommand(cliente, 80m, "REF-01", new DateTime(2026, 12, 20),
+                12, 2026, "Carteira", etapa, null, null);
+
+            var semMes = await comando.CriarAsync(pedido, 1);
+            Assert.Empty(Assert.Single(await consulta.ListarNegociosAsync(), n => n.PublicId == semMes.PublicId).MesesCobranca);
+
+            await db.ExecuteAsync("""
+                INSERT INTO crm.negocio (cliente_id, origem, valor, competencia_mes, competencia_ano)
+                VALUES (1, 'Carteira', 150, 12, 2026), (1, 'Carteira', 30, 11, 2026);
+                INSERT INTO crm.importacao_operacao (ano_cobranca, mes_cobranca, resultado)
+                VALUES (2026, 12, 'SUCESSO'), (2026, 11, 'SUCESSO');
+                INSERT INTO crm.importacao_negocio (importacao_operacao_id, negocio_id, aba, linha)
+                SELECT 1, id, 'Planilha', 1 FROM crm.negocio WHERE valor = 150
+                UNION ALL
+                SELECT 2, id, 'Planilha', 1 FROM crm.negocio WHERE valor = 30;
+                INSERT INTO crm.fechamento_mes_cobranca (periodo, fechado_por_usuario_id, fechado_por_nome, importacao_operacao_id)
+                VALUES (202611, 1, 'Teste', 1);
+                """);
+            await Assert.ThrowsAsync<ArgumentException>(() => comando.CriarAsync(pedido with { MesCobranca = "2027-01" }, 1));
+            var novo = await comando.CriarAsync(pedido with { MesCobranca = "2026-12", CompetenciaMes = 10 }, 1);
+            Assert.Equal(12, novo.CompetenciaMes);
+            var anterior = await comando.CriarAsync(pedido with { MesCobranca = "2026-11" }, 1);
+            Assert.Equal(11, anterior.CompetenciaMes);
+            Assert.Contains(await consulta.ListarNegociosAsync(new DateOnly(2026, 11, 1)), n => n.PublicId == anterior.PublicId);
+            var lista = await consulta.ListarNegociosAsync(new DateOnly(2026, 12, 1));
+            Assert.Equal(new[] { "2026-12" }, Assert.Single(lista, n => n.PublicId == novo.PublicId).MesesCobranca);
+            Assert.Equal(230m, (await operacoes.ConsultarMesCobrancaAsync(2026, 12)).ValorTotal);
+
+            var linha = new ImportacaoLinhaOriginal("Carteira", "REF-02", "Cliente fictício", "52998224725",
+                "12/2026", "", "", "50", "", "");
+            var bytes = PlanilhaPendenciasXlsx.Gerar([new ImportacaoPendenciaLinha(linha, "")]);
+            using var arquivoAnalise = new MemoryStream(bytes);
+            const string clientes = """["1"]""";
+            var analise = await importacoes.AnalisarAsync(arquivoAnalise, "carteira.xlsx", 12, 2026, "limpar", [1],
+                clientes, null, null, null, true, default);
+            Assert.Equal(1, analise.VinculosEncerrados);
+            Assert.Equal(150m, analise.AlertaLimpeza!.ValorTotal);
+            using var arquivoImportacao = new MemoryStream(bytes);
+            await importacoes.ImportarAsync(arquivoImportacao, "carteira.xlsx", 12, 2026, "limpar", [1], clientes, analise.Revisao,
+                """{"CARTEIRA":"2026-12-31"}""", null, null, null, true, 1, "Teste", default, revisaoLimpezaAceita: analise.Revisao);
+
+            lista = await consulta.ListarNegociosAsync(new DateOnly(2026, 12, 1));
+            Assert.Contains(lista, n => n.PublicId == novo.PublicId && !n.Oculto);
+            Assert.Equal(130m, (await operacoes.ConsultarMesCobrancaAsync(2026, 12)).ValorTotal);
+            Assert.Equal(1L, await db.QuerySingleAsync<long>("""
+                SELECT COUNT(*) FROM crm.importacao_operacao o
+                JOIN crm.importacao_negocio i ON i.importacao_operacao_id = o.id
+                JOIN crm.negocio n ON n.id = i.negocio_id
+                WHERE n.public_id = @PublicId AND o.tipo_operacao = 'CADASTRO_MANUAL' AND i.encerrado_por_operacao_id IS NULL;
+                """, new { novo.PublicId }));
+
+            // Mesmo uma operação manual fora do catálogo não pode avançar o ciclo da importação.
+            await db.ExecuteAsync("UPDATE crm.importacao_operacao SET ano_cobranca = 2028 WHERE tipo_operacao = 'CADASTRO_MANUAL';");
+            Assert.Equal(new[] { "2026-12", "2026-11" }, await consulta.ListarMesesCobrancaAsync());
+            using var arquivoVirada = new MemoryStream(bytes);
+            var virada = await importacoes.AnalisarAsync(arquivoVirada, "carteira.xlsx", 1, 2027, "adicionar", [1],
+                clientes, null, null, null, true, default);
+            Assert.Equal("2026-12", virada.MesAFechar);
+        });
+
+    [EtiquetasPostgresLocalFact]
+    public Task BackfillVinculaSomenteCadastrosManuaisVisiveisAoMesDaCompetencia() =>
+        ComBancoImportacaoAsync(async (db, config) =>
+        {
+            await db.ExecuteAsync("""
+                INSERT INTO crm.importacao_operacao (ano_cobranca, mes_cobranca, resultado)
+                VALUES (2026, 12, 'SUCESSO'), (2027, 1, 'SUCESSO');
+
+                INSERT INTO crm.negocio (referencia, origem, valor, competencia_mes, competencia_ano)
+                VALUES ('manual-dezembro', 'Origem personalizada', 120, 12, 2026),
+                       ('manual-janeiro', 'Manual', 60, 1, 2027),
+                       ('manual-sem-mes-importado', 'Manual', 70, 11, 2026),
+                       ('oculto-manual', 'Manual', 80, 12, 2026),
+                       ('excluido', 'Manual', 90, 12, 2026),
+                       ('inativo', 'Manual', 100, 12, 2026),
+                       ('vinculo-encerrado', 'Manual', 110, 12, 2026),
+                       ('com-importacao-no-historico', 'Manual', 130, 12, 2026),
+                       ('sem-historico-de-criacao', 'Manual', 140, 12, 2026),
+                       ('importado-dezembro', 'Carteira', 150, 12, 2026),
+                       ('importado-janeiro', 'Carteira', 200, 1, 2027);
+                UPDATE crm.negocio SET ocultado_manualmente = true, ocultado_em = now(), ocultado_por = 1
+                WHERE referencia = 'oculto-manual';
+                UPDATE crm.negocio SET deleted_at = now() WHERE referencia = 'excluido';
+                UPDATE crm.negocio SET ativo = false WHERE referencia = 'inativo';
+
+                INSERT INTO crm.negocio_historico (negocio_id, tipo_evento)
+                SELECT id, CASE WHEN referencia LIKE 'importado-%' THEN 'importado' ELSE 'criado' END
+                FROM crm.negocio
+                WHERE referencia <> 'sem-historico-de-criacao';
+                INSERT INTO crm.negocio_historico (negocio_id, tipo_evento)
+                SELECT id, 'importado' FROM crm.negocio WHERE referencia = 'com-importacao-no-historico';
+
+                INSERT INTO crm.importacao_negocio (importacao_operacao_id, negocio_id, aba, linha, encerrado_por_operacao_id)
+                SELECT CASE WHEN referencia = 'importado-janeiro' THEN 2 ELSE 1 END, id, 'Planilha', 1,
+                       CASE WHEN referencia = 'vinculo-encerrado' THEN 2 END
+                FROM crm.negocio WHERE referencia IN ('importado-dezembro', 'importado-janeiro', 'vinculo-encerrado');
+                """);
+
+            var consulta = new NegociosConsulta(config);
+            var dezembro = new DateOnly(2026, 12, 1);
+            Assert.Equal("importado-dezembro", Assert.Single(await consulta.ListarNegociosAsync(dezembro)).Referencia);
+
+            var contextoOpcoes = new DbContextOptionsBuilder<CrmDbContext>()
+                .UseNpgsql(db.ConnectionString, pg => pg.MigrationsHistoryTable("__efmigrationshistory", "crm"))
+                .Options;
+            await using var contexto = new CrmDbContext(contextoOpcoes);
+            const string migration = "20261230123000_VincularCadastrosManuaisLegados";
+            await contexto.Database.MigrateAsync(migration);
+            Assert.Contains(migration, await contexto.Database.GetAppliedMigrationsAsync());
+            await ExecutarOperacoesAsync(db, new VincularCadastrosManuaisLegados().UpOperations);
+
+            var carteiraDezembro = await consulta.ListarNegociosAsync(dezembro);
+            Assert.Equal(new[] { "importado-dezembro", "manual-dezembro" }, carteiraDezembro.Select(n => n.Referencia).Order());
+            Assert.Equal(270m, carteiraDezembro.Sum(n => n.Valor));
+            var carteiraAtual = await consulta.ListarNegociosAsync();
+            Assert.Equal(new[] { "importado-janeiro", "manual-janeiro" }, carteiraAtual.Select(n => n.Referencia).Order());
+            Assert.Equal(2L, await db.QuerySingleAsync<long>("SELECT COUNT(*) FROM crm.importacao_operacao WHERE tipo_operacao = 'CADASTRO_MANUAL';"));
+            Assert.Equal(5L, await db.QuerySingleAsync<long>("SELECT COUNT(*) FROM crm.importacao_negocio;"));
+            Assert.Equal(new[] { "oculto-manual", "vinculo-encerrado" },
+                (await consulta.ListarNegociosAsync(recorte: "ocultos")).Select(n => n.Referencia).Order());
+            Assert.Contains(await consulta.ListarNegociosAsync(recorte: "sem-mes"), n => n.Referencia == "manual-sem-mes-importado");
+
+            await contexto.Database.MigrateAsync("20261230120000_PermitirVinculoCobrancaManual");
+            Assert.Equal(3L, await db.QuerySingleAsync<long>("SELECT COUNT(*) FROM crm.importacao_negocio;"));
+        });
 
     [EtiquetasPostgresLocalFact]
     public Task DesempenhoPorUsuarioEResumoUsamOMesDeCobranca() =>
@@ -1778,7 +1920,9 @@ public sealed class EtiquetasNegocioPostgresTests
             ativo bool DEFAULT true, deleted_at timestamptz, updated_at timestamptz, created_at timestamptz DEFAULT now()
         );
         INSERT INTO crm.negocio (id) VALUES (1), (2);
-        CREATE TABLE crm.importacao_operacao (id bigint PRIMARY KEY, ano_cobranca int, mes_cobranca int, resultado text);
+        CREATE TABLE crm.importacao_operacao (
+            id bigint PRIMARY KEY, ano_cobranca int, mes_cobranca int, resultado text, tipo_operacao text DEFAULT 'IMPORTACAO'
+        );
         CREATE TABLE crm.importacao_negocio (negocio_id bigint, importacao_operacao_id bigint, encerrado_por_operacao_id bigint);
         CREATE TABLE crm.atividade (
             id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, public_id uuid DEFAULT gen_random_uuid(),

@@ -40,7 +40,7 @@ const modos = {
   pendencias: { nome: 'Importação de pendências', descricao: 'Importa a planilha corrigida de um lote aberto, preservando os vínculos do mês.' },
 } satisfies Record<ModoImportacao, { nome: string; descricao: string }>;
 
-const avisoMesInteiro = 'Estipulantes que não estão na planilha ficarão em Ocultos se seus negócios não tiverem vínculo ativo em outro mês. O histórico e as atividades serão preservados.';
+const avisoMesInteiro = 'Negócios de estipulantes ausentes na planilha ficarão em Ocultos se todos os seus vínculos forem encerrados. Os cadastros manuais, o histórico e as atividades serão preservados.';
 
 const mensagemSelecaoParcial = 'Substituir e Limpar encerram vínculos do mês que ficam fora da carga. ' +
   'Uma seleção parcial poderia encerrar negócios de clientes apenas desmarcados. Para testar poucos clientes, use Adicionar. ' +
