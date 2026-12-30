@@ -15,7 +15,11 @@ export function ErroRequisicaoAviso({ erro }: { erro: ErroRequisicao }) {
     ['Data e hora (Brasília)', formatarDataHoraSaoPaulo(erro.horario)],
   ];
   if (erro.codigo) detalhes.push(['Código da requisição', erro.codigo]);
+  if (erro.tipoExcecao) detalhes.push(['Tipo da exceção', erro.tipoExcecao]);
+  if (erro.mensagemExcecao) detalhes.push(['Mensagem da exceção', erro.mensagemExcecao]);
+  if (erro.pontoFalha) detalhes.push(['Ponto da falha', erro.pontoFalha]);
   const textoCopiavel = detalhes.map(([rotulo, valor]) => `${rotulo}\n${valor}`);
+  if (erro.stackTrace) textoCopiavel.push(`Stack trace\n${erro.stackTrace}`);
   if (erro.detalhesIntegracao) textoCopiavel.push(`Integração externa\n${erro.detalhesIntegracao}`);
 
   async function copiar() {
@@ -39,7 +43,7 @@ export function ErroRequisicaoAviso({ erro }: { erro: ErroRequisicao }) {
         </p>
         <dialog ref={dialogo} aria-labelledby={id}
           onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
-          className="m-auto w-[calc(100%-2rem)] max-h-[90vh] max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-900 shadow-xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+          className={`m-auto w-[calc(100%-2rem)] max-h-[90vh] ${erro.stackTrace ? 'max-w-4xl' : 'max-w-lg'} overflow-y-auto rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-900 shadow-xl backdrop:bg-slate-950/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100`}>
           <h2 id={id} className="text-base font-semibold">Detalhes do erro</h2>
           <dl className="my-4 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 gap-y-2 text-xs">
             {detalhes.map(([rotulo, valor]) => (
@@ -49,6 +53,14 @@ export function ErroRequisicaoAviso({ erro }: { erro: ErroRequisicao }) {
               </div>
             ))}
           </dl>
+          {erro.stackTrace && (
+            <section className="mb-4">
+              <h3 className="mb-2 text-xs font-semibold">Stack trace</h3>
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-slate-100 p-3 text-xs dark:bg-slate-800">
+                {erro.stackTrace}
+              </pre>
+            </section>
+          )}
           {erro.detalhesIntegracao && (
             <section className="mb-4">
               <h3 className="mb-2 text-xs font-semibold">Integração externa</h3>

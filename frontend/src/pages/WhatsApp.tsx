@@ -77,7 +77,7 @@ export const WhatsAppPage: React.FC = () => {
       }
 
       setMesCobranca(mes);
-      const dados = await obter(listarNegocios(signal, mes), 'carregar os negócios do WhatsApp', endpointNegocios);
+      const dados = await obter(listarNegocios(signal, undefined, { recorte: 'whatsapp' }), 'carregar os negócios do WhatsApp', endpointNegocios);
       if (!signal.aborted && dados) setNegocios(dados);
     }
 
@@ -124,6 +124,7 @@ export const WhatsAppPage: React.FC = () => {
   }, [carregar, carregarAcesso]);
 
   const selecao = useSelecaoNegociosDisparo(negocios, etapas, {
+    recorte: 'whatsapp',
     mesCobranca,
     mesesCobranca: mesesCobranca ?? [],
     onChange: (mes) => {

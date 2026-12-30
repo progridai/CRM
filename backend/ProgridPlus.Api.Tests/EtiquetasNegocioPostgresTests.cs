@@ -1802,6 +1802,90 @@ public sealed class EtiquetasNegocioPostgresTests
             Assert.Equal(0L, await db.ExecuteScalarAsync<long>("SELECT count(*) FROM crm.importacao_negocio WHERE encerrado_por_operacao_id IS NOT NULL;"));
         });
 
+    [EtiquetasPostgresLocalFact]
+    public Task DisparoMistoGravaExcluidoSemFkEEnviaSomenteOApto() =>
+        ComBancoImportacaoAsync(async (db, _) =>
+        {
+            var options = new DbContextOptionsBuilder<CrmDbContext>().UseNpgsql(db.ConnectionString).Options;
+            await using var contexto = new CrmDbContext(options);
+            var gerador = contexto.GetService<IMigrationsSqlGenerator>();
+            foreach (var migration in new Migration[]
+            {
+                new CriarIntegracaoWhatsApp(), new AdicionarDiagnosticoDisparoWhatsApp(),
+                new AjustarVariaveisTemplateWhatsApp(), new CriarCatalogoTemplatesWhatsApp(),
+                new AddWhatsAppTemplateVariavelMapeamento(), new SincronizarCatalogoSisnetsul(),
+                new CriarSisnetsulWebhookEvento(), new ProcessarWebhookSisnetsul(), new RegistrarRespostaWhatsApp()
+            })
+            {
+                await using var tx = await db.BeginTransactionAsync();
+                foreach (var comando in gerador.Generate(migration.UpOperations))
+                    await db.ExecuteAsync(comando.CommandText, transaction: tx);
+                await tx.CommitAsync();
+            }
+
+            await db.ExecuteAsync("""
+                INSERT INTO crm.negocio_etapa(id, classificacao, codigo) VALUES (3, 'aberta', 'contato_em_andamento');
+                INSERT INTO core.pessoa_contato VALUES (1, 1, 'CELULAR', true, true, '51900000001');
+                INSERT INTO crm.sisnetsul_fila VALUES (1, 'Cobrança', '{}', false, true);
+                INSERT INTO crm.sisnetsul_agente VALUES (1, 'Agente Teste', ARRAY['Cobrança'], true);
+                INSERT INTO crm.sisnetsul_operador VALUES (1, 1, 'Agente Teste', 1);
+                INSERT INTO crm.negocio (origem) VALUES ('Carteira'), ('Carteira');
+                INSERT INTO crm.importacao_operacao (ano_cobranca, mes_cobranca, resultado) VALUES
+                    (2026, 12, 'SUCESSO'), (2027, 1, 'SUCESSO');
+                INSERT INTO crm.importacao_negocio VALUES (1,2,NULL,'A',1), (2,1,NULL,'A',2), (2,2,NULL,'A',2);
+                UPDATE crm.whatsapp_template SET origem = 'csv', corpo = 'Aviso de teste.', variaveis = '[]';
+                UPDATE crm.integracao SET base_url = 'https://sisnetsul.example.invalid';
+                """);
+            var ids = (await db.QueryAsync<Guid>("SELECT public_id FROM crm.negocio ORDER BY id")).ToArray();
+            var mock = new SisnetsulSimulada();
+            await using var app = await IniciarAsync(db.ConnectionString, mock);
+            using var client = CriarCliente(app, "operadora");
+            var carteira = await client.GetFromJsonAsync<NegocioListaDto[]>("/api/negocios?mesCobranca=2027-01");
+            Assert.Equal(2, carteira!.Length);
+            foreach (var filtro in new[] { "", "&estipulantes=Carteira" })
+            {
+                var disponiveis = await client.GetFromJsonAsync<NegocioListaDto[]>("/api/negocios?recorte=whatsapp" + filtro);
+                Assert.Equal(ids[0], Assert.Single(disponiveis!).PublicId);
+            }
+
+            const string url = "/api/whatsapp/disparos";
+            var misto = new CriarDisparoWhatsAppRequest("Seleção fictícia", ids, "massa", Estipulantes: []);
+            using var previa = await client.PostAsJsonAsync(url + "/preview", misto);
+            previa.EnsureSuccessStatusCode();
+            var dados = Assert.IsType<WhatsAppPreviewDto>(await previa.Content.ReadFromJsonAsync<WhatsAppPreviewDto>());
+            Assert.Equal((2, 1, 1), (dados.Selecionados, dados.Aptos, dados.Excluidos));
+            Assert.Equal(ids[1], Assert.Single(dados.ItensExcluidos).NegocioPublicId);
+            using var semAptos = await client.PostAsJsonAsync(url, misto with { NegocioIds = [ids[1]] });
+            Assert.Equal(HttpStatusCode.BadRequest, semAptos.StatusCode);
+            Assert.Equal(0, mock.Chamadas);
+
+            using var envio = await client.PostAsJsonAsync(url, misto);
+            Assert.Equal(HttpStatusCode.Created, envio.StatusCode);
+            Assert.Equal(1, mock.Chamadas);
+            Assert.Equal(1, await db.ExecuteScalarAsync<int>("""
+                SELECT count(*)::int FROM crm.whatsapp_disparo_destinatario
+                WHERE status = 'ignorado' AND negocio_id IS NULL;
+                """));
+            Assert.Equal(2, await db.ExecuteScalarAsync<int>("SELECT count(*)::int FROM crm.whatsapp_disparo_destinatario"));
+            Assert.Equal(1L, await db.QuerySingleAsync<long>("SELECT negocio_id FROM crm.atividade"));
+            Assert.Equal(3L, await db.QuerySingleAsync<long>("SELECT etapa_id FROM crm.negocio WHERE id = 1"));
+            Assert.Equal(1L, await db.QuerySingleAsync<long>("SELECT etapa_id FROM crm.negocio WHERE id = 2"));
+        });
+
+    private sealed class SisnetsulSimulada : HttpMessageHandler
+    {
+        public int Chamadas { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage pedido, CancellationToken ct)
+        {
+            Chamadas++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"success":true,"campanhaId":123}"""),
+            });
+        }
+    }
+
     private sealed class BloquearRede : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
@@ -1830,11 +1914,12 @@ public sealed class EtiquetasNegocioPostgresTests
         return client;
     }
 
-    private static async Task<WebApplication> IniciarAsync(string conexao)
+    private static async Task<WebApplication> IniciarAsync(string conexao, HttpMessageHandler? sisnetsul = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
         builder.Configuration["ConnectionStrings:DefaultConnection"] = conexao;
+        if (sisnetsul is not null) builder.Configuration["Integracoes:Sisnetsul:ApiKey"] = "simulacao";
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<EtiquetasNegocioServico>();
         builder.Services.AddScoped<ContatosConsulta>();
@@ -1857,7 +1942,7 @@ public sealed class EtiquetasNegocioPostgresTests
         builder.Services.AddSingleton<SisnetsulProcessadorWebhook>();
         builder.Services.AddDbContext<CrmDbContext>(opcoes => opcoes.UseNpgsql(conexao));
         builder.Services.AddHttpClient<ComteleClient>().ConfigurePrimaryHttpMessageHandler(() => new BloquearRede());
-        builder.Services.AddHttpClient<SisnetsulWhatsAppClient>().ConfigurePrimaryHttpMessageHandler(() => new BloquearRede());
+        builder.Services.AddHttpClient<SisnetsulWhatsAppClient>().ConfigurePrimaryHttpMessageHandler(() => sisnetsul ?? new BloquearRede());
         builder.Services.AddControllers().AddApplicationPart(typeof(EtiquetasNegocioController).Assembly);
         builder.Services.AddAuthentication("teste")
             .AddScheme<AuthenticationSchemeOptions, AuthTeste>("teste", _ => { });

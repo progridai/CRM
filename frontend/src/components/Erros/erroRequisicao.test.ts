@@ -25,6 +25,24 @@ test('extrai título, detalhe, status e traceId de ProblemDetails', () => {
   assert.ok(Number.isFinite(Date.parse(erro.horario)));
 });
 
+test('preserva o diagnóstico completo do servidor para um 500, sem truncar o stack trace', () => {
+  const mensagemExcecao = 'Cliente Maria, negócio 42. '.repeat(100);
+  const stackTrace = 'at Servico.Registrar() in Servico.cs:line 44\n'.repeat(200);
+  const data = {
+    tipoExcecao: 'Npgsql.PostgresException', mensagemExcecao, stackTrace,
+    pontoFalha: 'Servico.Registrar() in Servico.cs:line 44',
+    rota: '/api/whatsapp/disparos', horario: '2026-12-30T12:36:09Z',
+  };
+  const falha = Object.assign(new AxiosError('Falha'), { response: { status: 500, data } });
+  const erro = detalharErroRequisicao(falha, 'Falhou.', '/api/whatsapp', 'POST');
+  assert.equal(erro.mensagemExcecao, mensagemExcecao);
+  assert.equal(erro.stackTrace, stackTrace);
+  assert.equal(erro.tipoExcecao, data.tipoExcecao);
+  assert.equal(erro.pontoFalha, data.pontoFalha);
+  assert.equal(erro.endpoint, data.rota);
+  assert.equal(erro.horario, data.horario);
+});
+
 test('omite credenciais, cabeçalhos e o conteúdo bruto da requisição', () => {
   const falha = Object.assign(new AxiosError('Erro interno fictício'), {
     config: { headers: { Authorization: 'Bearer segredo-do-cabecalho' } },

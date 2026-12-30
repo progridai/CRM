@@ -4,19 +4,34 @@ using Npgsql;
 
 namespace ProgridPlus.Api.Infraestrutura;
 
-internal sealed class ErrosApi(ILogger<ErrosApi> logger) : IExceptionHandler
+internal sealed class ErrosApi(ILogger<ErrosApi> logger, IConfiguration configuracao) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext contexto, Exception excecao, CancellationToken ct)
     {
         if (contexto.Response.HasStarted || ct.IsCancellationRequested) return false;
 
         var (status, titulo, detalhe) = Classificar(contexto.Request.Path, excecao);
-        var rota = (contexto.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText;
+        var endpoint = contexto.Features.Get<IExceptionHandlerFeature>()?.Endpoint ?? contexto.GetEndpoint();
+        var rota = (endpoint as RouteEndpoint)?.RoutePattern.RawText;
         logger.LogError(new ExcecaoApiParaLog(excecao),
             "Falha na API. Rota {Rota}, HTTP {Status}, tipo {Tipo}, SQLSTATE {SqlState}, traceId {TraceId}.",
             rota, status, excecao.GetType().Name,
             (excecao as PostgresException)?.SqlState, contexto.TraceIdentifier);
-        await ResponderAsync(contexto, status, titulo, detalhe);
+        var extensoes = new Dictionary<string, object?> { ["traceId"] = contexto.TraceIdentifier };
+        if (status == StatusCodes.Status500InternalServerError)
+        {
+            var filtro = new CredenciaisDiagnostico(configuracao, contexto.Request);
+            var pilha = excecao.StackTrace;
+            extensoes["rota"] = filtro.Limpar(contexto.Request.Path.Value ?? "");
+            extensoes["horario"] = DateTimeOffset.UtcNow;
+            extensoes["tipoExcecao"] = excecao.GetType().FullName;
+            extensoes["mensagemExcecao"] = filtro.Limpar(excecao.Message);
+            extensoes["pontoFalha"] = filtro.Limpar(pilha?.Split('\n', 2)[0].Trim()
+                ?? $"{excecao.TargetSite?.DeclaringType?.FullName}.{excecao.TargetSite?.Name}");
+            // ToString inclui as exceções internas, suas pilhas e os dados adicionais do PostgreSQL.
+            extensoes["stackTrace"] = filtro.Limpar(excecao.ToString());
+        }
+        await ResponderAsync(contexto, status, titulo, detalhe, extensoes);
         return true;
     }
 
@@ -34,9 +49,10 @@ internal sealed class ErrosApi(ILogger<ErrosApi> logger) : IExceptionHandler
         return ResponderAsync(contexto, status, titulo, null);
     }
 
-    private static Task ResponderAsync(HttpContext contexto, int status, string titulo, string? detalhe) =>
+    private static Task ResponderAsync(HttpContext contexto, int status, string titulo, string? detalhe,
+        Dictionary<string, object?>? extensoes = null) =>
         Results.Problem(statusCode: status, title: titulo, detail: detalhe,
-            extensions: new Dictionary<string, object?> { ["traceId"] = contexto.TraceIdentifier })
+            extensions: extensoes ?? new Dictionary<string, object?> { ["traceId"] = contexto.TraceIdentifier })
             .ExecuteAsync(contexto);
 
     private static (int Status, string Titulo, string? Detalhe) Classificar(PathString rota, Exception excecao)

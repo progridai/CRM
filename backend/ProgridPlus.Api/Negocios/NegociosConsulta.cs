@@ -259,6 +259,10 @@ public sealed class NegociosConsulta
         ORDER BY n.created_at DESC;
         """;
 
+    internal static readonly string FiltroDisparoWhatsAppSql =
+        $"NOT n.ocultado_manualmente AND {CicloCobranca.Operavel("n")}";
+    private static readonly string QueryNegociosWhatsApp = QueryNegocios(
+        CtesDoRecorte($"AND {FiltroDisparoWhatsAppSql} {FiltroEstipulantes.Sql}"), contarCiclos: true);
     private static readonly string QueryNegociosPorMes = QueryNegocios(CtesDoRecorte($"{FiltroMesCobrancaSql} {FiltroEstipulantes.Sql}"), contarCiclos: true);
     private static readonly string QueryNegociosOcultos = QueryNegocios(CtesDoRecorte($"AND {NegocioOcultoSql} {FiltroEstipulantes.Sql}"));
     private static readonly string QueryNegociosSemMes = QueryNegocios(CtesDoRecorte($"{FiltroSemMesSql} {FiltroEstipulantes.Sql}"));
@@ -323,6 +327,7 @@ public sealed class NegociosConsulta
 
         var sql = recorte switch
         {
+            "whatsapp" => QueryNegociosWhatsApp,
             "ocultos" => QueryNegociosOcultos,
             "sem-mes" => QueryNegociosSemMes,
             "todos" => incluirOcultos ? QueryTodosNegocios : QueryNegociosVisiveis,

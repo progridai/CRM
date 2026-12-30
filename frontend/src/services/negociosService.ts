@@ -107,7 +107,7 @@ export async function listarMesesCobrancaNegocios(signal?: AbortSignal): Promise
 }
 
 export async function listarNegocios(
-  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean; recorte?: 'ocultos' | 'sem-mes' | 'todos'; estipulantes?: string[] },
+  signal?: AbortSignal, mesCobranca?: string, opcoes?: { incluirOcultos?: boolean; recorte?: 'ocultos' | 'sem-mes' | 'todos' | 'whatsapp'; estipulantes?: string[] },
 ): Promise<NegocioDto[]> {
   const { data } = await api.get<NegocioDto[]>('/api/negocios', {
     signal,

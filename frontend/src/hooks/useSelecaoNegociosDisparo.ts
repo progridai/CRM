@@ -3,6 +3,7 @@ import { agruparNegociosDisparo, negociosDisponiveisParaDisparo } from '../compo
 import { listarNegocios, type EtapaDto, type NegocioDto } from '../services/negociosService';
 
 interface FiltroMesServidor {
+  recorte?: 'whatsapp';
   mesCobranca: string;
   mesesCobranca: string[];
   onChange: (mes: string) => void;
@@ -17,14 +18,16 @@ export function useSelecaoNegociosDisparo(dados: NegocioDto[], etapas: EtapaDto[
   const [recorte, setRecorte] = useState<{
     base: NegocioDto[]; mes: string; selecao: string[]; negocios?: NegocioDto[];
   }>();
-  const { mesCobranca } = filtroMesServidor;
+  const { mesCobranca, recorte: recorteServidor } = filtroMesServidor;
 
   useEffect(() => {
     if (!estipulantesSelecionados.length || !dados.length) return;
     const controller = new AbortController();
     const { signal } = controller;
     const pedido = { base: dados, mes: mesCobranca, selecao: estipulantesSelecionados };
-    listarNegocios(signal, mesCobranca, { estipulantes: estipulantesSelecionados }).then(
+    listarNegocios(signal, recorteServidor ? undefined : mesCobranca, {
+      recorte: recorteServidor, estipulantes: estipulantesSelecionados,
+    }).then(
       (lista) => {
         if (!signal.aborted) setRecorte({ ...pedido, negocios: negociosDisponiveisParaDisparo(lista) });
       },
@@ -33,7 +36,7 @@ export function useSelecaoNegociosDisparo(dados: NegocioDto[], etapas: EtapaDto[
       },
     );
     return () => controller.abort();
-  }, [dados, mesCobranca, estipulantesSelecionados]);
+  }, [dados, mesCobranca, recorteServidor, estipulantesSelecionados]);
 
   const negocios = useMemo(() => negociosDisponiveisParaDisparo(dados), [dados]);
 

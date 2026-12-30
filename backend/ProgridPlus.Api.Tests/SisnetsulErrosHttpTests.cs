@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Npgsql;
 using ProgridPlus.Api.Controllers;
 using ProgridPlus.Api.Infraestrutura;
@@ -59,7 +60,7 @@ public sealed class SisnetsulErrosHttpTests
     }
 
     [Fact]
-    public async Task ErroInesperadoRetorna500CorsEMensagemGenerica()
+    public async Task ErroInesperadoRetorna500CorsEDiagnosticoSemCredenciais()
     {
         await using var app = await IniciarAsync(sqlState: null);
         using var client = app.GetTestClient();
@@ -73,7 +74,43 @@ public sealed class SisnetsulErrosHttpTests
         Assert.Equal(500, problem.Status);
         Assert.Contains("identificador do erro", problem.Detail);
         Assert.False(string.IsNullOrWhiteSpace(problem.Extensions["traceId"]?.ToString()));
-        Assert.DoesNotContain(MensagemInterna, await response.Content.ReadAsStringAsync());
+        Assert.Equal(typeof(InvalidOperationException).FullName, problem.Extensions["tipoExcecao"]?.ToString());
+        Assert.Equal(Rota, problem.Extensions["rota"]?.ToString());
+        Assert.True(DateTimeOffset.TryParse(problem.Extensions["horario"]?.ToString(), out _));
+        Assert.Contains("Dados técnicos", problem.Extensions["mensagemExcecao"]?.ToString());
+        Assert.Contains(nameof(SimularFalha.OnActionExecuting), problem.Extensions["pontoFalha"]?.ToString());
+        Assert.Contains(nameof(SimularFalha.OnActionExecuting), problem.Extensions["stackTrace"]?.ToString());
+        Assert.DoesNotContain("credencial-ficticia", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public void DiagnosticoPreservaDadosDeNegocioEOmiteCredenciaisInclusiveNaExcecaoInterna()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Integracoes:Sisnetsul:ApiKey"] = "chave-configurada",
+            ["ConnectionStrings:DefaultConnection"] = "Host=local;Database=crm;Username=teste;Password=senha-configurada"
+        }).Build();
+        var request = new DefaultHttpContext().Request;
+        request.Headers.Authorization = "Bearer valor-requisicao";
+        var filtro = new CredenciaisDiagnostico(config, request);
+        var interna = new PostgresException("Cliente Ana, negócio 45", "ERROR", "ERROR", "23503",
+            detail: "Key (negocio_id)=(0) Key (api_key)=(valor-chave) token=valor-token; senha='senha com espaços'");
+        var erro = new InvalidOperationException("""
+            Cliente Ana, CPF 123.456.789-00. Chave da integração chave-configurada.
+            Host=local;Database=crm;Username=teste;Password=senha-configurada
+            {"apiKey":"valor-json","cliente":"Ana"}
+            Authorization: Bearer valor-requisicao
+            """, interna);
+        var texto = filtro.Limpar(erro.ToString());
+        Assert.Contains("CPF 123.456.789-00", texto);
+        Assert.Contains("Cliente Ana, negócio 45", texto);
+        Assert.Contains("(negocio_id)=(0)", texto);
+        Assert.Contains("23503", texto);
+        Assert.Contains("\"cliente\":\"Ana\"", texto);
+        foreach (var segredo in new[] { "chave-configurada", "senha-configurada", "Host=local", "valor-json",
+            "valor-requisicao", "valor-token", "senha com espaços", "valor-chave" })
+            Assert.DoesNotContain(segredo, texto);
     }
 
     [Fact]
@@ -279,6 +316,7 @@ public sealed class SisnetsulErrosHttpTests
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
         builder.WebHost.UseTestServer();
         builder.Configuration["ConnectionStrings:DefaultConnection"] = "Host=offline.invalid;Database=offline;Username=offline";
+        builder.Configuration["Integracoes:Sisnetsul:ApiKey"] = "credencial-ficticia";
         builder.Services.AddControllers(opcoes =>
             {
                 if (consulta is null) opcoes.Filters.Add(new SimularFalha(sqlState));

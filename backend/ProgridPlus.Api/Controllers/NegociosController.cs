@@ -44,8 +44,8 @@ public class NegociosController : ControllerBase
         [FromQuery] string? recorte, CancellationToken ct,
         [FromQuery] string[]? estipulantes = null, [FromQuery] string? estipulante = null)
     {
-        if (recorte is not null && (mesCobranca is not null || recorte is not ("ocultos" or "sem-mes" or "todos")))
-            return BadRequest(new { message = "Informe um mês ou um recorte válido (ocultos, sem-mes ou todos)." });
+        if (recorte is not null && (mesCobranca is not null || recorte is not ("ocultos" or "sem-mes" or "todos" or "whatsapp")))
+            return BadRequest(new { message = "Informe um mês ou um recorte válido (ocultos, sem-mes, todos ou whatsapp)." });
 
         if (!CicloCobranca.TentarLerMes(mesCobranca, out var periodo))
             return BadRequest(new { message = "Informe o mês de cobrança no formato AAAA-MM." });
