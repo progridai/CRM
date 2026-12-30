@@ -3,7 +3,7 @@ using ProgridPlus.Api.Negocios;
 namespace ProgridPlus.Api.Indicadores;
 
 public sealed record IndicadoresFiltro(DateOnly? Inicio, DateOnly? Fim, string? Estipulante, string? Apolice,
-    long? Cobrador, string? Etiqueta, int? Competencia, string? MesCobranca = null, int Pagina = 1);
+    long? Cobrador, string? Etiqueta, int? Competencia, string? MesCobranca = null, int Pagina = 1, string? Etapas = null);
 
 public sealed record MetaIndicadores(decimal Percentual);
 public sealed record MetaEstipulante(decimal? Valor, decimal? Percentual, DateOnly? Prazo);
@@ -48,6 +48,7 @@ internal sealed class NegocioIndicadorLinha
     public string? Operador { get; init; }
     public int Competencia { get; init; }
     public string Etapa { get; init; } = "";
+    public string EtapaCodigo { get; init; } = "";
     public string? CodigoNoCorte { get; init; }
     public bool QuitadoNoCorte { get; init; }
     public DateTime? QuitadoEm { get; init; }

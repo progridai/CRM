@@ -1,4 +1,5 @@
 import { formatarPeriodo } from '../components/Negocios/negociosIndicators';
+import { NegociosMultiSelectFilter } from '../components/Negocios/NegociosMultiSelectFilter';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { BarChart3, CircleHelp, Download, SlidersHorizontal, Target, X } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider';
@@ -11,6 +12,7 @@ import {
   consultarIndicadores, exportarIndicadores, salvarMetaIndicadores,
   type AbaIndicadores, type IndicadoresFiltro, type IndicadoresOpcao, type RelatorioIndicadores,
 } from '../services/indicadoresService';
+import { listarEtapas } from '../services/negociosService';
 
 const abas: { chave: AbaIndicadores; titulo: string }[] = [
   { chave: 'visao-geral', titulo: 'Visão geral' },
@@ -37,7 +39,7 @@ function hojeEmSaoPaulo() {
 function filtrosIniciais(): IndicadoresFiltro {
   return {
     inicio: '', fim: '', estipulante: '', apolice: '', cobrador: '',
-    etiqueta: '', competencia: '', mesCobranca: 'recente',
+    etiqueta: '', competencia: '', mesCobranca: 'recente', etapas: [],
   };
 }
 
@@ -122,6 +124,8 @@ export function IndicadoresPage() {
   const [pagina, setPagina] = useState(1);
   const [relatorio, setRelatorio] = useState<RelatorioIndicadores | null>(null);
   const [opcoes, setOpcoes] = useState<RelatorioIndicadores['opcoes']>();
+  const [opcoesEtapas, setOpcoesEtapas] = useState<{ value: string; label: string }[]>([]);
+  const [erroEtapas, setErroEtapas] = useState(false);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [erroAcao, setErroAcao] = useState('');
@@ -148,6 +152,21 @@ export function IndicadoresPage() {
     return () => controller.abort();
   }, [aba, consulta, pagina, atualizacao]);
 
+  useEffect(() => {
+    if (aba !== 'etiquetas' || !maisFiltros) return;
+    const controller = new AbortController();
+    listarEtapas(controller.signal)
+      .then(etapas => {
+        if (controller.signal.aborted) return;
+        setOpcoesEtapas(etapas.map(etapa => ({ value: etapa.codigo, label: etapa.nome })));
+        setErroEtapas(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setErroEtapas(true);
+      });
+    return () => controller.abort();
+  }, [aba, maisFiltros]);
+
   function iniciarConsulta() {
     setCarregando(true);
     setErro('');
@@ -164,7 +183,7 @@ export function IndicadoresPage() {
       ? { ...proximos, inicio: aplicados.inicio, fim: aplicados.fim }
       : proximos);
     setFiltros(filtrosDaAba(aba, carteira, periodo));
-    setAplicados(carteira);
+    setAplicados({ ...carteira, etapas: aba === 'etiquetas' ? carteira.etapas : aplicados.etapas });
     if (evento) setPeriodoDiario(periodo);
   }
 
@@ -246,6 +265,11 @@ export function IndicadoresPage() {
       valor: itens?.find(item => item.valor === consulta[chave])?.nome
         ?? (chave === 'estipulante' || chave === 'apolice' ? 'Filtro indisponível' : consulta[chave]),
       remover: () => aplicar({ ...consulta, [chave]: '' }),
+    }]),
+    ...(consulta.etapas.length === 0 ? [] : [{
+      nome: 'Etapas',
+      valor: consulta.etapas.map(codigo => opcoesEtapas.find(etapa => etapa.value === codigo)?.label ?? codigo).join(', '),
+      remover: () => aplicar({ ...consulta, etapas: [] }),
     }]),
     ...(!consulta.inicio && !consulta.fim ? [] : [{
       nome: aba === 'diario' ? 'Datas dos eventos' : 'Entrada da carteira',
@@ -330,9 +354,18 @@ export function IndicadoresPage() {
             </button>
           </div>}
 
-        <div id={painelFiltrosId} hidden={!maisFiltros} className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
+        <div id={painelFiltrosId} hidden={!maisFiltros} className="relative mt-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950">
           {maisFiltros && <>
             <div className="flex flex-wrap items-end gap-2">
+              {aba === 'etiquetas' && <NegociosMultiSelectFilter
+                options={opcoesEtapas}
+                selected={filtros.etapas}
+                onChange={selecionadas => mudarFiltro('etapas', selecionadas)}
+                label="Etapas"
+                ariaLabel="Filtrar por etapas do pipeline"
+                title="Etapas"
+                emptyMessage={erroEtapas ? 'Não foi possível carregar as etapas.' : 'Nenhuma etapa disponível.'}
+              />}
               <Selecao preservarAusente={false} titulo="Estipulante" valor={filtros.estipulante} opcoes={opcoes?.estipulantes} onChange={v => mudarFiltro('estipulante', v)} />
               <Selecao preservarAusente={false} titulo="Apólice / grupo" valor={filtros.apolice} opcoes={opcoes?.apolices} onChange={v => mudarFiltro('apolice', v)} />
               {isAdmin && <Selecao titulo="Cobrador" valor={filtros.cobrador} opcoes={opcoes?.cobradores} onChange={v => mudarFiltro('cobrador', v)} />}

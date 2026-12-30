@@ -12,6 +12,7 @@ export interface IndicadoresFiltro {
   etiqueta: string;
   competencia: string;
   mesCobranca: string;
+  etapas: string[];
 }
 
 export interface IndicadoresOpcao {
@@ -117,7 +118,7 @@ export interface RelatorioIndicadores {
   mesCobranca: string;
 }
 
-function parametros(filtro: IndicadoresFiltro) {
+function parametros(aba: AbaIndicadores, filtro: IndicadoresFiltro) {
   return {
     inicio: filtro.inicio || undefined,
     fim: filtro.fim || undefined,
@@ -127,12 +128,13 @@ function parametros(filtro: IndicadoresFiltro) {
     etiqueta: filtro.etiqueta || undefined,
     competencia: filtro.competencia || undefined,
     mesCobranca: filtro.mesCobranca,
+    etapas: aba === 'etiquetas' && filtro.etapas.length > 0 ? filtro.etapas.join(',') : undefined,
   };
 }
 
 export async function consultarIndicadores(aba: AbaIndicadores, filtro: IndicadoresFiltro, pagina: number, signal: AbortSignal) {
   const { data } = await api.get<RelatorioIndicadores>(`/api/indicadores/${aba}`, {
-    params: { ...parametros(filtro), pagina },
+    params: { ...parametros(aba, filtro), pagina },
     signal,
   });
   return data;
@@ -140,7 +142,7 @@ export async function consultarIndicadores(aba: AbaIndicadores, filtro: Indicado
 
 export async function exportarIndicadores(aba: AbaIndicadores, filtro: IndicadoresFiltro, corte: string) {
   const { data } = await api.get<Blob>(`/api/indicadores/${aba}/excel`, {
-    params: parametros(filtro),
+    params: parametros(aba, filtro),
     responseType: 'blob',
   });
   const url = URL.createObjectURL(data);

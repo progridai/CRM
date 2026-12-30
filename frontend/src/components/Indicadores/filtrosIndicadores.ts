@@ -6,7 +6,8 @@ export const MOSTRAR_DATAS_ENTRADA = false;
 export type PeriodoIndicadores = Pick<IndicadoresFiltro, 'inicio' | 'fim'>;
 
 export function filtrosDaAba(aba: AbaIndicadores, carteira: IndicadoresFiltro, periodoDiario: PeriodoIndicadores): IndicadoresFiltro {
-  return aba === 'diario' ? { ...carteira, ...periodoDiario } : filtrosDaCarteira(carteira);
+  const filtros = aba === 'diario' ? { ...carteira, ...periodoDiario } : filtrosDaCarteira(carteira);
+  return aba === 'etiquetas' ? filtros : { ...filtros, etapas: [] };
 }
 
 export function filtrosDaCarteira(carteira: IndicadoresFiltro): IndicadoresFiltro {

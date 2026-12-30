@@ -19,7 +19,7 @@ public sealed class IndicadoresServico(IConfiguration configuration)
         return $"""
         WITH meses_cobranca AS ({NegociosConsulta.ResumoVinculosMensaisSql})
         SELECT n.id, n.public_id AS PublicId, n.valor, n.origem, n.operador_id AS OperadorId,
-               op.nome AS Operador, n.competencia_int AS Competencia, atual.nome AS Etapa,
+               op.nome AS Operador, n.competencia_int AS Competencia, atual.nome AS Etapa, atual.codigo AS EtapaCodigo,
                etapa_corte.codigo AS CodigoNoCorte,
                historico.ocorrido_em AS QuitadoEm,
                (etapa_corte.codigo = 'quitado' AND etapa_corte.classificacao = 'fechada_positiva'

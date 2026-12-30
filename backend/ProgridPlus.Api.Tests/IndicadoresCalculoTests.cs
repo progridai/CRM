@@ -171,13 +171,17 @@ public sealed class IndicadoresCalculoTests
     [Fact]
     public void ExportacaoIncluiTodasAsPaginasETotalDoFiltroEmCelulaNumerica()
     {
-        var negocios = Enumerable.Range(1, 53).Select(id => Negocio(id, 10)).ToArray();
-        var filtro = Filtro with { Etiqueta = "sem-etiqueta" };
+        var negocios = Enumerable.Range(1, 53).Select(id => Negocio(id, 10, etapa: id % 2 == 0 ? "nova_posicao" : "quitado"))
+            .Append(Negocio(54, 900, etapa: "encerrado_sem_pagamento")).ToArray();
+        var filtro = Filtro with { Etiqueta = "sem-etiqueta", Etapas = "nova_posicao, quitado" };
         var pagina = Gerar("etiquetas", negocios, filtro: filtro);
         var exportacao = Gerar("etiquetas", negocios, filtro: filtro, exportar: true);
         Assert.Equal(50, pagina.Negocios.Count);
         Assert.Equal(2, pagina.TotalPaginas);
+        Assert.Equal(530, pagina.Totais.Carteira);
         Assert.Equal(53, exportacao.Negocios.Count);
+        Assert.Equal(54, Gerar("etiquetas", negocios, filtro: filtro with { Etapas = "" }).Totais.Negocios);
+        Assert.Equal(54, Gerar("visao-geral", negocios, filtro: filtro).Totais.Negocios);
 
         using var zip = new ZipArchive(new MemoryStream(IndicadoresXlsx.Gerar("etiquetas", exportacao, filtro)));
         using var xml = zip.GetEntry("xl/worksheets/sheet1.xml")!.Open();
@@ -196,12 +200,13 @@ public sealed class IndicadoresCalculoTests
         IndicadoresCalculo.Gerar(aba, filtro ?? Filtro, (Inicio, Corte), meta, escopo, negocios, contatos ?? [], exportar);
 
     private static NegocioIndicadorLinha Negocio(long id, decimal valor, long operador = 1, DateTime? liberacao = null,
-        DateTime? quitacao = null, bool encerrado = false, string origem = "Estipulante Teste", DateTime? prazo = null, string[]? meses = null) => new()
+        DateTime? quitacao = null, bool encerrado = false, string origem = "Estipulante Teste", DateTime? prazo = null,
+        string[]? meses = null, string etapa = "nova_posicao") => new()
     {
         Id = id, PublicId = Guid.NewGuid(), NomeCliente = $"Cliente Fictício {id}", Valor = valor, OperadorId = operador, Operador = $"Cobrador Teste {operador}",
         Origem = origem, Competencia = 202610, LiberadoEm = liberacao ?? Momento(1), QuitadoEm = quitacao,
         QuitadoNoCorte = quitacao.HasValue, CodigoNoCorte = encerrado ? "encerrado_sem_pagamento" : null,
-        Boleto = id == 1, Prazo = prazo, MesesCobranca = meses ?? [],
+        Boleto = id == 1, Prazo = prazo, MesesCobranca = meses ?? [], EtapaCodigo = etapa,
     };
 
     private static ContatoIndicadorLinha Contato(long negocio, long autor, DateTime data, string canal = "ligacao",

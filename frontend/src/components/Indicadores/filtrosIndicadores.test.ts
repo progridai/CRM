@@ -4,7 +4,7 @@ import { filtrosDaAba, mesSelecionadoIndicadores } from './filtrosIndicadores.ts
 
 const filtros = {
   inicio: '', fim: '', mesCobranca: 'Todos', estipulante: '', apolice: '',
-  cobrador: '', competencia: '', etiqueta: '',
+  cobrador: '', competencia: '', etiqueta: '', etapas: [],
 };
 
 test('Hoje no diário não esvazia a carteira nas outras abas', () => {
@@ -12,6 +12,16 @@ test('Hoje no diário não esvazia a carteira nas outras abas', () => {
   assert.deepEqual(filtrosDaAba('diario', filtros, hoje), { ...filtros, ...hoje });
   assert.deepEqual(filtrosDaAba('visao-geral', filtros, hoje), filtros);
   assert.deepEqual(filtrosDaAba('etiquetas', filtros, hoje), filtros);
+});
+
+test('a seleção de etapas vale só para Negócios por etiqueta e combina com mês e etiqueta', () => {
+  const carteira = { ...filtros, mesCobranca: '2026-11', etiqueta: 'sem-etiqueta', etapas: ['nova_posicao', 'quitado'] };
+  const periodo = { inicio: '', fim: '' };
+  assert.deepEqual(filtrosDaAba('etiquetas', carteira, periodo), carteira);
+  for (const aba of ['visao-geral', 'estipulantes', 'produtividade', 'diario'] as const) {
+    assert.deepEqual(filtrosDaAba(aba, carteira, periodo), { ...carteira, etapas: [] });
+  }
+  assert.deepEqual(filtrosDaAba('etiquetas', carteira, periodo).etapas, ['nova_posicao', 'quitado']);
 });
 
 test('datas antigas da carteira são descartadas em todas as abas enquanto o filtro está oculto', () => {

@@ -56,8 +56,12 @@ internal static class IndicadoresCalculo
             .Select(n => new Item(n)).ToArray();
         var mes = MesCalendario(filtro.MesCobranca);
         var carteiraDoMes = baseVisivel.Where(n => mes is null || n.Linha.MesesCobranca.Contains(filtro.MesCobranca!));
+        var etapas = aba == "etiquetas" && filtro.Etapas is not null
+            ? filtro.Etapas.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal)
+            : null;
         var dimensoes = carteiraDoMes.Where(n => Coincide(n.ChaveEstipulante, filtro.Estipulante)
             && Coincide(n.Apolice, filtro.Apolice)
+            && (etapas is not { Count: > 0 } || etapas.Contains(n.Linha.EtapaCodigo))
             && (filtro.Competencia is null || n.Linha.Competencia == filtro.Competencia)
             && CorrespondeEtiqueta(n.Linha.EtiquetaId, filtro.Etiqueta)).ToArray();
         var filtrados = dimensoes.Where(n => filtro.Cobrador is null || n.Linha.OperadorId == filtro.Cobrador).ToArray();
