@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { ImportacaoNegociosLogDto } from '../../services/importacoesService';
+import { calcularJanelaLog } from './janelaLogImportacao';
 
 const rotulos = { sucesso: 'Novo', vinculado: 'Existente', nao_importado: 'Rejeitado' };
 const erro = 'bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-200';
@@ -56,10 +57,16 @@ export function LogImportacao({ logs, selecao, onCadastrarCliente }: {
   onCadastrarCliente?: (cliente: { documento: string; nome: string }) => void;
 }) {
   const janela = useRef<HTMLDivElement>(null);
+  const tabela = useRef<HTMLTableElement>(null);
   const dialogo = useRef<HTMLDialogElement>(null);
   const [busca, setBusca] = useState('');
   const [competencia, setCompetencia] = useState('');
-  const [primeiraLinha, setPrimeiraLinha] = useState(0);
+  const [topo, setTopo] = useState(0);
+  const [medidas, setMedidas] = useState<{
+    logs: ImportacaoNegociosLogDto[];
+    largura: number;
+    alturas: Map<number, number>;
+  }>();
   const [detalhe, setDetalhe] = useState<ImportacaoNegociosLogDto | null>(null);
   const competencias = useMemo(() => [...new Set(logs.map(log => chaveCompetencia(log.competencia)).filter(Boolean))].sort().reverse(), [logs]);
   const filtrados = useMemo(() => {
@@ -71,14 +78,50 @@ export function LogImportacao({ logs, selecao, onCadastrarCliente }: {
       (!termo || normalizarNome(log.nome ?? '').includes(nome) || (cpf && log.cpf?.replace(/\D/g, '').includes(cpf))));
   }, [busca, competencia, logs]);
 
-  const inicio = Math.max(0, Math.min(primeiraLinha, filtrados.length - 1) - margemLinhas);
-  const fim = Math.min(filtrados.length, inicio + Math.ceil(alturaJanela / alturaLinha) + margemLinhas * 2);
+  const posicoes = useMemo(() => {
+    const alturas = medidas?.logs === logs ? medidas.alturas : undefined;
+    const acumuladas = [0];
+    for (const log of filtrados) {
+      acumuladas.push(acumuladas[acumuladas.length - 1] + (alturas?.get(log.ordem) ?? alturaLinha));
+    }
+    return acumuladas;
+  }, [filtrados, logs, medidas]);
+  const { inicio, fim } = calcularJanelaLog(posicoes, topo, alturaJanela, margemLinhas);
+
+  useLayoutEffect(() => {
+    const elemento = tabela.current;
+    if (!elemento) return;
+
+    const linhas = Array.from(elemento.querySelectorAll<HTMLTableRowElement>('tr[data-log-ordem]'));
+    const medir = () => {
+      const largura = elemento.offsetWidth;
+      const alturasVisiveis = linhas.map(linha => [Number(linha.dataset.logOrdem), linha.offsetHeight] as const);
+      setMedidas(anteriores => {
+        const cache = anteriores?.logs === logs && anteriores.largura === largura ? anteriores : undefined;
+        if (cache && alturasVisiveis.every(([ordem, altura]) => (cache.alturas.get(ordem) ?? alturaLinha) === altura)) {
+          return cache;
+        }
+        const alturas = new Map(cache?.alturas);
+        for (const [ordem, altura] of alturasVisiveis) {
+          if (altura === alturaLinha) alturas.delete(ordem);
+          else alturas.set(ordem, altura);
+        }
+        return { logs, largura, alturas };
+      });
+    };
+
+    medir();
+    const observer = new ResizeObserver(medir);
+    observer.observe(elemento);
+    for (const linha of linhas) observer.observe(linha);
+    return () => observer.disconnect();
+  }, [filtrados, inicio, fim, logs]);
   const colunas = selecao ? 6 : 5;
   const todos = Boolean(selecao?.totalClientes && selecao.chaves.size === selecao.totalClientes);
 
   function voltarAoTopo() {
     if (janela.current) janela.current.scrollTop = 0;
-    setPrimeiraLinha(0);
+    setTopo(0);
   }
 
   return <div className="space-y-3">
@@ -105,9 +148,9 @@ export function LogImportacao({ logs, selecao, onCadastrarCliente }: {
       <p>Marcar uma linha seleciona todos os registros aptos do cliente, inclusive os fora dos filtros.</p>
     </div>}
     <div ref={janela} role="region" aria-label="Registros da planilha" tabIndex={0}
-      onScroll={event => setPrimeiraLinha(Math.floor(event.currentTarget.scrollTop / alturaLinha))}
+      onScroll={event => setTopo(event.currentTarget.scrollTop)}
       className="overflow-auto rounded-xl border border-slate-200 dark:border-slate-700" style={{ maxHeight: alturaJanela }}>
-      <table className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 text-left text-xs" aria-rowcount={filtrados.length + 1}>
+      <table ref={tabela} className="w-full min-w-[760px] table-fixed border-separate border-spacing-0 text-left text-xs" aria-rowcount={filtrados.length + 1}>
         <thead className="sticky top-0 z-10 bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-300">
           <tr>
             {selecao && <th scope="col" className="w-28 px-2 py-1">
@@ -126,7 +169,7 @@ export function LogImportacao({ logs, selecao, onCadastrarCliente }: {
           </tr>
         </thead>
         <tbody>
-          {inicio > 0 && <tr aria-hidden="true"><td colSpan={colunas} style={{ height: inicio * alturaLinha }} /></tr>}
+          {inicio > 0 && <tr aria-hidden="true"><td colSpan={colunas} style={{ height: posicoes[inicio] }} /></tr>}
           {filtrados.slice(inicio, fim).map((log, indice) => {
             const rejeitado = log.status === 'nao_importado';
             const comAlerta = Boolean(log.alertas?.length);
@@ -136,24 +179,24 @@ export function LogImportacao({ logs, selecao, onCadastrarCliente }: {
             const periodo = competenciaExibida(log);
             const motivo = motivoExibido(log);
             const documentoCadastro = rejeitado && log.clienteNaoEncontrado ? log.cpfParaCadastro : null;
-            return <tr key={log.ordem} aria-rowindex={inicio + indice + 2} style={{ height: alturaLinha }}
-              className="[&>td]:border-t [&>td]:border-slate-100 [&>td]:px-2 dark:[&>td]:border-slate-800">
+            return <tr key={log.ordem} data-log-ordem={log.ordem} aria-rowindex={inicio + indice + 2} style={{ height: alturaLinha }}
+              className="[&>td]:border-t [&>td]:border-slate-100 [&>td]:px-2 [&>td]:py-2 dark:[&>td]:border-slate-800">
               {selecao && <td>
                 <input type="checkbox" checked={marcado} disabled={!chave || selecao.desabilitada}
                   aria-label={`Selecionar cliente ${cliente}, linha ${log.linha}`}
                   onChange={() => { if (chave) selecao.alternar(chave); }} />
               </td>}
-              <td className="truncate" title={log.aba}>{log.aba} · {log.linha}</td>
-              <td><span className="block truncate" title={cliente}>{cliente}</span>
+              <td className="wrap-anywhere" title={log.aba}>{log.aba} · {log.linha}</td>
+              <td><span className="block wrap-anywhere" title={cliente}>{cliente}</span>
                 {log.nome && log.cpf && <span className="block text-[10px] text-slate-500 dark:text-slate-400">{log.cpf}</span>}
               </td>
-              <td className="truncate" title={periodo}>{periodo}</td>
+              <td className="wrap-anywhere" title={periodo}>{periodo}</td>
               <td><div className="flex flex-col items-start gap-0.5">
                 <span className={rejeitado ? `${badge} ${erro}` : ''}>{rotulos[log.status]}</span>
                 {comAlerta && <span className={`${badge} ${aviso}`}>Alerta</span>}
               </div></td>
               <td className={rejeitado ? erro : comAlerta ? aviso : ''}>
-                <button type="button" className="block w-full truncate text-left hover:underline focus-visible:underline" title={motivo}
+                <button type="button" className="block w-full whitespace-pre-wrap wrap-anywhere text-left hover:underline focus-visible:underline" title={motivo}
                   aria-label={`Ver motivo da linha ${log.linha}: ${motivo}`} onClick={() => {
                     setDetalhe(log);
                     dialogo.current?.showModal();
@@ -166,7 +209,7 @@ export function LogImportacao({ logs, selecao, onCadastrarCliente }: {
               </td>
             </tr>;
           })}
-          {fim < filtrados.length && <tr aria-hidden="true"><td colSpan={colunas} style={{ height: (filtrados.length - fim) * alturaLinha }} /></tr>}
+          {fim < filtrados.length && <tr aria-hidden="true"><td colSpan={colunas} style={{ height: posicoes[filtrados.length] - posicoes[fim] }} /></tr>}
           {!filtrados.length && <tr><td colSpan={colunas} className="p-3 text-slate-500">Nenhum registro encontrado.</td></tr>}
         </tbody>
       </table>
