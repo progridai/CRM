@@ -78,11 +78,23 @@ export const historicoVersoes: Versao[] = [
         categoria: 'melhoria',
         titulo: 'Escolha o mês de cobrança e consulte atividades anteriores',
         texto: 'Use o seletor Mês de Cobrança em Negócios, Indicadores ou em Usuários → Desempenho por Usuário. No histórico de atividades do cartão e da ficha, alterne entre “Este mês” e “Meses anteriores”. Quando houver atividades anteriores, o relógio 🕘 do cartão mostra quantas são e abre essa lista. Os disparos em massa de WhatsApp ficam no mês de cobrança mais recente.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/usuarios-desempenho-mes-cobranca.png',
+            legenda: 'Em Usuários, escolha o Mês de Cobrança para ver o desempenho de cada pessoa naquele mês.',
+          },
+        ],
       },
       {
         categoria: 'novidade',
         titulo: 'Confirme o fechamento do mês para importação',
         texto: 'Ao importar uma cobrança mais recente, o CRM avisa qual mês será fechado para novas importações. Marque “Entendi” na etapa Confirmar para continuar. Os seletores mostram apenas o mês. Em Negócios, ao escolher um mês anterior, aparece o aviso “Fechado para importação”. Para ver quem fechou o mês e quando, consulte Meses de cobrança na ficha do negócio.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/importacao-aviso-mes-anterior-fechado.png',
+            legenda: 'Na tela de importação, o aviso aparece quando o mês escolhido já está fechado para novas importações.',
+          },
+        ],
       },
       {
         categoria: 'melhoria',
