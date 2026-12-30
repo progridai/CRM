@@ -44,8 +44,6 @@ export interface ContatoDto {
   telefonePrincipal: string;
   telefones: ContatoTelefoneDto[];
   origem: string;
-  totalEmDebito: number;
-  negociosEmAberto?: number;
   parcelasAbertas?: { publicId: string; competenciaAno: number; competenciaMes: number; valor: number }[] | null;
   statusGeral: string;
   statusCodigo: string;
