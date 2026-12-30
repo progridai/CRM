@@ -34,6 +34,80 @@ export interface Versao {
 // Guarde os prints em frontend/public/versoes/<data-ISO>/ e adicione em imagens o src /versoes/<data-ISO>/<arquivo> e uma legenda opcional.
 export const historicoVersoes: Versao[] = [
   {
+    data: '2026-12-30',
+    titulo: 'Cadastro de clientes e organização da cobrança',
+    itens: [
+      {
+        categoria: 'novidade',
+        titulo: 'Cadastre clientes a partir de outros sistemas',
+        texto: 'Em Integrações → Webhooks, administradores podem configurar o Cadastro de clientes para receber cadastros de outros sistemas, um por vez ou em lote. Em Tokens de acesso, gere ou revogue as chaves que autorizam os envios. O botão “Copiar prompt para IA” copia instruções prontas para pedir ajuda na configuração.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/integracoes-webhooks-cadastro-clientes.png',
+            legenda: 'Na aba Webhooks, encontre o Cadastro de clientes, o botão “Copiar prompt para IA” e os Tokens de acesso.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Veja a ligação em todas as parcelas abertas do mês',
+        texto: 'Quando a Sisnetsul aceita uma ligação feita pelo Discador VoIP a partir de um negócio, o registro aparece nesse negócio e nas outras parcelas abertas e visíveis do cliente no mesmo mês de cobrança. Nos Indicadores, a ligação conta uma única vez.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'O sininho some quando você responde no WhatsApp',
+        texto: 'Depois que você envia uma resposta ao cliente, o sininho da conversa deixa de aparecer como pendente. Isso vale tanto ao responder pelo CRM quanto diretamente na Sisnetsul.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Veja os dados do cliente e do negócio em seções separadas',
+        texto: 'A ficha tem as seções Dados do cliente e Dados do negócio. Em Dados do cliente, você pode editar uma observação que acompanha o cliente em todas as suas parcelas e meses de cobrança. A observação do negócio continua separada e ligada à cobrança daquele mês.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/ficha-dados-cliente-e-negocio.png',
+            legenda: 'A ficha separa Dados do cliente e Dados do negócio. Edite a Observação do cliente na primeira seção.',
+          },
+        ],
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Abra a observação pela lista de Contatos',
+        texto: 'Clique no ícone de observação ao lado do nome do cliente para consultar ou editar a mesma nota que aparece na ficha do negócio. A lista de Contatos reúne os clientes sem filtro de mês e sem a coluna Total em débito.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Escolha o mês de cobrança e consulte atividades anteriores',
+        texto: 'Use o seletor Mês de Cobrança em Negócios, Indicadores ou em Usuários → Desempenho por Usuário. No histórico de atividades do cartão e da ficha, alterne entre “Este mês” e “Meses anteriores”. Quando houver atividades anteriores, o relógio 🕘 do cartão mostra quantas são e abre essa lista. Os disparos em massa de WhatsApp ficam no mês de cobrança mais recente.',
+      },
+      {
+        categoria: 'novidade',
+        titulo: 'Confirme o fechamento do mês para importação',
+        texto: 'Ao importar uma cobrança mais recente, o CRM avisa qual mês será fechado para novas importações. Marque “Entendi” na etapa Confirmar para continuar. Os seletores mostram apenas o mês. Em Negócios, ao escolher um mês anterior, aparece o aviso “Fechado para importação”. Para ver quem fechou o mês e quando, consulte Meses de cobrança na ficha do negócio.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Continue trabalhando nos meses anteriores',
+        texto: 'Mesmo fechado para importação, o mês continua disponível para o trabalho do dia a dia. Você pode registrar atividades, mover negócios entre etapas, dar baixa, editar observações e trocar o responsável.',
+      },
+      {
+        categoria: 'melhoria',
+        titulo: 'Confira o que será excluído em Limpar e importar',
+        texto: 'Na etapa Confirmar, um alerta vermelho mostra o mês, quantos negócios serão excluídos e os valores total e em aberto. Se você escolheu limpar só alguns estipulantes, o alerta também mostra quais são. Marque a confirmação de que entendeu a exclusão para continuar.',
+        imagens: [
+          {
+            src: '/versoes/2026-12-30/limpar-e-importar-alerta-exclusao.png',
+            legenda: 'Na etapa Confirmar, o alerta vermelho mostra quantos negócios serão excluídos da cobrança e os valores envolvidos.',
+          },
+        ],
+      },
+      {
+        categoria: 'correcao',
+        titulo: 'Leia motivos longos na análise da importação',
+        texto: 'Na análise da planilha, o texto do campo Motivo quebra em linhas para facilitar a leitura. Clique no motivo para abrir os detalhes.',
+      },
+    ],
+  },
+  {
     data: '2026-12-18',
     titulo: 'Etiquetas, personalizações e comunicação',
     itens: [
